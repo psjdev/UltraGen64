@@ -13,7 +13,7 @@
 #define ROM_AT 0x10200000
 #define PAGED_FROM 0x200000      // cartridges above this stay where they are, and this much of them is in memory
 #define PAGED (1280 * 1024)
-static frame_t fr; static u8 *pix[2]; static u16 *fbs[3]; static int cur;
+static frame_t fr PLACE(first); static u8 *pix[2]; static u16 *fbs[3]; static int cur;
 
 // ---- sound: finished frames wait in a ring; the AI holds two more ----
 #define ABUFS 6

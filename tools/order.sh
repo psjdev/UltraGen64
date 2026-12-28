@@ -9,5 +9,9 @@ awk -v off="${3:-${HOT_AT:-0x1400}}" '
 /\.sdata : \{/ { print "    . = ALIGN(0x2000) + " off " - 0x200;" }
 /\.sbss : \{/ { print "    . = ALIGN(0x2000) + " off ";" }
 /\*\(\.sbss\)/ { print "        *(.bss.jitframe) *(.bss.md .bss.vdp .bss.queue) *src/*.o(.sbss .sbss.*)" }
+# lists that are written and read side by side (PLACE in md.h) get the two halves that are left between those
+function at(p) { print "        . = ALIGN(. - " p ", 0x2000) + " p ";" }     # counted from the start of .bss, which is at 0x1900
+/^    \.bss : \{/ { print "    . = ALIGN(. - 0x1900, 0x2000) + 0x1900;" }
+/\*\(\.bss\)/ { print "        *(.bss.place.first)"; at("0xe00"); print "        *(.bss.place.second.a)"; at("0xe00"); print "        *(.bss.place.second.b)"; at("0xe00"); print "        *(.bss.place.second.c)"; at("0"); print "        *(.bss.place.psg)" }
 { print }' "$2" > "$1.new"
 cmp -s "$1.new" "$1" && rm "$1.new" || { mv "$1.new" "$1"; rm -f "$(dirname "$1")"/*.elf; }

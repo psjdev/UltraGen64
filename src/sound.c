@@ -7,8 +7,8 @@
 
 // What the synthesis gets: commands, and for every sample the DAC's value and the PSG's. Two sets, so
 // that one can be worked on while the next frame fills the other.
-static u32 cmds[2][FM_CMDS] __attribute__((aligned(16))); static s16 streams[2][(SND_MAX + 32) * 2] __attribute__((aligned(16)));
-u32 *fm_cmd = cmds[0]; s16 *fm_stream = streams[0]; int fm_ncmd;
+static u32 cmds[2][FM_CMDS] __attribute__((aligned(16))); static s16 stream0[(SND_MAX + 32) * 2] PLACE(second.b) __attribute__((aligned(16))), stream1[(SND_MAX + 32) * 2] PLACE(second.c) __attribute__((aligned(16)));
+u32 *fm_cmd = cmds[0]; s16 *fm_stream = stream0; int fm_ncmd;
 #define MCLK_SAMPLE 1008
 static u8 reg[2][256], addr_latch; static int bank_latch;
 static u8 keyon[6]; static u8 fn_latch[2], fn3_latch;
@@ -176,9 +176,10 @@ static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
     case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
     }
 }
+static inline void dac_to(int s) { s16 *p = fm_stream + 2 * dac_at, *e = fm_stream + 2 * s; for (; p < e; p += 2) { FRESH(p); *p = dac_v; } if (dac_at < s) dac_at = s; }
 static inline void wr(u32 t, int b, int r, u32 v) {
     if (b == 0 && r == 0x2a) {      // a sample for channel 6: the common write, no order needed
-        int s = sample_at(t); while (dac_at < s) fm_stream[2 * dac_at++] = dac_v;
+        dac_to(sample_at(t));
         dac_v = (s16)((v ^ 0x80) << 8); reg[0][0x2a] = v; return;
     }
     if (b == 0 && r == 0x27 && v == reg[0][0x27] && (v & 3) == t_run) { timers(t); if (v & 0x10) t_flag &= ~1; if (v & 0x20) t_flag &= ~2; return; }      // only the flags
@@ -202,7 +203,7 @@ void fm_write(u32 t, int port, u32 v) {
 
 // ---- PSG ----
 static struct { u16 period[4]; u8 vol[4], latch, noise; s32 left[4]; u8 out[4], half; u32 lfsr; } psg;     // out: 2 = changing too fast to hear, half the level comes through
-static s32 psgbuf[SND_MAX + 2]; static s32 psg_t; static s32 psg_amp[4];     // time in master clocks from sample 0; may be a little before it
+static s32 psgbuf[SND_MAX + 2] PLACE(psg) __attribute__((aligned(16))); static s32 psg_t; static s32 psg_amp[4];     // time in master clocks from sample 0; may be a little before it
 // two decibels a step; against the FM as loud as in Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
 static const s16 vol[16] = { 1840, 1462, 1161, 922, 733, 582, 462, 367, 292, 232, 184, 146, 116, 92, 73, 0 };
 static inline void step(s32 t, s32 d) {         // the level changes by d at t
@@ -260,9 +261,20 @@ void psg_write(u32 t, u32 v) {
     else if (v & 0x80) psg.period[c] = (psg.period[c] & 0x3f0) | (v & 15); else psg.period[c] = (psg.period[c] & 15) | (v & 0x3f) << 4;
 }
 static s32 psg_sum;
-static void psg_out(int n) {
-    s32 s = psg_sum; s16 *o = fm_stream + 1; const s32 *q = psgbuf;
-    for (int i = 0; i < n; i++, o += 2) { s += *q++; *o = s; }
+#ifdef N64
+#define BOTH(o, s) *(u32 *)(o) = d | ((s) & 0xffff)
+#else
+#define BOTH(o, s) (o)[0] = dac_v, (o)[1] = (s), (void)d
+#endif
+static void psg_out(int n) {       // and the DAC's last value from dac_at on; psgbuf is left empty for the next frame
+    s32 s = psg_sum, *q = psgbuf; s16 *o = fm_stream; int i = 0; u32 d = (u32)(u16)dac_v << 16;
+    for (; i < n && (i < dac_at || i & 3); i++, o += 2) { s += *q; *q++ = 0; o[1] = s; if (i >= dac_at) o[0] = dac_v; }
+    for (; i + 4 <= n; i += 4, o += 8, q += 4) {
+        CLAIM(o);
+        #define ONE(k) s += q[k]; q[k] = 0; BOTH(o + 2 * k, s);
+        ONE(0) ONE(1) ONE(2) ONE(3)
+    }
+    for (; i < n; i++, o += 2) { s += *q; *q++ = 0; o[0] = dac_v; o[1] = s; }
     psg_sum = s;
 }
 void snd_reset(void) {
@@ -273,13 +285,12 @@ void snd_reset(void) {
 int snd_frame_end(void) {
     u32 t = LINES * MCLK_LINE; int n = (t + frac) / MCLK_SAMPLE;
     timers(t); base_t += t; t_next = 0;
-    dac_run_to(n); while (dac_at < n) fm_stream[2 * dac_at++] = dac_v;
-    cmd(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n);
+    dac_run_to(n); cmd(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
     return n;
 }
 // on to the next frame; the set just closed stays as it is until the one after
 void snd_frame_next(int n) {
-    psgbuf[0] = psgbuf[n]; memset(psgbuf + 1, 0, (n + 1) * sizeof(s32));    // a step's rest may lie past the end
+    psgbuf[0] = psgbuf[n]; psgbuf[n] = psgbuf[n + 1] = 0;       // a step's rest may lie past the end; psg_out() has emptied the others
     psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE - n * MCLK_SAMPLE;
-    cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = streams[k];
+    cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
 }

@@ -35,10 +35,10 @@ typedef struct { s16 y, x; u8 w, h; u16 attr; u8 group; } spr_t;      // size in
 #define MAXGROUP 8
 
 typedef struct {
-    line_t line[MAXH];
+    line_t line[MAXH] __attribute__((aligned(16)));
     planes_t set[8]; int nsets;
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
-    u16 pal0[64]; int npals, nchanges; struct { u8 pal, i; u16 v; } change[MAXCHANGE];
+    u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
     u16 cols[MAXH][40]; int ncols;
     spr_t spr[MAXSPR + 80]; int nspr;
     // the sprite list changes in the middle of some pictures: from which line to which each of them holds
@@ -66,6 +66,24 @@ typedef struct {
 } vdp_t;
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
+// Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
+#ifdef N64
+#define PLACE(x) __attribute__((section(".bss.place." #x)))
+#else
+#define PLACE(x)
+#endif
+// A change of a colour in 16 bits, many games make thousands a picture: bit 15 on the first of each new palette, colour number, value
+#define CHANGE(i, v) ((i) << 9 | ((v) >> 1 & 7) | ((v) >> 2 & 0x38) | ((v) >> 3 & 0x1c0))
+#define CHANGE_NEW 0x8000
+#define CHANGE_I(c) ((c) >> 9 & 63)
+#define CHANGE_V(c) (((c) & 7) << 1 | ((c) & 0x38) << 2 | ((c) & 0x1c0) << 3)
+// The 16 bytes at p, a line of the data cache, will be written, all of them: they needn't be read first.
+#ifdef N64
+#define CLAIM(p) asm volatile("cache 0x0d, 0(%0)" :: "r"(p) : "memory")
+#else
+#define CLAIM(p)
+#endif
+#define FRESH(p) do { if (!((uintptr_t)(p) & 15)) CLAIM(p); } while (0)      // the same for a pointer that goes up in smaller steps
 extern frame_t *frame;                      // the one being noted
 
 typedef struct {

@@ -26,6 +26,9 @@ z80_write_ext
 fast_zlb
 fast_zlbu
 fast_zsb
+row_colours
+jit_row_c
+jit_window_at
 vdp_write32
 queue_write
 run_to

@@ -80,7 +80,7 @@ static inline void claim(u64 **done, const void *p, int n) {
     *done = d;
 }
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
-    u16 rgb[3][64]; int k = 0, sh = f->any_sh ? 3 : 1, n = f->nchanges;
+    u16 rgb[3][64]; int sh = f->any_sh ? 3 : 1, at = 0; const u16 *k = f->change, *n = k + f->nchanges;
     which ^= 1; u64 *q = lists[which], *end = q + LIST - 40; u16 *tl = tluts[which], *tl_end = tl + sizeof tluts[0] / 2 - 200;
     int H = f->height, W = f->h40 ? 320 : 256, y0 = (240 - H) / 2, pal = -1, bg = 0; u32 back = ~0u, top = 0;
     u64 *qc = q, *tc = (u64 *)tl;                                               // how far they are claimed
@@ -92,7 +92,7 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
     C(0x2dull << 56 | (u64)(W << 2) << 12 | (240 << 2));
     C(0x2full << 56 | 2ull << 52 | 1ull << 47);     // copy, through the palette
     C(0x35ull << 56 | 2ull << 53 | 1ull << 51 | 40ull << 41);                   // tile 0: the pixels
-    u16 cram[64]; memcpy(cram, f->pal0, 128);
+    u16 cram[64]; for (int i = 0; i < 64; i++) cram[i] = IDX(f->pal0[i]);
     for (int l = 0; l < H && q < end;) {
         int stop = l + 6 < H ? l + 6 : H; claim(&qc, q, 48); SYNC();
         C(0x3dull << 56 | 2ull << 53 | 1ull << 51 | 319ull << 32 | PhysicalAddr(pix));
@@ -101,14 +101,15 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
             const line_t *t = &f->line[l]; int from = l++;
             if (t->pal != pal || t->bg != bg) {
                 int lo = pal < 0 ? 0 : 64, hi = pal < 0 ? 63 : -1; pal = t->pal; bg = t->bg;
-                for (; k < n && f->change[k].pal <= pal; k++) {
-                    int i = f->change[k].i; u32 c = f->change[k].v, x = IDX(c); cram[i] = c;
+                for (; k < n; k++) {
+                    u32 c = *k; if (c & CHANGE_NEW) { if (at == pal) break; at++; }
+                    int i = CHANGE_I(c); u32 x = c & 511; cram[i] = x;
                     if (!(i & 47)) continue;                                // 0 and 16 show the backdrop's colour
                     for (int s = 0; s < sh; s++) rgb[s][i] = md_rgb[s][x];
                     if (i < lo) lo = i; if (i > hi) hi = i;
                 }
                 if (cram[bg] != back) {
-                    back = cram[bg]; for (int s = 0; s < sh; s++) rgb[s][0] = rgb[s][16] = md_rgb[s][IDX(back)];     // 16: empty with priority, see draw.c
+                    back = cram[bg]; for (int s = 0; s < sh; s++) rgb[s][0] = rgb[s][16] = md_rgb[s][back];     // 16: empty with priority, see draw.c
                     lo = 0; if (hi < 16) hi = 16; if (from == 0) top = rgb[0][0];
                 }
                 if (hi >= lo && tl < tl_end) {
