@@ -353,6 +353,10 @@ static void store(int rs, addr_t *a, int sz) {
     if (sz == 2) { fence(); IT(SWL, rs, a->base, a->off); IT(SWR, rs, a->base, a->off + 3); return; }
     IT(sz ? SH_ : SB, rs, a->base, a->off); last_mem = cp - 1;
 }
+// CLR and Scc read what they write over. In work RAM and on the stack nobody notices; a chip may, and it costs clocks.
+static void read_first(int ea, u32 pc, addr_t *a, int sz) {
+    if (ea >= 0x38 ? (const_ea(ea, pc) & 0xffffff) < 0xe00000 : (ea & 7) != 7) load(V0, a, sz);
+}
 static const u8 SHL[3] = { 24, 16, 0 };
 static void sext(int rd, int rs, int sz) {
     if (sz == 2) { move(rd, rs); return; }
@@ -664,7 +668,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         }
         switch (rx) {
         case 1:                                 // CLR
-            if (m == 0) to_dreg(n, ZR, sz); else { a = ea_addr(ea, sz, A0); store(ZR, &a, sz); post(&a); }
+            if (m == 0) to_dreg(n, ZR, sz); else { a = ea_addr(ea, sz, A0); read_first(ea, i->pc + 2, &a, sz); store(ZR, &a, sz); post(&a); }
             set_logic(ZR, sz, 1, need); return;
         case 2: case 3:                         // NEG NOT
             if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
@@ -729,7 +733,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (sz == 3) {                          // Scc
             int cc = op >> 8 & 15; u32 b = cond(cc);
             fence(); u32 *at = cp; w(b); addiu(V1, ZR, -1); or_(V1, ZR, ZR); patch(at, cp); last_mem = 0;
-            if (m == 0) { addu(CYC, CYC, V1); addu(CYC, CYC, V1); to_dreg(n, V1, 0); } else { a = ea_addr(ea, 0, A0); store(V1, &a, 0); post(&a); }
+            if (m == 0) { addu(CYC, CYC, V1); addu(CYC, CYC, V1); to_dreg(n, V1, 0); } else { a = ea_addr(ea, 0, A0); read_first(ea, i->pc + 2, &a, 0); store(V1, &a, 0); post(&a); }
             fused = 0; return;
         }
         v = rx ? rx : 8;
@@ -1212,7 +1216,7 @@ static block_t *compile(u32 pc) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
         xpc = i->pc + 2; cyc_b = cyc; int mid = fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
-        marks[-nmarks] = mid << 15 | (k ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
+        marks[-nmarks] = mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
         switch (i->kind) {
         case K_NORMAL: vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = 0; break;
         case K_STEP: is_logic = fused = 0; step_interp(i->pc);
@@ -1482,9 +1486,10 @@ void jit_do_fault(u32 *epc, u32 va) {
     }
     // the place may itself be an instruction moved into such a call: its last word tells from where
     u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
-    block_t *b = block_at(home); int lo = b - blocks, nth = 0, end = lo + 1 < nblocks ? blocks[lo + 1].mark : nmarks;
-    int cb = 0, at = (marks[-b->mark] & 0x7fff) - (home - b->start);
-    for (int m = b->mark + 1; m < end && (at += marks[-m] & 255) <= 0; m++) nth++, cb += marks[-m] >> 7 & 0xfe;
+    block_t *b = block_at(home); int lo = b - blocks, end = lo + 1 < nblocks ? blocks[lo + 1].mark : nmarks, to = home - b->start;
+    static block_t *in; static u32 in_gen; static int nth, cb, at;      // (a row of writes comes here one after another)
+    if (b != in || in_gen != jit_flushes || at > to) in = b, in_gen = jit_flushes, nth = cb = 0, at = marks[-b->mark] & 0x7fff;
+    for (int m = b->mark + nth + 1; m < end && at + (marks[-m] & 255) <= to; m++) nth++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe;
     IT(SW, RA, SP_, X_RA);
     if (st) IT(SW, rt, SP_, X_VAL);
     addiu(RA, base, off); IT(SW, RA, SP_, X_ADDR); jal(fn); addiu(CYC, CYC, -cb); addiu(CYC, CYC, cb);   // jal itself sets RA, so nothing with that in its slot
@@ -1508,7 +1513,7 @@ void jit_do_fault(u32 *epc, u32 va) {
             again_later(b);
         }
     }
-    if (st && (p & 0xfffffc) == 0xc00000 && nbulkers < 200 && b->len && !(b->pc & 1) && !is_bulker(b->pc)) {
+    if (st && (p & 0xfffffc) == 0xc00000 && nbulkers < 200 && b->len && end - b->mark <= 17 && !(b->pc & 1) && !is_bulker(b->pc)) {
         static ins_t l[17]; int n = 0; u32 q = b->pc; while (n < 17 && q < b->pc + b->len) { look(q, &l[n]); q += l[n++].len; }
         u32 h = b->pc >> 1 & 255; while (bulkers[h]) h = (h + 1) & 255; bulkers[h] = b->pc;
         if (q == b->pc + b->len && bulk_find(l, n)) nbulkers++, again_later(b); else bulkers[h] = 0;
