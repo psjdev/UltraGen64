@@ -3,13 +3,15 @@
 #include "md.h"
 #include "render.h"
 #define VR16(a) (vram[a] << 8 | vram[(a) + 1])
+static int tall;                             // patterns of 16 lines, see md.h
 static u8 pix(u32 cell, int x, int y) {      // cell: attribute word of a name table
     if (cell & 0x800) x = 7 - x; if (cell & 0x1000) y = 7 - y;
-    u32 a = (cell & 0x7ff) * 32 + y * 4 + (x >> 1); int c = x & 1 ? vram[a] & 15 : vram[a] >> 4;
+    u32 a = (tall ? (cell & 0x3ff) * 64 + (y * 2 + (cell >> 10 & 1)) * 4 : (cell & 0x7ff) * 32 + y * 4) + (x >> 1); int c = x & 1 ? vram[a] & 15 : vram[a] >> 4;
     return (cell >> 8 & 0x80) | (c ? 0x40 | (cell >> 9 & 0x30) | c : 0);
 }
+static u32 name(u32 cell, u32 lower) { return tall ? (cell & 0xfbff) | ((cell >> 12 ^ lower) & 1) << 10 : cell; }
 static u8 plane(const planes_t *p, u32 nt, u32 x, u32 y) {
-    u32 cx = x >> 3 & p->wmask, cy = y >> 3 & p->hmask; return pix(VR16((nt + ((cy << p->wsh) + cx) * 2) & 0xfffe), x & 7, y & 7);
+    u32 cx = x >> 3 & p->wmask, cy = y >> 3 & p->hmask; return pix(name(VR16((nt + ((cy << p->wsh) + cx) * 2) & 0xfffe), y >> 15), x & 7, y & 7);
 }
 void frame_palettes(const frame_t *f, u16 (*out)[64]) {
     int k = 0; for (int p = 0; p < f->npals; p++) { memcpy(out[p], p ? out[p - 1] : f->pal0, 128); for (; k < f->nchanges && f->change[k].pal <= p; k++) out[p][f->change[k].i] = f->change[k].v; }
@@ -19,13 +21,14 @@ static u32 col_scroll(const frame_t *f, const line_t *t, int x, u32 hs, int b) {
     const u16 *v = f->cols[t->cols]; x -= -hs & 15; return x < 0 ? (t->flags & LF_H40 ? v[38] & v[39] : 0) : v[(x >> 4) * 2 + b];
 }
 void render_ref(const frame_t *f, u8 *out, int stride) {
+    tall = f->interlace;
     for (int l = 0; l < f->height; l++, out += stride) {
         const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int w = t->flags & LF_H40 ? 320 : 256;
         memset(out, 0, 320); if (!(t->flags & LF_ON)) continue;
         u8 spr[320]; memset(spr, 0, sizeof spr);
         int count = 0, dots = 0, seen = 0, maxn = w == 320 ? 20 : 16;
         for (int i = 0; i < f->nspr; i++) {
-            const spr_t *s = &f->spr[i]; int y = l - s->y, h = s->h * 8; if (y < 0 || y >= h) continue;
+            const spr_t *s = &f->spr[i]; int y = l - s->y, h = s->h * 8; if (y < 0 || y >= h || l < f->group[s->group].from || l >= f->group[s->group].to) continue;
             if (count++ >= maxn) break;
             if (s->x == -128) { if (seen) break; dots += s->w * 8; continue; }
             seen = 1; if (s->attr & 0x1000) y = h - 1 - y;
@@ -39,7 +42,7 @@ void render_ref(const frame_t *f, u8 *out, int stride) {
         for (int x = 0; x < w; x++) {
             u32 ya = t->vs_a, yb = t->vs_b; if (t->flags & LF_COLS) { ya = col_scroll(f, t, x, t->hs_a, 0) + l; yb = col_scroll(f, t, x, t->hs_b, 1) + l; }
             u8 b = plane(p, p->nt_b, x + t->hs_b, yb), a, s = spr[x], o;
-            if (x >> 3 >= t->win0 && x >> 3 < t->win1) a = pix(VR16((p->nt_w + ((l >> 3) * (w == 320 ? 64 : 32) + (x >> 3)) * 2) & 0xfffe), x & 7, l & 7);
+            if (x >> 3 >= t->win0 && x >> 3 < t->win1) a = pix(name(VR16((p->nt_w + ((l >> 3) * (w == 320 ? 64 : 32) + (x >> 3)) * 2) & 0xfffe), f->interlace >> 1), x & 7, l & 7);
             else a = plane(p, p->nt_a, x + t->hs_a, ya);
             #define TOP(v) ((v) & 0x40 ? (v) >> 6 : 0)
             o = a & 0x40 && TOP(a) >= TOP(b) ? a : b & 0x40 ? b : 0;

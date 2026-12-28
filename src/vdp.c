@@ -33,12 +33,13 @@ void vdp_reset(void) {
 #include "vdp_queue.h"
 u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
 void vdp_frame_start(void) {
-    frame->nsets = frame->ncols = frame->nspr = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
-    V->line_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = 1; in_display = 1;
-    frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) >> 1 & 3) == 3;
-
+    frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
+    V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = 1; in_display = 1;
+    frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) & 6) == 6 ? 1 | V->odd << 1 : 0; frame->field = R(12) & 2 ? 1 + V->odd : 0;
 }
 static int set_now;        // the plane tables in use
+// A height of the double picture as one of this half of it: see md.h.
+static u32 half(u32 y) { y += V->odd; return y >> 1 | (y & 1) << 15; }
 // note the lines before this one with the state as it is now
 void vdp_catch_up(int upto) {
     int l = V->line_done; if (upto > frame->height) upto = frame->height;
@@ -65,8 +66,9 @@ void vdp_catch_up(int upto) {
         cells = H40 ? 40 : 32; wx = (R(17) & 0x1f) * 2; wy = (R(18) & 0x1f) * 8; if (wx > cells) wx = cells;
     }
     t.pal = frame->npals - 1;
-    if (t.flags & LF_COLS) { int k = frame->ncols; t.cols = k; memcpy(frame->cols[k], V->vsram, 80); frame->ncols++; }
-    int hm = R(11) & 3; u32 va = V->vsram[0], vb = V->vsram[1];
+    if (t.flags & LF_COLS) { int k = frame->ncols; t.cols = k; frame->ncols++;
+        if (frame->interlace) for (int c = 0; c < 40; c++) frame->cols[k][c] = half(V->vsram[c]); else memcpy(frame->cols[k], V->vsram, 80); }
+    int hm = R(11) & 3; u32 va = V->vsram[0], vb = V->vsram[1]; if (frame->interlace) { va = half(va); vb = half(vb); }
     for (; l < upto; l++) {
         line_t *o = &frame->line[l]; *o = t;
         u32 h = hs_base + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4);
@@ -76,19 +78,35 @@ void vdp_catch_up(int upto) {
         if (wv) { o->win0 = 0; o->win1 = cells; } else if (R(17) & 0x80) { o->win0 = wx; o->win1 = cells; } else { o->win0 = 0; o->win1 = wx; }
     }
 }
-// the sprite list, in the chip's order
-static void sprites(void) {
-    int max = H40 ? 80 : 64, n = 0, k = 0;
+// the sprite list, in the chip's order, for these lines
+static void sprite_list(int from, int to) {
+    int max = H40 ? 80 : 64, n = frame->nspr, k = 0;
+    if (frame->ngroups == MAXGROUP) { frame->group[MAXGROUP - 1].to = to; return; }
+    int g = frame->ngroups++; frame->group[g].from = from; frame->group[g].to = to;
     for (int c = 0; c < max; c++) {
-        u32 e = V->satcache[k], w2, w3; spr_t *s = &frame->spr[n++];
+        u32 e = V->satcache[k], w2, w3; spr_t *s = &frame->spr[n]; if (n == MAXSPR) break;
         w2 = VR16(sat_base + k * 8 + 4); w3 = VR16(sat_base + k * 8 + 6);
         s->y = (int)(e >> 16 & 0x1ff) - 128; s->x = (int)(w3 & 0x1ff) - 128;    // x = -128 masks, see the renderer
-        s->w = (e >> 10 & 3) + 1; s->h = (e >> 8 & 3) + 1; s->attr = w2;
+        s->w = (e >> 10 & 3) + 1; s->h = (e >> 8 & 3) + 1; s->attr = w2; s->group = g;
+        if (frame->interlace) { int y = V->odd + 256 - (int)(e >> 16 & 0x3ff); s->y = -(y >> 1); s->attr = (w2 & 0xfbff) | ((y ^ w2 >> 12) & 1) << 10; }
+        n += s->y < to && s->y + s->h * 8 > from;
         k = e & 0x7f; if (!k || k >= max) break;
     }
     frame->nspr = n;
 }
-void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(); }
+// From the last line that has its sprites noted to this one. They are looked up while the line before is shown, so
+// there are none on the first line after the display was off.
+static void sprites(int to) {
+    #define ON(l) (frame->line[l].flags & LF_ON)
+    int l = V->spr_done; if (l >= to) return; V->spr_done = to;
+    for (;;) {
+        while (l < to && !ON(l)) l++;
+        if (l == to) return;
+        int from = l && !ON(l - 1) ? l + 1 : l; while (l < to && ON(l)) l++;
+        if (from < l) sprite_list(from, l);
+    }
+}
+void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(frame->height); V->odd = R(12) & 2 ? !V->odd : 0; }
 
 // Lines that a change comes too late for are noted before it. The chip reads the scroll of a line while the line before is
 // shown (S_VS and S_HS: from there on a write is for the line after the next). Registers and colours change at once, 8 clocks
@@ -96,6 +114,10 @@ void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(
 enum { S_VS = MCLK_LINE - 2526, S_HS = MCLK_LINE - 2806, S_NOW = MCLK_LINE - (3326 + 1280) };
 static inline void before_change(int s) { if (in_display) { int t = now_mclk() + s; if (t >= 0) vdp_catch_up(t / MCLK_LINE + 1); } }
 
+static __attribute__((noinline)) void sprites_before(void) {
+    int t = now_mclk() + S_HS; if (t < 0) return; int l = t / MCLK_LINE + 1; if (l > frame->height) l = frame->height;
+    vdp_catch_up(l); sprites(l);
+}
 static void sat_write(u32 a) {      // keep the chip's own copy of y, size, link
     u32 o = a - sat_base, k = o >> 3; if (k < 80 && !(o & 4)) V->satcache[k] = (u32)VR16(sat_base + k * 8) << 16 | VR16(sat_base + k * 8 + 2);
 }
@@ -136,6 +158,7 @@ static inline void vram_w16(u32 a, u32 v) {
     if (a & 1) v = (v >> 8 | v << 8) & 0xffff;
     a &= 0xfffe;
     if (in_display && a - hs_base < 1024) before_change(S_HS);
+    if (in_display && a - sat_base < 640 && VR16(a) != v) sprites_before();
     TOUCH(); DIRTY(a); VW16(a, v); if (a - sat_base < 640) sat_write(a);
 }
 static __attribute__((noinline)) void color(int i, u32 v) {
@@ -188,6 +211,7 @@ static void dma_68k(void) {
         if (p && tgt == 1 && inc == 2 && !(V->addr & 1)) {
             u32 a = V->addr; if (run > (0x10000 - a) >> 1) run = (0x10000 - a) >> 1;
             if (in_display && a < hs_base + 1024 && a + run * 2 > hs_base) before_change(S_HS);
+            if (in_display && a < sat_base + 640 && a + run * 2 > sat_base) sprites_before();
             TOUCH(); dirty(a, run * 2); vram_copy(a, p, run * 2);
             if (a < sat_base + 640 && a + run * 2 > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
             V->addr += run * 2;
@@ -196,12 +220,14 @@ static void dma_68k(void) {
     }
     src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;
 }
+// does a fill or copy reach these bytes?
+static int fills(u32 at, u32 n, u32 len, u32 inc) { u32 a = V->addr, e = a + len * inc; return (a < at + n && e > at) || e > at + 0x10000; }
 static void dma_fill(u32 v) {
     u32 len = R(19) | R(20) << 8, inc = R(15); if (!len) len = 0x10000;
     V->fill = 0; V->dma_end = now_mclk() + dma_time(len, 1);
     data_w(v);
     if ((V->code & 15) == 1) {
-        u8 b = v >> 8; before_change(S_HS); TOUCH();
+        u8 b = v >> 8; before_change(S_HS); if (in_display && fills(sat_base, 640, len, inc)) sprites_before(); TOUCH();
         if (inc == 1 && len > 32) for (; len >= 2; ) {      // byte after byte
             if (V->addr & 1) { DIRTY(V->addr); vram[V->addr ^ 1] = b; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); V->addr++; len--; continue; }
             u32 a = V->addr, n = len & ~1; if (n > 0x10000 - a) n = 0x10000 - a;
@@ -214,7 +240,7 @@ static void dma_fill(u32 v) {
 }
 static void dma_copy(void) {
     u32 len = R(19) | R(20) << 8, src = R(21) | R(22) << 8, inc = R(15); if (!len) len = 0x10000;
-    V->dma_end = now_mclk() + dma_time(len, 2); before_change(S_HS); TOUCH();
+    V->dma_end = now_mclk() + dma_time(len, 2); before_change(S_HS); if (in_display && fills(sat_base, 640, len, inc)) sprites_before(); TOUCH();
     for (u32 i = 0; i < len; i++) { DIRTY(V->addr); vram[V->addr ^ 1] = vram[(src & 0xffff) ^ 1]; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); src++; V->addr += inc; }
     R(19) = R(20) = 0;
 }
@@ -229,6 +255,7 @@ static void irq_changed(void) {
 static void reg_w(int r, u32 v) {
     if (r >= 24 || R(r) == v) return;
     if (r < 19 && r != 15 && r != 10) before_change(S_NOW);
+    if (r == 5 && in_display) sprites_before();
     if (r > 10 && !(R(1) & 4)) return;       // out of reach in the Master System's mode
     u8 old = R(r); R(r) = v; V->line_dirty = 1;
     switch (r) {
@@ -271,6 +298,7 @@ static u32 status(void) {
     if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;
+    if (V->odd) s |= 0x10;
     V->pending = 0; return s | md.pal_tv;
 }
 // master clocks until one of these status bits can change, counted from a time that long ago

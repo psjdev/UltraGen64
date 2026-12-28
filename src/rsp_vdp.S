@@ -134,7 +134,8 @@ strip:
     sw t1, VP_STRIPS(zero)
     WAIT_IDLE t0
 1:  lhu t0, 4(listp)            # the name table's row
-    addu t0, vbase
+    lw t1, VP_NTS(zero)
+    addu t0, t1
     lhu mask, 6(listp)
     li t1, NTBUF
     WAIT_FULL t2
@@ -431,13 +432,22 @@ sprite:
     vmrg vin, vones, vz
     vlt $v18, $v17, $v16.e1
     vmrg vin, vin, vz
-    vsub vcnt, vcnt, vin
+    lbu t5, 6(sprp)             # width in cells, and its group
+    andi t3, t5, 0x78
+    beqz t3, 1f
+    andi t5, 7
+    addiu t3, VP_GROUPS-8       # which holds from this line to that
+    llv $v16.e2, 0, t3
+    vge $v18, vline, $v16.e2
+    vmrg vin, vin, vz
+    vlt $v18, vline, $v16.e3
+    vmrg vin, vin, vz
+1:  vsub vcnt, vcnt, vin
     vlt $v18, vcnt, vlim.e1
     vmrg vin, vin, vz
     vlt $v18, vdots, vlim.e0
     vmrg vin, vin, vz
     li t3, -128
-    lbu t5, 6(sprp)             # width in cells
     beq sx, t3, masks
     li scol, 0
     vor vseen, vseen, vin
@@ -846,14 +856,7 @@ seg_load:
     andi t0, nflags, SEG_SPR
     beqz t0, 2f
     addiu t3, ROWLEN
-    # its line times 336 = line * (256 + 64 + 16)
-    sll t1, nline, 8
-    sll t2, nline, 6
-    addu t1, t2
-    sll t2, nline, 4
-    addu t1, t2
-    lw t2, VP_SLAYER(zero)
-    addu t1, t2
+    lw t1, -4(segp)
     WAIT_FULL t0
     mtc0 t3, COP0_DMA_SPADDR
     mtc0 t1, COP0_DMA_RAMADDR

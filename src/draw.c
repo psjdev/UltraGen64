@@ -10,7 +10,7 @@ static u32 arena_size;                  // for the strips
 #define MAXSTRIP 4096
 #define SLAYER_LINES 248
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
-static u32 params[32] __attribute__((aligned(16)));
+static u32 params[VPARAMS / 4] __attribute__((aligned(16)));
 u64 vram_dirty = ~0ull;                 // KBs changed since the last picture, bit 63 first
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
@@ -24,10 +24,34 @@ typedef struct {
     u64 ntbit, deps;                                    // KBs of video memory: where the row lies, all its patterns
     u64 words[32], dep[32];
 } row_t;
-static row_t *rows; static int nrows, nwant; static u8 want[MAXROW]; static u8 rowof[1024]; static u32 kept, top; static int full;   // kept: bytes taken by rows; top: what a frame alone needs comes from the end
+static row_t *rows; static int nrows, nwant; static u8 want[MAXROW]; static u8 rowof[2048]; static u32 kept, top; static int full;   // kept: bytes taken by rows; top: what a frame alone needs comes from the end
+// Double height (see md.h). The two halves of all patterns are put apart, and the rows of the name tables are written out
+// with the numbers that these have then. A row's name has bit 0 set if it shows the lower lines.
+#define NAMES 32768                     // at the end of the arena
+static int tall, nnames; static u8 nameof[2048];
+#define ROWKEY(nt) (((nt) & 0xffff) >> 6 | ((nt) & 1) << 10)
+static u32 lower(u32 y) { return y >> 15 & 1; }
+static void halves(u64 dirty) {
+    for (int k = 0; k < 64; k++) {
+        if (!(dirty >> (63 - k) & 1)) continue;
+        const u64 *s = (const u64 *)(vram + k * 1024); u64 *u = (u64 *)(copy + k * 512), *l = u + 4096;
+        for (int i = 0; i < 64; i++) { u64 a = s[i * 2], b = s[i * 2 + 1]; u[i] = (a & 0xffffffff00000000ull) | b >> 32; l[i] = a << 32 | (u32)b; }
+        data_cache_hit_writeback_invalidate(u, 512); data_cache_hit_writeback_invalidate(l, 512);
+    }
+}
+// Where the RSP finds a row of mask + 1 bytes.
+static u32 names(u32 nt, u32 mask) {
+    if (!tall) return nt;
+    u8 *n = &nameof[ROWKEY(nt)]; u32 at = *n * 256; if (*n != 255) return at;
+    if (nnames == NAMES / 256) return 0;
+    *n = nnames++; at = *n * 256;
+    const u64 *s = (const u64 *)(vram + (nt & 0xfffe)); u64 *d = (u64 *)(arena + arena_size - NAMES + at), flip = nt & 1 ? 0x0400040004000400ull : 0;
+    for (u32 i = 0; i <= mask / 8; i++) d[i] = (s[i] & 0xfbfffbfffbfffbffull) | ((s[i] >> 2 ^ flip) & 0x0400040004000400ull);
+    data_cache_hit_writeback_invalidate(d, 256); return at;
+}
 static void rows_drop(void) { nrows = nwant = 0; kept = 0; memset(rowof, 255, sizeof rowof); }
 static row_t *row_get(u32 nt, int wsh) {
-    int i = rowof[nt >> 6]; row_t *r;
+    int i = rowof[ROWKEY(nt)]; row_t *r;
     if (i != 255 && rows[i].nt == nt && rows[i].mask == (1 << (wsh - 2)) - 1) r = &rows[i];
     else {
         int cells = wsh > 6 ? 128 : 64; u32 pitch = cells * 8 + 384;
@@ -36,7 +60,7 @@ static row_t *row_get(u32 nt, int wsh) {
             if (nrows >= MAXROW - 1 || kept + pitch * 8 > top) { full = 1; return &rows[MAXROW - 1]; }
             i = nrows++; r = &rows[i]; r->at = PhysicalAddr(arena) + kept; kept += pitch * 8; r->used = 0;
         }
-        r->nt = nt; r->pitch = pitch; r->cells = cells; r->mask = (1 << (wsh - 2)) - 1; r->good = 0; r->deps = 0; r->ntbit = 1ull << (63 - (nt >> 10)); rowof[nt >> 6] = i;
+        r->nt = nt; r->pitch = pitch; r->cells = cells; r->mask = (1 << (wsh - 2)) - 1; r->good = 0; r->deps = 0; r->ntbit = 1ull << (63 - (nt >> 10)); rowof[ROWKEY(nt)] = i;
     }
     if (!r->used) { r->used = 1; r->need = 0; want[nwant++] = r - rows; }
     return r;
@@ -51,24 +75,25 @@ static void rows_check(u64 dirty) {     // what changed isn't good any more
     if (!dirty) return;
     for (int i = 0; i < nrows; i++) {
         row_t *r = &rows[i]; u32 g = r->good; if (!g || !((r->deps | r->ntbit) & dirty)) continue;
-        const u64 *w = (const u64 *)(vram + r->nt); int nt = (r->ntbit & dirty) != 0; u64 all = 0;
+        const u64 *w = (const u64 *)(vram + (r->nt & 0xfffe)); int nt = (r->ntbit & dirty) != 0; u64 all = 0;
         for (int c = 0; c < 32 && g >> c; c++) if (g >> c & 1) { if (r->dep[c] & dirty || (nt && w[c & r->mask] != r->words[c])) r->good &= ~(1u << c); else all |= r->dep[c]; }
         r->deps = all;
     }
 }
 static void rows_build(void) {          // lists what is missing
+    int page = tall ? 4 : 5;            // 1 KB: 16 or 32 patterns
     for (int k = 0; k < nwant; k++) {
         row_t *r = &rows[want[k]]; r->used = 0; u32 m = r->need & ~r->good; if (!m) continue;
-        const u64 *v = (const u64 *)(vram + r->nt); r->good |= m; int n = r->cells / 4;
+        const u64 *v = (const u64 *)(vram + (r->nt & 0xfffe)); u32 at = names(r->nt, r->mask * 8 + 7); r->good |= m; int n = r->cells / 4;
         for (int c = 0; c < n; c++) {
             if (!(m >> c & 1)) continue;
             int e = c; for (; e < n && m >> e & 1 && e - c < 10 && (e < 12) == (c < 12); e++) {
                 u64 w = v[e & r->mask], d = 0; r->words[e] = w;
-                for (int q = 0; q < 4; q++, w >>= 16) d |= 1ull << (63 - (w >> 5 & 63));
+                for (int q = 0; q < 4; q++, w >>= 16) d |= 1ull << (63 - (w >> page & 63));
                 r->dep[e] = d; r->deps |= d;
             }
             if (nstrip >= MAXSTRIP) return;
-            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = r->nt; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
+            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
             c = e - 1;
         }
     }
@@ -101,7 +126,7 @@ static int columns(const frame_t *f, int b, int l, where_t *w) {
         for (n = 1; c + n <= W / 16 && height[c + n] == height[c]; n++) ;
         int vs = height[c]; u32 first = (c0 + c - 1) * 4 & mask;
         for (int r = (l0 + vs) >> 3; r <= (e - 1 + vs) >> 3 && nstrip < MAXSTRIP; r++) {
-            vstrip_t *s = &strips[nstrip++]; u32 nt = ((b ? p->nt_b : p->nt_a) + ((r & p->hmask) << (p->wsh + 1))) & 0xffff;
+            vstrip_t *s = &strips[nstrip++]; u32 nt = names((((b ? p->nt_b : p->nt_a) + ((r & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs), mask);
             s->dst = at + (8 + r * 8 - vs - l0) * PITCH + c * 16; s->count = n * 2; s->again = 0; s->len = n * 16; s->skip = PITCH - n * 16;
             if (n == 1) { s->nt = nt + (first & ~7); s->mask = 7; s->first = first & 7; } else { s->nt = nt; s->mask = mask; s->first = first; }
         }
@@ -121,7 +146,7 @@ static void plane(const frame_t *f, int b, where_t *w) {
             vs += l;
         }
         const planes_t *p = &f->set[t->set];
-        u32 nt = ((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff; int x = hs & (p->wmask * 8 + 7);
+        u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
         if (x >> 3 != lx) { lx = x >> 3; r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
         w->at[l++] = r->at + (vs & 7) * r->pitch + x;
@@ -130,9 +155,10 @@ static void plane(const frame_t *f, int b, where_t *w) {
 void draw_frame(const frame_t *f, u8 *out) {
     static where_t wa, wb, ww; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
+    if (tall != !!f->interlace) { tall = !tall; rows_drop(); vram_dirty = ~0ull; }
     rows_check(vram_dirty);
 restart:
-    nstrip = 0; nwant = 0; full = 0; top = arena_size;
+    nstrip = 0; nwant = 0; full = 0; top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
     plane(f, 0, &wa); plane(f, 1, &wb);
     // the window's rows
     int any = 0; for (int l = 0; l < H; l++) if (f->line[l].win1 > f->line[l].win0 && f->line[l].flags & LF_ON) { any = 1; break; }
@@ -140,7 +166,7 @@ restart:
         const line_t *t = &f->line[l]; int e = (l | 7) + 1; if (e > H) e = H;
         int lo = 99, hi = 0; for (int k = l; k < e; k++) if (f->line[k].win1 > f->line[k].win0 && f->line[k].flags & LF_ON) { if (f->line[k].win0 < lo) lo = f->line[k].win0; if (f->line[k].win1 > hi) hi = f->line[k].win1; if (hi == f->line[k].win1) t = &f->line[k]; }
         if (hi > lo) {
-            u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff, sh - 1);
+            u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
             r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww.at[k] = r->at + (k & 7) * r->pitch;
         }
         l = e;
@@ -148,22 +174,22 @@ restart:
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
     rows_build();
     // sprites: a strip of 8 lines each for the RSP
-    u32 mask = 0, ops = 0; int ns = f->nspr;
+    u32 mask = 0, ops = 0; int ns = f->nspr, many = f->ngroups > 1; if (ns > 80) ns = 80;
     for (int i = 0; i < ns; i++) {
-        const spr_t *s = &f->spr[i]; vspr_t *v = &sprs[i]; v->y = s->y; v->x = s->x; v->attr = s->attr; v->w = s->w; v->h = s->h * 8;
-        int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < 0) a = 0; if (z > (H - 1) >> 3) z = (H - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
+        const spr_t *s = &f->spr[i]; vspr_t *v = &sprs[i]; int from = f->group[s->group].from, to = f->group[s->group].to - 1; v->y = s->y; v->x = s->x; v->attr = s->attr; v->w = many ? s->w | (s->group + 1) << 3 : s->w; v->h = s->h * 8;
+        int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > to >> 3) z = to >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
     }
     // the lines
-    vseg_t *g = segs;
-    for (int l = 0; l < H; l++) {
+    vseg_t *g = segs; u32 spr = PhysicalAddr(slayer);
+    for (int l = 0; l < H; l++, spr += ROWLEN) {
         const line_t *t = &f->line[l]; int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
-        if (!(t->flags & LF_ON)) { *g++ = (vseg_t){ 0, 0, 0, SEG_ANY | SEG_OFF | SEG_LAST, l, 0 }; continue; }
+        if (!(t->flags & LF_ON)) { *g++ = (vseg_t){ 0, 0, 0, SEG_ANY | SEG_OFF | SEG_LAST, l, spr }; continue; }
         int w0 = t->win0 * 8, w1 = t->win1 * 8; if (w1 > W) w1 = W;
-        if (w1 <= w0) *g++ = (vseg_t){ wa.at[l], wb.at[l], 0, fl | SEG_LAST, l, 0 };
+        if (w1 <= w0) *g++ = (vseg_t){ wa.at[l], wb.at[l], 0, fl | SEG_LAST, l, spr };
         else {
-            if (w0) *g++ = (vseg_t){ wa.at[l], wb.at[l], 0, fl, l, 0 };
-            *g++ = (vseg_t){ ww.at[l] + w0, wb.at[l] + w0, w0, w1 < W ? fl : fl | SEG_LAST, l, 0 };
-            if (w1 < W) *g++ = (vseg_t){ wa.at[l] + w1, wb.at[l] + w1, w1, fl | SEG_LAST, l, 0 };
+            if (w0) *g++ = (vseg_t){ wa.at[l], wb.at[l], 0, fl, l, spr };
+            *g++ = (vseg_t){ ww.at[l] + w0, wb.at[l] + w0, w0, w1 < W ? fl : fl | SEG_LAST, l, spr };
+            if (w1 < W) *g++ = (vseg_t){ wa.at[l] + w1, wb.at[l] + w1, w1, fl | SEG_LAST, l, spr };
         }
     }
     u32 *p = params; memset(p, 0, sizeof params);
@@ -171,12 +197,14 @@ restart:
     P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = vram_dirty >> 32; P(VP_DIRTY + 4) = vram_dirty;
     P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = nstrip; P(VP_SPR) = PhysicalAddr(sprs); P(VP_NSPR) = ns * 8; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
     P(VP_SEGS) = PhysicalAddr(segs); P(VP_NSEG) = g - segs; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
+    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); if (many) for (int g = 0; g < f->ngroups; g++) P(VP_GROUPS + g * 8) = f->group[g].from << 16 | f->group[g].to;
     for (int i = 0; i < 8; i++) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
     }
     // what the RSP reads leaves the cache
-    for (int k = 0; k < 64; k++) if (vram_dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
+    if (!tall) for (int k = 0; k < 64; k++) if (vram_dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
+    if (tall) { halves(vram_dirty); P(VP_DIRTY) = P(VP_DIRTY + 4) = 0; }
     vram_dirty = 0;
     data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(sprs, ns * 8 + 8); data_cache_hit_writeback(segs, (u8 *)g - (u8 *)segs);
     memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
