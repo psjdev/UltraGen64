@@ -14,20 +14,36 @@ static __attribute__((noinline)) int word(u32 v) {
     *(u16 *)(vram + a) = v; vram_dirty |= 1ull << (63 - (a >> 10)); vdp.addr = a + R(15); return 1;
 }
 // Colours, n of them, as long as they are for a line that has been noted up to the one before (color() in vdp.c)
+// With queue_put() of vdp_queue.h in it, so that nothing is worked out twice.
 static __attribute__((noinline)) int colors(u32 v, int n) {
-    if (in_display) {
-        u32 t = TO_MCLK(md.slice_end - md.held - cpu68k.cycles), q = R(1) & 0x40 ? queue[(queue_at + n - 1) & 3] : 0;
-        if ((s32)((q > t ? q : t) + 30 + MCLK_LINE - (3326 + 1280)) >= vdp.line_done * MCLK_LINE || frame->nchanges > MAXCHANGE - 2) return 0;
+    u32 a = vdp.addr, inc = R(15); if (n == 1) v <<= 16;
+    if (!in_display) {
+        for (; n--; v <<= 16, a += inc) vdp.cram[a >> 1 & 63] = v >> 16 & 0xeee;
+        vdp.addr = a; vdp.pending = 0; return 1;
     }
-    if (n == 1) v <<= 16;
-    for (; n--; v <<= 16) {
-        if (in_display && R(1) & 0x40) queue_put(R(12) & 1, 0);
-        u32 i = vdp.addr >> 1 & 63, c = v >> 16 & 0xeee; vdp.addr += R(15);
-        if (vdp.cram[i] == c) continue;
-        vdp.cram[i] = c; if (!in_display) continue;
-        int k = frame->nchanges++; vdp.pal_dirty = 1; frame->change[k].pal = frame->npals; frame->change[k].i = i; frame->change[k].v = c;
+    frame_t *f = frame; int at = queue_at, on = R(1) & 0x40; s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, t = TO_MCLK(base - cycles);
+    if (on) { u32 q = queue[(at + n - 1) & 3]; if (q < t) q = t; if ((s32)(q + 30 + MCLK_LINE - (3326 + 1280)) >= vdp.line_done * MCLK_LINE || q + 30 >= queue_end) return 0; }
+    else if ((s32)(t + MCLK_LINE - (3326 + 1280)) >= vdp.line_done * MCLK_LINE) return 0;
+    if (f->nchanges > MAXCHANGE - 2) return 0;
+    u32 *note = (u32 *)&f->change[f->nchanges], *first = note, pal = f->npals << 24, last = queue[(at + 3) & 3], line = queue_line; int k = queue_slot, wide = R(12) & 1;
+    if (on && wide != queue_wide) k = -1, queue_wide = wide;
+    for (;;) {
+        if (on) {
+            u32 q = queue[at], w = 0; if (q > t) { w = TO_68K(q - t) + 1; cycles -= w; t += TO_MCLK(w); }
+            if (last < t) last = t;
+            k++; while (last - line >= MCLK_LINE) { line += MCLK_LINE; k -= wide ? 18 : 16; }
+            if (k < 0) k = 0;
+            const u16 *s = &slots[wide][k]; u32 x = last - line; while (x >= *s) s++, k++;
+            queue[at] = last = line + *s; at = (at + 1) & 3; if (w) t = TO_MCLK(base - cycles);
+        }
+        u32 i = a >> 1 & 63, c = v >> 16 & 0xeee; a += inc;
+        if (vdp.cram[i] != c) { vdp.cram[i] = c; *note++ = pal | i << 16 | c; }
+        if (!--n) break;
+        v <<= 16;
     }
-    vdp.pending = 0; return 1;
+    if (on) queue_at = at, queue_slot = k, queue_line = line, cpu68k.cycles = cycles;
+    if (note != first) f->nchanges += note - first, vdp.pal_dirty = 1;
+    vdp.addr = a; vdp.pending = 0; return 1;
 }
 int fast_w(u32 v) {
     if ((vdp.code & 15) == 3 && !vdp.fill) return colors(v, 1);

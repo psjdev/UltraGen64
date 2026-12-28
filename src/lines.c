@@ -23,7 +23,8 @@ void md_lines(int h, u32 vb) {
             struct jit_ent *e = &jit_table[pc >> 1 & 0x3fff];
             if (e->pc != pc) goto slow;
             jit_enter(e->code);
-            if (C->cycles > 0) slow: jit_go();
+            if (C->cycles > 0) { at = end - md.held - C->cycles; continue; }     // (rte with the next interrupt waiting already)
+            if (0) slow: jit_go();
             if (!md.held) break;                // else it stopped early: go on with what changed
             at = end - md.held - C->cycles; md.held = 0; C->cycles = 0; md.slice_end = at;
         } while (!(vdp.reg[0] & 0x10) && at < end);

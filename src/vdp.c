@@ -295,6 +295,54 @@ void vdp_write32(u32 a, u32 v) {
     V->pending = 0; if (V->fill) { dma_fill(v >> 16); data_w(v & 0xffff); return; }
     queue_write(); data_w(v >> 16); queue_write(); data_w(v & 0xffff);
 }
+#ifdef N64
+// Rows of writes from the translated code (row_of in jit.c). Each comes at its own time: cpu68k.cycles goes along.
+#include "jit.h"
+static __attribute__((noinline)) const u16 *row_colours(const u16 *s, int n, int per, u32 clocks) {
+    // the same as queue_write() and color() for each, as long as they are for a line that has been noted up to the one before
+    s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, a = V->addr, inc = R(15), pal = frame->npals << 24, on = R(1) & 0x40;
+    u32 end = V->line_done * MCLK_LINE - S_NOW, last = queue[(queue_at + 3) & 3], line = queue_line; int at = queue_at, k = queue_slot, wide = H40, room = MAXCHANGE - frame->nchanges;
+    u32 *note = (u32 *)&frame->change[frame->nchanges], *first = note; if (!V->line_done || end > queue_end) return s;
+    if (n > room) return s;
+    if (wide != queue_wide) k = -1;
+    for (int c = per; n--; ) {
+        u32 t = TO_MCLK(base - cycles);
+        if (on) {
+            u32 q = queue[at], w = 0; if (q > t) { w = TO_68K(q - t) + 1; t += TO_MCLK(w); }
+            if (t + 30 >= end) break;
+            cycles -= w; if (last < t) last = t;
+            k++; while (last - line >= MCLK_LINE) { line += MCLK_LINE; k -= wide ? 18 : 16; }
+            if (k < 0) k = 0;
+            const u16 *p = &slots[wide][k]; u32 x = last - line; while (x >= *p) p++, k++;
+            queue[at] = last = line + *p; at = (at + 1) & 3;
+        } else if (t >= end) break;
+        u32 i = a >> 1 & 63, v = *s++ & 0xeee; a += inc; if (V->cram[i] != v) { V->cram[i] = v; *note++ = pal | i << 16 | v; }
+        if (!--c) c = per, cycles -= clocks;
+    }
+    if (on) queue_at = at, queue_slot = k, queue_line = line, queue_wide = wide;
+    if (note != first) frame->nchanges += note - first, V->pal_dirty = 1;
+    cpu68k.cycles = cycles; V->addr = a; return s;
+}
+int jit_row_c(u32 d) {
+    u32 *from = &cpu68k.r[8 + (d & 7)], a = *from & 0xffffff, n = d >> 6 & 63, per = 1 + (d >> 12 & 1), clocks = d >> 16, words = n * per; const u16 *s, *e;
+    if (V->fill || a & 1 || !(V->code & 1)) return 0;
+    if (a >= 0xe00000) { if ((a & 0xffff) + words * 2 > 0x10000) return 0; s = (const u16 *)(jit_ram + (a & 0xffff)); }
+    else if (a >= 0x400000 || (a & 0x7ffff) + words * 2 > 0x80000 || !(s = (const u16 *)jit_window_at(a))) return 0;
+    V->pending = 0; e = s + words; s32 all = n * clocks;
+    if (!in_display && (V->code & 15) == 1 && !(V->addr & 1) && !(R(15) & 1) && (u32)(V->addr + words * R(15)) <= 0x10000
+        && (V->addr >= sat_base + 640 || V->addr + words * R(15) <= sat_base)) {
+        u32 o = V->addr, inc = R(15); TOUCH(); for (; s < e; o += inc) { DIRTY(o); VW16(o, *s++); }
+        V->addr = o; *from += words * 2; return 1;
+    }
+    for (u32 c = per; s < e; ) {
+        if (c == per && in_display && (V->code & 15) == 3) {
+            const u16 *q = row_colours(s, e - s, per, clocks); c = per - ((q - s) & (per - 1)); s = q; if (s == e) break;
+        }
+        queue_write(); data_w(*s++); if (!--c) c = per, cpu68k.cycles -= clocks;
+    }
+    cpu68k.cycles += all; *from += words * 2; return 1;
+}
+#endif
 static u32 hv(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
     u32 h = H40 ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
