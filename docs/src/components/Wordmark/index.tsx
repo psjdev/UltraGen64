@@ -3,6 +3,7 @@ import React, {type ReactNode, useId} from 'react';
 // UltraGen64 in letters made of three parallel lines. Each letter is the middle of its stroke; the lines come from
 // drawing it wide, cutting out a narrower one, and drawing a thin one in the gap.
 const SEGA = ['#2f6bff', '#8cc4ff'];
+const RED = ['#e8202a', '#ff5f57'];
 const letters: {d: string; w: number; ink: string[]}[] = [
   {w: 85, ink: SEGA, d: 'M15 0V62A23 23 0 0 0 38 85H47A23 23 0 0 0 70 62V0'},
   {w: 72, ink: SEGA, d: 'M15 0V62A23 23 0 0 0 38 85H72'},
@@ -12,8 +13,8 @@ const letters: {d: string; w: number; ink: string[]}[] = [
   {w: 85, ink: SEGA, d: 'M82 15H38A23 23 0 0 0 15 38V62A23 23 0 0 0 38 85H70V52H42'},
   {w: 76, ink: SEGA, d: 'M76 15H38A23 23 0 0 0 15 38V62A23 23 0 0 0 38 85H76M15 50H70'},
   {w: 85, ink: SEGA, d: 'M15 100V38A23 23 0 0 1 38 15H47A23 23 0 0 1 70 38V100'},
-  {w: 85, ink: ['#e8202a', '#ffc21a'], d: 'M78 15H38A23 23 0 0 0 15 38V62A23 23 0 0 0 38 85H52.5A17.5 17.5 0 0 0 52.5 50H15'},
-  {w: 88, ink: ['#1f9d4d', '#ffc21a'], d: 'M15 0V45A17 17 0 0 0 32 62H88M62 28V100'},
+  {w: 85, ink: RED, d: 'M78 15H38A23 23 0 0 0 15 38V62A23 23 0 0 0 38 85H52.5A17.5 17.5 0 0 0 52.5 50H15'},
+  {w: 88, ink: RED, d: 'M15 0V45A17 17 0 0 0 32 62H88M62 28V100'},
 ];
 const GAP = 9;
 
