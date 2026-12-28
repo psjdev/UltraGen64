@@ -1486,9 +1486,10 @@ void jit_do_fault(u32 *epc, u32 va) {
     }
     // the place may itself be an instruction moved into such a call: its last word tells from where
     u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
-    block_t *b = block_at(home); int lo = b - blocks, nth = 0, end = lo + 1 < nblocks ? blocks[lo + 1].mark : nmarks;
-    int cb = 0, at = (marks[-b->mark] & 0x7fff) - (home - b->start);
-    for (int m = b->mark + 1; m < end && (at += marks[-m] & 255) <= 0; m++) nth++, cb += marks[-m] >> 7 & 0xfe;
+    block_t *b = block_at(home); int lo = b - blocks, end = lo + 1 < nblocks ? blocks[lo + 1].mark : nmarks, to = home - b->start;
+    static block_t *in; static u32 in_gen; static int nth, cb, at;      // (a row of writes comes here one after another)
+    if (b != in || in_gen != jit_flushes || at > to) in = b, in_gen = jit_flushes, nth = cb = 0, at = marks[-b->mark] & 0x7fff;
+    for (int m = b->mark + nth + 1; m < end && at + (marks[-m] & 255) <= to; m++) nth++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe;
     IT(SW, RA, SP_, X_RA);
     if (st) IT(SW, rt, SP_, X_VAL);
     addiu(RA, base, off); IT(SW, RA, SP_, X_ADDR); jal(fn); addiu(CYC, CYC, -cb); addiu(CYC, CYC, cb);   // jal itself sets RA, so nothing with that in its slot
@@ -1512,7 +1513,7 @@ void jit_do_fault(u32 *epc, u32 va) {
             again_later(b);
         }
     }
-    if (st && (p & 0xfffffc) == 0xc00000 && nbulkers < 200 && b->len && !(b->pc & 1) && !is_bulker(b->pc)) {
+    if (st && (p & 0xfffffc) == 0xc00000 && nbulkers < 200 && b->len && end - b->mark <= 17 && !(b->pc & 1) && !is_bulker(b->pc)) {
         static ins_t l[17]; int n = 0; u32 q = b->pc; while (n < 17 && q < b->pc + b->len) { look(q, &l[n]); q += l[n++].len; }
         u32 h = b->pc >> 1 & 255; while (bulkers[h]) h = (h + 1) & 255; bulkers[h] = b->pc;
         if (q == b->pc + b->len && bulk_find(l, n)) nbulkers++, again_later(b); else bulkers[h] = 0;
