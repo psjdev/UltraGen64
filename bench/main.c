@@ -411,7 +411,7 @@ static APART void beam(s16 cx, s16 cy, s16 r, s16 foot) {
 static APART void p_light(void) {
     clear(13); load(city, T_BG, N_CITY); map(PA, 0, 16, 32, 12, citymap, T_BG); map(PA, 32, 16, 32, 12, citymap, T_BG); CTRL = 0x8f02; for (int y = 0; y < LR / 8; y++) { CTRLL = VW(PB + (y * 64 + 11) * 2); for (int x = 0; x < LC; x++) DATA = P1 | (T_CUBE + x * (LR / 8) + y); }
     for (int k = 0; k < 2; k++) { sky(rast[k], 0, 0, NIGHT); u16 *d = rast[k]; for (int y = 2; y < 226; y += 2) { *d++ = skies[NIGHT * 261 + (y < 224 ? y : 0)]; *d++ = (y >= 26 && y < 26 + LR * 2 ? (y - 26) >> 1 : 200) - y; } }
-    for (int y = 0; y < 224; y++) { hs[y * 2] = 0; hs[y * 2 + 1] = y & 1; } dma(hs, VW(HS), 448); for (int i = 0; i < LC * LR; i++) buf.l[i] = 0; static s16 star[16][2]; for (int i = 0; i < 16; i++) { star[i][0] = i * 83 + 20 & 319; star[i][1] = 20 + (i * 37 & 95); } for (int y = 0; y < LR; y++) lit[y][0] = LC; for (int k = 0; k < LC * 8 + 8; k++) colat[k] = (k >> 3) * LR * 4;
+    for (int y = 0; y < 224; y++) { hs[y * 2] = 0; hs[y * 2 + 1] = y & 1; } dma(hs, VW(HS), 448); for (int i = 0; i < LC * LR; i++) buf.l[i] = 0; static s16 star[16][2]; for (int i = 0; i < 16; i++) { star[i][0] = i * 83 + 20 & 319; star[i][1] = 20 + (i * 37 & 95); } for (int y = 0; y < LR; y++) lit[y][0] = LC, lit[y][1] = 0; for (int k = 0; k < LC * 8 + 8; k++) colat[k] = (k >> 3) * LR * 4;
     dma(hero + IDLE * 1152ul, VW(T_HERO * 32), 576); posed = IDLE; reg(11, 3); begin(13, "SEARCHLIGHT"); reg(7, 0); reg(10, 1); reg(0, 0x14);
     for (int f = 0; f < FRAMES; f++) {
         // a new pose every 8 pictures, sent to a place of its own in eight pieces: whole, it would not fit into the blank next to the light.
