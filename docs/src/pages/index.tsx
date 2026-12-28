@@ -65,7 +65,7 @@ export default function Home(): ReactNode {
           <div>
             <h2>Where it stands</h2>
             <p>
-            In a PC emulator of the N64, 15 of the 17 parts of the test game and 22 of 38 demanding commercial games run
+            In a PC emulator of the N64, 16 of the 17 parts of the test game and 22 of 38 demanding commercial games run
             without dropping a picture. It has not been run on a real console yet, which will be slower.{' '}
             See <Link to="/compatibility">how each game does</Link>, <Link to="/docs/results">the measured speed</Link> or{' '}
             <Link to="/docs/known-gaps">what is missing</Link>.

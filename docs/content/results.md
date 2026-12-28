@@ -34,25 +34,25 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 
 | Part | Processor | RSP | Pictures dropped |
 |---|---:|---:|---:|
-| 1. Processor | 33% | 40% | 0 of 368 |
-| 2. Copying | 48% | 37% | 0 of 245 |
-| 3. 80 sprites | 32% | 72% | 0 of 245 |
-| 4. Line scroll | 31% | 34% | 0 of 244 |
-| 5. Column scroll | 36% | 67% | 0 of 242 |
-| 6. Line interrupts | 77% | 34% | 0 of 250 |
-| 7. Shadow and light | 29% | 70% | 0 of 242 |
-| 8. Game | 41% | 42% | 0 of 484 |
-| 9. All at once | 59% | 85% | 0 of 244 |
-| 10. 3D road | 90% | 42% | 10 of 241 |
-| 11. 3D hall | 69% | 41% | 0 of 242 |
-| 12. Tilting | 41% | 73% | 0 of 242 |
-| 13. Fire and arms | 46% | 51% | 0 of 242 |
-| 14. Searchlight | 75% | 45% | 0 of 243 |
-| 15. Chase | 95% | 46% | 20 of 259 |
-| 16. Rotation | 50% | 53% | 0 of 243 |
-| 17. More colours | 30% | 83% | 0 of 242 |
+| 1. Processor | 35% | 40% | 0 of 368 |
+| 2. Copying | 47% | 37% | 0 of 244 |
+| 3. 80 sprites | 33% | 72% | 0 of 246 |
+| 4. Line scroll | 32% | 34% | 0 of 245 |
+| 5. Column scroll | 33% | 49% | 0 of 243 |
+| 6. Line interrupts | 79% | 34% | 0 of 251 |
+| 7. Shadow and light | 29% | 69% | 0 of 243 |
+| 8. Game | 42% | 42% | 0 of 485 |
+| 9. All at once | 57% | 84% | 0 of 245 |
+| 10. 3D road | 91% | 42% | 4 of 242 |
+| 11. 3D hall | 79% | 40% | 0 of 243 |
+| 12. Tilting | 43% | 73% | 0 of 243 |
+| 13. Fire and arms | 49% | 51% | 0 of 243 |
+| 14. Searchlight | 78% | 45% | 0 of 244 |
+| 15. Chase | 85% | 45% | 0 of 260 |
+| 16. Rotation | 52% | 53% | 0 of 244 |
+| 17. More colours | 30% | 82% | 0 of 243 |
 
-"RSP" is drawing and FM sound together. A picture can be dropped below 100% too, because these are averages and single pictures need more. The road and the chase are still too much for the emulator. A real Genesis drops no picture in any part.
+"RSP" is drawing and FM sound together. A picture can be dropped below 100% too, because these are averages and single pictures need more. The road drops four the first time round and none the second time. A real Genesis drops no picture in any part.
 
 ## Commercial games
 

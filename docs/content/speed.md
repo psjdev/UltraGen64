@@ -47,7 +47,7 @@ Because of this, an unrelated change can move code and make a game several perce
 | Flags are computed only if they are read | [68000 translator](processors/m68k.md) |
 | The TLB maps the game's own addresses | [Memory](architecture/memory.md) |
 | Accesses to chips trap once, then become calls | [Memory](architecture/memory.md) |
-| Waiting loops jump to the next event | [Time](architecture/time.md) |
+| Waiting loops jump to the next event, also ones found while the game runs | [Time](architecture/time.md) |
 | Code is found and translated before the game starts | [Finding code](processors/finding-code.md) |
 | Fill loops become one copy | [68000 translator](processors/m68k.md) |
 | Unpacked tile rows are kept between pictures | [Drawing](video/drawing.md) |

@@ -56,7 +56,7 @@ Every speed on this site was measured in [ares](https://ares-emu.net/), a PC emu
 
 :::
 
-In ares 15 of the 17 parts of the test game drop no picture, and neither do 22 of 38 demanding commercial games. The [results](results.md) have the numbers, [compatibility](/compatibility) has a list of games, and [known gaps](known-gaps.md) says what is missing.
+In ares 16 of the 17 parts of the test game drop no picture, and neither do 22 of 38 demanding commercial games. The [results](results.md) have the numbers, [compatibility](/compatibility) has a list of games, and [known gaps](known-gaps.md) says what is missing.
 
 ## Where to go from here
 

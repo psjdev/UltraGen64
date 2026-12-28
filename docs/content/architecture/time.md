@@ -72,6 +72,8 @@ When the game's own write lets a waiting interrupt through, a real 68000 runs on
 
 Games spend much of their time waiting for the vertical blank in a loop. The translator recognises small loops that only read memory or a chip's status. It then works out how long nothing can change, and moves the clock there at once, in whole turns of the loop. The game sees the same clock as if it had waited.
 
+Other games wait in larger loops. Some ask for the controllers over and over, and some call a routine that looks into the Z80's memory. These loops are found while the game runs, by `src/wait.c`. When the 68000 comes back to such a place, the interpreter runs one turn and notes every access. If the turn ends exactly as it began, memory included, every turn up to the next event must be the same, so they are left out. What the chips would have noticed of them is still done, at its time.
+
 ## Measured, not guessed
 
 Where on a line things happen was measured on [Nuked-MD](https://github.com/nukeykt/Nuked-MD), an emulator rebuilt from photographs of Sega's chips. The programs that measure are in `tests/beam`, and the numbers are at the top of `src/md.h`:
