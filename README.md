@@ -34,6 +34,8 @@ Controllers 1 and 2 work, as six-button pads.
   the FM sound, six channels at the original 53,267 samples a second. The RDP puts the picture together with its colours.
 - Cartridges above 2 MB stay where they are; 4 KB pieces are fetched when the game reads them, so that there is memory left
   for translated code.
+- Double-height pictures (Sonic 2's two player mode) go to the TV interlaced, as from a Genesis: 480 lines, every second one
+  in each picture.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
 
@@ -65,9 +67,9 @@ Controllers 1 and 2 work, as six-button pads.
 Parts 10 to 17 are new. A real Genesis drops nothing in any part; the road and the chase are still too
 much for this emulator.
 
-Real games, played by a robot that presses buttons for about half a minute: 20 of 38 demanding games drop nothing, among
-them Comix Zone and Thunder Force IV; 14 drop 1 to 6 pictures. Not good enough yet: Alien Soldier about 25 as its first stage
-starts, and Duke Nukem 3D about 20.
+Real games, played by a robot that presses buttons for about half a minute: 22 of 38 demanding games drop nothing, among
+them Comix Zone and Thunder Force IV; 12 drop 1 to 5 pictures. Not good enough yet: Alien Soldier about 30 as its first stage
+starts, Mortal Kombat 3 and F-15 Strike Eagle II about 10. A match in Sonic 2's two player mode drops nothing.
 
 The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
 found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
@@ -85,9 +87,9 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 
 ## What isn't there
 
-- double-height interlace (Sonic 2's two player mode), SSG-EG envelopes (rare)
+- SSG-EG envelopes (rare)
 - written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
-- patterns or sprite lists rewritten in the middle of the picture
+- patterns rewritten in the middle of the picture
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
 - PAL timing
 
