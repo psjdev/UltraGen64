@@ -4,7 +4,7 @@
     .rept 26
     .long crash
     .endr
-    .long hint, crash, vint, crash          | levels 4 to 7
+    .long hintram, crash, vint, crash       | levels 4 to 7; the line interrupt goes through a jump in RAM, so that a part can bring its own
     .rept 32
     .long crash
     .endr
@@ -61,7 +61,32 @@ hint:
     move.l %a0, hlist
     move.l (%sp)+, %a0
     rte
-    .globl __mulsi3
+| the chase: the picture row for the next line, then the 15 colours of the line after that, out of a list of
+| (row, lines to leave alone after it; where the colours go; where they are)
+hint2:
+    subq.w #1, hskip
+    bpl.s 1f
+    movem.l %d0/%a0-%a2, -(%sp)
+    lea 0xc00004, %a2
+    move.l #0x40020010, (%a2)
+    move.l hlist, %a0
+    move.w (%a0)+, -4(%a2)
+    move.w (%a0)+, hskip
+    move.l (%a0)+, (%a2)
+    move.l (%a0)+, %a1
+    move.l %a0, hlist
+    lea -4(%a2), %a0
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.l (%a1)+, (%a0)
+    move.w (%a1)+, (%a0)
+    movem.l (%sp)+, %d0/%a0-%a2
+1:  rte
+    .globl hint, hint2, __mulsi3
 __mulsi3:
     move.w 4(%sp), %d0
     mulu.w 10(%sp), %d0
@@ -85,13 +110,54 @@ z80_code_end:
     .endm
     BIN font
     BIN fg
-    BIN bg
     BIN bgmap
     BIN spr
-    BIN cube
-    BIN pals
+    BIN shipmap
+    BIN logo
+    BIN logomap
+    BIN blk
+    BIN look
+    BIN coinrow
     BIN level
+    BIN road
+    BIN roadmap
+    BIN roadz
+    BIN roadw
+    BIN roadspr
+    BIN spheres
+    BIN hallmap
+    BIN pillar
+    BIN pillarmap
+    BIN period
+    BIN city
+    BIN citymap
+    BIN chasemap
+    BIN chasez
+    BIN floor
+    BIN groundmap
+    BIN shoredir
+    BIN pictile
+    BIN pals
+    BIN fade
+    BIN skies
     BIN sine
+    BIN arc
+| what is sent to the picture chip while the game runs: a transfer can't cross a multiple of 128 KB
+    .section .b, "a"
+    BIN large
+    BIN hall
+    BIN ship
+    .section .c, "a"
+    BIN hero
+    BIN boss
+    BIN fire
     .section .song, "a"
     .globl song
 song: .incbin "build/song.bin"
+    .section .d, "a"
+    BIN rock
+    BIN chase
+    BIN above
+    BIN lv
+    BIN bg
+    BIN picture

@@ -7,7 +7,7 @@ except for the following.
   et al, under the ISC license: permission to use, copy, modify, and/or distribute the software for any purpose with or
   without fee is granted, provided that the copyright notice and this permission notice appear in all copies. The software
   is provided "as is" and the author disclaims all warranties.
-- The letters in the test game (`bench/bench.bin`) are drawn from the DejaVu Sans Mono font, which may be used and
+- The game's name on the test game's title (`bench/bench.bin`) is drawn from the DejaVu Sans font, which may be used and
   embedded freely.
 
 The ROMs contain [libdragon](https://github.com/DragonMinded/libdragon), which is in the public domain (Unlicense).
