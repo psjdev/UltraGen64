@@ -1,0 +1,47 @@
+// The RSP drawing code against the plain C renderer, on every frame of a game. The game behind this ROM (tools/pack.py)
+// plays by itself; SKIP frames pass before the comparison starts.
+#include <libdragon.h>
+#include <malloc.h>
+#include <string.h>
+#include "../src/jit.h"
+#include "../src/md.h"
+#include "../src/render.h"
+#include "../src/rcp.h"
+#ifndef FRAMES
+#define FRAMES 230
+#endif
+#ifndef SKIP
+#define SKIP 0
+#endif
+#ifndef WARM            // pictures drawn, not compared, before that
+#define WARM 0
+#endif
+static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2100] __attribute__((aligned(16)));
+void md_window(int w, const u8 *at) { jit_window(w, at); }
+void md_run68k(s32 cycles) { jit_run(cycles); }
+void md_vblank(void) {}
+static u8 got[240][320] __attribute__((aligned(16)));
+static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
+int main(void) {
+    debug_init_isviewer();
+    // all of it: many a header tells less than there is
+    u32 size = 0x400000; u8 *rom = memalign(0x100000, size), *ram = memalign(0x10000, 0x10000), *vr = memalign(0x10000, 0x10000), *sr = memalign(16, 0x10000);
+    data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
+    jit_init(768 * 1024); jit_map(rom, size, ram);
+    frame = &fr; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
+    rcp_init(); draw_init(640 * 1024); u32 tot = 0, max = 0, cpu = 0; int bad = 0; struct { u32 n, tot, max; } part[10] = { 0 };     // by part of the test game (bench/)
+    for (int i = -SKIP; i < FRAMES; i++) {
+        // the play of the PROF build (src/main.c)
+        if (SKIP) { u32 n = i + SKIP + 1, k = n & 127; md.pad[0] = n < 1500 ? k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0 : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0); }
+        md_frame(); int k = snd_frame_end(); snd_frame_next(k);
+        if (i < 0) { if (i >= -WARM) { draw_frame(&fr, got[0]); rcp_wait(); } continue; }
+        memset(img, 0, sizeof img); render_ref(&fr, img[0], 320);
+        u32 t0 = TICKS_READ(); draw_frame(&fr, got[0]); u32 t1 = TICKS_READ(); rcp_wait(); u32 t2 = TICKS_READ(); cpu += t1 - t0; t2 -= t1; tot += t2; if (t2 > max) max = t2; if (*(u32 *)ram == 0x42454e43 && ram[5] < 9) { typeof(&part[0]) q = &part[ram[5]]; q->n++; q->tot += t2; if (t2 > q->max) q->max = t2; }
+        data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;    // the backdrop too
+        int w = fr.h40 ? 320 : 256, n = 0, fx = 0, fy = 0; for (int y = 0; y < fr.height; y++) if (memcmp(got[y], img[y], w)) for (int x = 0; x < w; x++) if (got[y][x] != img[y][x]) { if (!n) fx = x, fy = y; n++; }
+        if (n && bad++ < 8) debugf("frame %d: %d pixels differ, first at %d,%d: %02x, should be %02x\n", i, n, fx, fy, got[fy][fx], img[fy][fx]);
+    }
+    for (int i = 0; i < 9; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
+    debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
+    while (1) {}
+}

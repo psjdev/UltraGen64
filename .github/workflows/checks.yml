@@ -1,0 +1,37 @@
+name: checks
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  pc:
+    name: test game on the PC build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/no_games.sh
+      - run: tests/pc.sh
+  n64:
+    name: build for the N64
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: ghcr.io/dragonminded/libdragon:preview
+    env:
+      LIBDRAGON: 39d0d6096130836a65710da6730290701d060272     # of its preview branch
+    steps:
+      - uses: actions/checkout@v4
+      - name: libdragon
+        run: |
+          git clone --filter=blob:none https://github.com/DragonMinded/libdragon /tmp/libdragon
+          cd /tmp/libdragon && git checkout -q $LIBDRAGON
+          make -j$(nproc) install && make -j$(nproc) tools-install
+      - run: make -j$(nproc) ultragen64.z64 t_md.z64
+      - run: python3 tools/pack.py ultragen64.z64 bench/bench.bin bench60-n64.z64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraGen64
+          path: |
+            ultragen64.z64
+            bench60-n64.z64

@@ -1,0 +1,43 @@
+// The whole machine on the N64 with the plain C renderer and FM: prints a hash of every frame's
+// picture and sound, to compare with the PC build (tests/host.c with HASH set).
+#include <libdragon.h>
+#include <malloc.h>
+#include <string.h>
+#include "../src/jit.h"
+#include "../src/md.h"
+#include "../src/render.h"
+#ifndef FRAMES
+#define FRAMES 100
+#endif
+static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2100] __attribute__((aligned(16)));
+void md_window(int w, const u8 *at) { jit_window(w, at); }
+void md_run68k(s32 cycles) { jit_run(cycles); }
+static int quiet;
+void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
+static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
+int main(void) {
+    debug_init_isviewer();
+    // all of it: many a header tells less than there is
+    static u8 head[512] __attribute__((aligned(16))); data_cache_hit_writeback_invalidate(head, 512); dma_read(head, 0x10200000, 512);
+    u32 size = mdcart_end(head) > 0x3fffff && mdcart_end(head) < 0x500000 ? 0x500000 : 0x400000; u8 *ram = memalign(0x10000, 0x10000), *vr = memalign(0x10000, 0x10000), *sr = memalign(16, 0x10000);
+#ifdef PAGES       // only so many KB of the cartridge in memory
+    size = 0x400000; const u8 *rom = jit_pages(memalign(8192, PAGES * 1024), PAGES * 1024, 0x10200000);
+#else
+    u8 *rom = memalign(0x80000, size); data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
+#endif
+    jit_init(768 * 1024); jit_map(rom, size, ram);
+    memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
+    // once without looking: the first time through, a few places cost some clocks more or less until the
+    // translator knows them
+    quiet = 1; for (int i = 0; i < FRAMES; i++) { md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
+    u32 tot = 0;
+    for (int i = 0; i < FRAMES; i++) {
+        u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
+        int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
+
+        debugf("F %d %08lx %08lx %d\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000));
+    }
+    for (int k = 0; k < 16; k++) debugf("%d ", jit_step_ops[k]); debugf("pc %06lx sr %04lx rom %02x%02x\n", cpu68k.pc, m68k_get_sr(), rom[cpu68k.pc & 0x3fffff], rom[(cpu68k.pc + 1) & 0x3fffff]);
+    debugf("%ld pieces loaded\n", jit_page_loads); debugf("RAM %08lx\n", hash(ram, 2560)); debugf("blocks %ld flushes %ld faults %ld steps %ld code %ld avg %ldk cycles\nDONE\n", jit_blocks, jit_flushes, jit_faults, jit_steps, jit_code_used(), tot / FRAMES * 2 / 1000);
+    while (1) {}
+}

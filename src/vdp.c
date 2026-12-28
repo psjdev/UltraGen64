@@ -1,0 +1,301 @@
+// The Mega Drive's video chip as its programs see it: ports, DMA, interrupts. Nothing is drawn
+// here; the state is noted line by line (frame_t) and drawn later, all at once.
+#include <string.h>
+#include "md.h"
+
+vdp_t vdp; u8 *vram; frame_t *frame;
+#define V (&vdp)
+#define R(n) V->reg[n]
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define VR16(a) (*(u16 *)(vram + (a)))
+#define VW16(a, v) (*(u16 *)(vram + (a)) = (v))
+#else
+#define VR16(a) (vram[a] << 8 | vram[(a) + 1])
+#define VW16(a, v) (vram[a] = (v) >> 8, vram[(a) + 1] = (v))
+#endif
+#define H40 (R(12) & 1)
+#define VDISP (R(1) & 8 ? 240 : 224)
+u32 sat_base, hs_base; int in_display;
+
+static void bases(void) {
+    sat_base = (R(5) & (H40 ? 0x7e : 0x7f)) << 9; hs_base = (R(13) & 0x3f) << 10;
+}
+u16 vdp_rgb555(u16 c, int shade) {
+    int r = c >> 1 & 7, g = c >> 5 & 7, b = c >> 9 & 7, o = 0;
+    if (shade) { if (shade == 2) o = 7; } else r *= 2, g *= 2, b *= 2;
+    #define Q(x) (((x + o) * 31 + 7) / 14)
+    return Q(r) << 11 | Q(g) << 6 | Q(b) << 1 | 1;
+}
+void vdp_reset(void) {
+    memset(V, 0, sizeof *V); memset(vram, 0, 65536);
+    R(1) = 4; R(12) = 0x81; R(15) = 2; R(10) = 0xff; V->hc = 255; bases();
+}
+#include "vdp_queue.h"
+u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
+void vdp_frame_start(void) {
+    frame->nsets = frame->ncols = frame->nspr = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
+    V->line_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = 1; in_display = 1;
+    frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) >> 1 & 3) == 3;
+
+}
+static int set_now;        // the plane tables in use
+// note the lines before this one with the state as it is now
+void vdp_catch_up(int upto) {
+    int l = V->line_done; if (upto > frame->height) upto = frame->height;
+    if (l >= upto) return;
+    V->line_done = upto;
+    if (V->pal_dirty) { frame->npals++; V->pal_dirty = 0; }
+    if (V->set_dirty) {
+        static const u8 sh[4] = { 5, 6, 6, 7 };
+        planes_t q; int k = 0;
+        q.nt_a = (R(2) & 0x38) << 10; q.nt_b = (R(4) & 7) << 13; q.nt_w = (R(3) & (H40 ? 0x3c : 0x3e)) << 10;
+        q.wsh = sh[R(16) & 3]; q.hsh = sh[R(16) >> 4 & 3]; if (q.wsh == 7) q.hsh = 5; else if (q.wsh == 6 && q.hsh == 7) q.hsh = 6;
+        q.wmask = (1 << q.wsh) - 1; q.hmask = (1 << q.hsh) - 1;
+        while (k < frame->nsets && memcmp(&frame->set[k], &q, sizeof q)) k++;       // games that go to and fro use one again
+        if (k == frame->nsets) { if (k < 8) frame->set[frame->nsets++] = q; else k = 7; }
+        set_now = k; V->set_dirty = 0; V->line_dirty = 1;
+    }
+    // what lines have in common until a register changes; some games come here for every line
+    static line_t t; static u32 wm; static int wx, wy, cells;
+    if (V->line_dirty) {
+        V->line_dirty = 0; memset(&t, 0, sizeof t);
+        t.flags = (R(1) & 0x40 ? LF_ON : 0) | (H40 ? LF_H40 : 0) | (R(12) & 8 ? LF_SH : 0) | (R(0) & 0x20 ? LF_LEFT : 0) | (R(11) & 4 ? LF_COLS : 0);
+        if (R(12) & 8) frame->any_sh = 1;
+        t.set = set_now; t.bg = R(7) & 0x3f; wm = (8u << frame->set[set_now].wsh) - 1;
+        cells = H40 ? 40 : 32; wx = (R(17) & 0x1f) * 2; wy = (R(18) & 0x1f) * 8; if (wx > cells) wx = cells;
+    }
+    t.pal = frame->npals - 1;
+    if (t.flags & LF_COLS) { int k = frame->ncols; t.cols = k; memcpy(frame->cols[k], V->vsram, 80); frame->ncols++; }
+    int hm = R(11) & 3; u32 va = V->vsram[0], vb = V->vsram[1];
+    for (; l < upto; l++) {
+        line_t *o = &frame->line[l]; *o = t;
+        u32 h = hs_base + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4);
+        o->hs_a = -VR16(h) & wm; o->hs_b = -VR16(h + 2) & wm;
+        o->vs_a = va + l; o->vs_b = vb + l;
+        int wv = R(18) & 0x80 ? l >= wy : l < wy;
+        if (wv) { o->win0 = 0; o->win1 = cells; } else if (R(17) & 0x80) { o->win0 = wx; o->win1 = cells; } else { o->win0 = 0; o->win1 = wx; }
+    }
+}
+// the sprite list, in the chip's order
+static void sprites(void) {
+    int max = H40 ? 80 : 64, n = 0, k = 0;
+    for (int c = 0; c < max; c++) {
+        u32 e = V->satcache[k], w2, w3; spr_t *s = &frame->spr[n++];
+        w2 = VR16(sat_base + k * 8 + 4); w3 = VR16(sat_base + k * 8 + 6);
+        s->y = (int)(e >> 16 & 0x1ff) - 128; s->x = (int)(w3 & 0x1ff) - 128;    // x = -128 masks, see the renderer
+        s->w = (e >> 10 & 3) + 1; s->h = (e >> 8 & 3) + 1; s->attr = w2;
+        k = e & 0x7f; if (!k || k >= max) break;
+    }
+    frame->nspr = n;
+}
+void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(); }
+
+// Lines that a change comes too late for are noted before it. The chip reads the scroll of a line while the line before is
+// shown (S_VS and S_HS: from there on a write is for the line after the next). Registers and colours change at once, 8 clocks
+// a pixel; here the whole line changes, if at least half of it would.
+enum { S_VS = MCLK_LINE - 2526, S_HS = MCLK_LINE - 2806, S_NOW = MCLK_LINE - (3326 + 1280) };
+static inline void before_change(int s) { if (in_display) { int t = now_mclk() + s; if (t >= 0) vdp_catch_up(t / MCLK_LINE + 1); } }
+
+static void sat_write(u32 a) {      // keep the chip's own copy of y, size, link
+    u32 o = a - sat_base, k = o >> 3; if (k < 80 && !(o & 4)) V->satcache[k] = (u32)VR16(sat_base + k * 8) << 16 | VR16(sat_base + k * 8 + 2);
+}
+// The RSP keeps a copy of the video memory: note what changes (1 KB a bit, the first one on top),
+// and let it finish copying before that.
+#ifdef N64
+extern u64 vram_dirty; extern u8 copying; void draw_sync(void);
+#define TOUCH() do { if (__builtin_expect(copying, 0)) draw_sync(); } while (0)
+#define DIRTY(a) (vram_dirty |= 1ull << (63 - ((a) >> 10)))
+#else
+#define TOUCH()
+#define DIRTY(a)
+#endif
+// Whole cache lines are claimed without reading them from memory first.
+#ifdef N64
+#define CLAIM(p) asm volatile("cache 0x0d, 0(%0)" :: "r"(p) : "memory")
+#else
+#define CLAIM(p)
+#endif
+static void vram_set(u32 a, u8 b, u32 n) {
+    u64 v = b * 0x0101010101010101ull; for (; n && a & 15; n--) vram[a++] = b;
+    for (; n >= 16; n -= 16, a += 16) { u64 *d = (u64 *)(vram + a); CLAIM(d); d[0] = v; d[1] = v; }
+    for (; n; n--) vram[a++] = b;
+}
+static void vram_copy(u32 a, const u8 *p, u32 n) {
+#ifdef N64
+    if (!(((u32)p ^ a) & 7)) {
+        for (; n && a & 15; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
+        for (; n >= 16; n -= 16, a += 16, p += 16) { u64 *d = (u64 *)(vram + a), x = ((u64 *)p)[0], y = ((u64 *)p)[1]; CLAIM(d); d[0] = x; d[1] = y; }
+        for (; n; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
+        return;
+    }
+#endif
+    memcpy(vram + a, p, n);
+}
+static void dirty(u32 a, u32 n) { if (n) for (u32 k = a >> 10; k <= (a + n - 1) >> 10; k++) DIRTY(k << 10); }
+static inline void vram_w16(u32 a, u32 v) {
+    if (a & 1) v = (v >> 8 | v << 8) & 0xffff;
+    a &= 0xfffe;
+    if (in_display && a - hs_base < 1024) before_change(S_HS);
+    TOUCH(); DIRTY(a); VW16(a, v); if (a - sat_base < 640) sat_write(a);
+}
+static __attribute__((noinline)) void color(int i, u32 v) {
+    V->cram[i] = v; if (!in_display) return;
+    before_change(S_NOW); int n = frame->nchanges; if (n == MAXCHANGE) return;
+    V->pal_dirty = 1; frame->change[n].pal = frame->npals; frame->change[n].i = i; frame->change[n].v = v; frame->nchanges = n + 1;
+}
+static inline void queue_write(void) { if (in_display && R(1) & 0x40) queue_put(H40 != 0, (V->code & 15) == 1); }
+static void data_w(u32 v) {
+    switch (V->code & 15) {
+    case 1: vram_w16(V->addr, v); break;
+    case 3: { int i = V->addr >> 1 & 63; v &= 0xeee; if (V->cram[i] != v) color(i, v); break; }
+    case 5: { int i = V->addr >> 1 & 63; if (i < 40 && V->vsram[i] != (v & 0x7ff)) { before_change(S_VS); V->vsram[i] = v & 0x7ff; } break; }
+    }
+    V->addr += R(15);
+}
+static u32 data_r(void) {
+    u32 v = 0;
+    switch (V->code & 15) {
+    case 0: v = VR16(V->addr & 0xfffe); break;
+    case 4: { int i = V->addr >> 1 & 63; v = i < 40 ? V->vsram[i] : V->vsram[0]; break; }
+    case 8: v = V->cram[V->addr >> 1 & 63]; break;
+    }
+    V->addr += R(15); V->pending = 0; return v;
+}
+
+
+
+// master clocks for n bytes moved from now on: fast in the blank, slow as soon as the picture begins
+static u32 dma_time(u32 n, int kind) {
+    static const u8 rate[2][2] = {{ 16, 18 }, { 166, 204 }}; int off = !(R(1) & 0x40);
+    u32 t0 = now_mclk(), t = t0; if (kind == 2) n *= 2;
+    for (;;) {
+        u32 l = t / MCLK_LINE, f = l / LINES * LINES; l -= f; int blank = off || (l >= (u32)frame->height && l < LINES - 1);
+        u32 per = rate[blank][H40 != 0], end = (f + (blank ? LINES - 1 : l < LINES - 1 ? frame->height : LINES + frame->height)) * MCLK_LINE;
+        u32 need = (u64)n * MCLK_LINE / per; if (off || t + need <= end) return t + need - t0;
+        n -= (u64)(end - t) * per / MCLK_LINE; t = end;
+    }
+}
+static void dma_68k(void) {
+    u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
+    u32 n = len, tgt = V->code & 15; const u8 *p = 0;
+    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took);
+    // the source counter wraps in 128 KB
+    while (n) {
+        u32 run = (0x20000 - (src & 0x1ffff)) >> 1; if (run > n) run = n;
+        if (src >= 0xe00000) { u32 o = src & 0xffff; p = md.ram + o; if (run > (0x10000 - o) >> 1) run = (0x10000 - o) >> 1; }
+        else if (src < 0x400000 && md.win[src >> 19]) { u32 o = src & 0x7ffff; p = md.win[src >> 19] + o; if (run > (0x80000 - o) >> 1) run = (0x80000 - o) >> 1; }
+        else p = 0;
+        if (p && tgt == 1 && inc == 2 && !(V->addr & 1)) {
+            u32 a = V->addr; if (run > (0x10000 - a) >> 1) run = (0x10000 - a) >> 1;
+            if (in_display && a < hs_base + 1024 && a + run * 2 > hs_base) before_change(S_HS);
+            TOUCH(); dirty(a, run * 2); vram_copy(a, p, run * 2);
+            if (a < sat_base + 640 && a + run * 2 > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
+            V->addr += run * 2;
+        } else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
+        n -= run; src = (src & 0xfe0000) | ((src + run * 2) & 0x1ffff);
+    }
+    src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;
+}
+static void dma_fill(u32 v) {
+    u32 len = R(19) | R(20) << 8, inc = R(15); if (!len) len = 0x10000;
+    V->fill = 0; V->dma_end = now_mclk() + dma_time(len, 1);
+    data_w(v);
+    if ((V->code & 15) == 1) {
+        u8 b = v >> 8; before_change(S_HS); TOUCH();
+        if (inc == 1 && len > 32) for (; len >= 2; ) {      // byte after byte
+            if (V->addr & 1) { DIRTY(V->addr); vram[V->addr ^ 1] = b; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); V->addr++; len--; continue; }
+            u32 a = V->addr, n = len & ~1; if (n > 0x10000 - a) n = 0x10000 - a;
+            dirty(a, n); vram_set(a, b, n); V->addr += n; len -= n;
+            if (a < sat_base + 640 && a + n > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
+        }
+        for (u32 i = 0; i < len; i++) { DIRTY(V->addr); vram[V->addr ^ 1] = b; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); V->addr += inc; }
+    } else for (u32 i = 0; i < len; i++) data_w(v);
+    R(19) = R(20) = 0;
+}
+static void dma_copy(void) {
+    u32 len = R(19) | R(20) << 8, src = R(21) | R(22) << 8, inc = R(15); if (!len) len = 0x10000;
+    V->dma_end = now_mclk() + dma_time(len, 2); before_change(S_HS); TOUCH();
+    for (u32 i = 0; i < len; i++) { DIRTY(V->addr); vram[V->addr ^ 1] = vram[(src & 0xffff) ^ 1]; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); src++; V->addr += inc; }
+    R(19) = R(20) = 0;
+}
+int vdp_irq(void) { return V->vint && R(1) & 0x20 ? 6 : V->hint && R(0) & 0x10 ? 4 : 0; }
+static u8 both;            // two words in one instruction
+static void irq_changed(void) {
+    int l = vdp_irq(); if (l > (int)cpu68k.irq && !both) md.irq_late = l;
+    cpu68k.irq = l;
+    // end this stretch so that an interrupt or a new line counter is seen
+    if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; }
+}
+static void reg_w(int r, u32 v) {
+    if (r >= 24 || R(r) == v) return;
+    if (r < 19 && r != 15 && r != 10) before_change(S_NOW);
+    if (r > 10 && !(R(1) & 4)) return;       // out of reach in the Master System's mode
+    u8 old = R(r); R(r) = v; V->line_dirty = 1;
+    switch (r) {
+    case 0: if ((old ^ v) & 0x10) irq_changed(); break;
+    case 1: if ((old ^ v) & 0x20) irq_changed(); break;
+    case 12: V->set_dirty = 1; bases(); if (V->line_done == 0) frame->h40 = H40; break;
+    case 2: case 3: case 4: case 16: V->set_dirty = 1; break;
+    case 5: case 13: bases(); break;
+    }
+}
+static void ctrl_w(u32 v) {
+    if (!V->pending) {
+        if ((v & 0xc000) == 0x8000) { reg_w(v >> 8 & 31, v & 0xff); V->code &= 0x3c; return; }
+        V->pending = 1; V->addr = (V->addr & 0xc000) | (v & 0x3fff); V->code = (V->code & 0x3c) | v >> 14; return;
+    }
+    V->pending = 0; V->addr = (V->addr & 0x3fff) | (v & 3) << 14; V->code = (V->code & 3) | (v >> 2 & 0x3c);
+    if (V->code & 0x20 && R(1) & 0x10) {
+        switch (R(23) >> 6) { case 0: case 1: dma_68k(); break; case 2: V->fill = 1; break; default: dma_copy(); }
+    }
+}
+// both halves at once
+void vdp_write32(u32 a, u32 v) {
+    if (a & 4) {
+        if (!V->pending && v >> 30 != 2 && !(v & 0x80)) { V->addr = (v >> 16 & 0x3fff) | (v & 3) << 14; V->code = v >> 30 | (v >> 2 & 0x3c); return; }
+        both = 1; ctrl_w(v >> 16); ctrl_w(v & 0xffff); both = 0; return;
+    }
+    V->pending = 0; if (V->fill) { dma_fill(v >> 16); data_w(v & 0xffff); return; }
+    queue_write(); data_w(v >> 16); queue_write(); data_w(v & 0xffff);
+}
+static u32 hv(void) {
+    u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
+    u32 h = H40 ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
+    if (H40) { if (h > 0xb6) h += 0xe4 - 0xb7; } else if (h > 0x93) h += 0xe9 - 0x94;
+    if (l > 234) l -= 6;
+    return (l & 0xff) << 8 | (h & 0xff);
+}
+static u32 status(void) {
+    u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
+    if (V->vint) s |= 0x80;
+    if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
+    if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
+    if (t < V->dma_end) s |= 2;
+    V->pending = 0; return s | md.pal_tv;
+}
+// master clocks until one of these status bits can change, counted from a time that long ago
+u32 vdp_wait(u32 mask, u32 ago) {
+    u32 t = now_mclk() - ago, n = LINES * MCLK_LINE, l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE; if (t >= n) return 0;
+#define COUNTS(l) ((l) * MCLK_LINE - (MCLK_LINE - X_COUNT))        // when the line counter steps to this
+    if (mask & 0x30000) {                                           // the line counter: until the next line, or a given one
+        u32 to = l + 1;
+        if (mask & 0x10000) { u32 w = mask & 0xff; to = w <= 234 && w > l ? w : w >= 229 && w + 6 > l && w + 6 < LINES ? w + 6 : LINES; }
+        return COUNTS(to) > t ? COUNTS(to) - t : 0;
+    }
+    n -= t;
+    if (mask & 4) { u32 x = t % MCLK_LINE, h = x < X_BLANK_END ? X_BLANK_END - x : x < X_BLANK ? X_BLANK - x : MCLK_LINE + X_BLANK_END - x; if (h < n) n = h; }
+    u32 v = frame->height; if (l < v) { if (COUNTS(v) - t < n) n = COUNTS(v) - t; } else if (l < LINES - 1 && COUNTS(LINES - 1) - t < n) n = COUNTS(LINES - 1) - t;
+    if (mask & 2 && t < V->dma_end && V->dma_end - t < n) n = V->dma_end - t;
+    return n;
+}
+u32 vdp_read(u32 a) {
+    switch (a & 0x1c) { case 0: return data_r(); case 4: return status(); case 8: case 12: return hv(); }
+    return 0xffff;
+}
+void vdp_write(u32 a, u32 v) {
+    switch (a & 0x1c) {
+    case 0: V->pending = 0; if (V->fill) dma_fill(v); else { queue_write(); data_w(v); } return;
+    case 4: ctrl_w(v); return;
+    case 16: case 20: psg_write(now_mclk(), v & 0xff); return;
+    }
+}

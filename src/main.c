@@ -1,0 +1,171 @@
+// Mega Drive / Genesis emulator for the N64. The game lies 2 MB behind the emulator, where the
+// menus of flash carts put it.
+#include <libdragon.h>
+#include <malloc.h>
+#include <string.h>
+#include "jit.h"
+#include "z80.h"
+#include "md.h"
+#include "rcp.h"
+#ifdef PROF
+#include "z80.h"
+#endif
+#define ROM_AT 0x10200000
+#define PAGED_FROM 0x200000      // cartridges above this stay where they are, and this much of them is in memory
+#define PAGED (1280 * 1024)
+static frame_t fr; static u8 *pix[2]; static u16 *fbs[3]; static int cur;
+
+// ---- sound: finished frames wait in a ring; the AI holds two more ----
+#define ABUFS 6
+static s16 *abuf[ABUFS]; static int alen[ABUFS]; static volatile int ahead, atail; static volatile u32 underruns;
+#define AI(r) (((volatile u32 *)0xA4500000)[r])
+static void ai_feed(void) {
+    while (!(AI(3) & 0x80000000) && atail != ahead) {
+        int k = atail; AI(0) = PhysicalAddr(abuf[k]); MEMORY_BARRIER(); AI(1) = alen[k] * 4 & ~7; MEMORY_BARRIER(); AI(2) = 1; atail = (k + 1) % ABUFS;
+    }
+}
+static void ai_irq(void) { if (atail == ahead && !(AI(3) & 0x40000000)) underruns++; ai_feed(); }
+static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; ai_feed(); }
+static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
+
+// ---- picture ----
+// Each frame has its place in time, slot, and is shown LAG pictures later, so that one that takes long isn't seen.
+#define LAG 2
+static volatile int shown = -1, rdp_fb = -1; static volatile u32 vis; static volatile u8 fbh40[3]; static volatile u32 due[3]; static u32 slot;
+static volatile int ready[3], nready; static volatile u32 repeats;
+static void vblank(void *arg) {
+#ifdef PROF
+    { if (vis - slot > 200 && vis - slot < 206) debugf("STUCK at %08lx ra %08lx: 68000 %06lx left %ld, z80 %04x left %ld\n", C0_EPC(), ((u32 *)__builtin_frame_address(0))[0], cpu68k.pc, cpu68k.cycles, z80.pc.w, z80.cycles); }
+#endif
+    vis++; ai_feed();
+    if (rdp_fb >= 0 && !(rcp_running() & 4)) { ready[nready++] = rdp_fb; rdp_fb = -1; }
+    if (nready && (s32)(vis - due[ready[0]] - LAG) >= 0) {
+        int b = ready[0]; ready[0] = ready[1]; ready[1] = ready[2]; nready--;
+        vi_set_origin(fbs[b], 320, 16); vi_set_xscale(fbh40[b] ? 320 : 256); shown = b;
+    } else if (shown >= 0) repeats++;
+}
+
+void md_window(int w, const u8 *at) { jit_window(w, at); }
+void md_run68k(s32 cycles) { jit_run(cycles); }
+static u32 skipped, slips; static int skip;
+extern u32 snd_count; u32 draw_t; static u32 t_frame, t_cpu, t_wait;
+// the console's picture is over: hand it to the RSP and take the last frame's sound
+void md_vblank(void) {
+    u32 t = TICKS_READ(); rcp_wait_draw(); t_wait += TICKS_READ() - t;
+#ifdef PIXHASH          // of the colour numbers of the last picture, to find in the PC build's list (tests/host.c with PIXHASH set)
+    { static u32 no, last_no; static int h, w; if (last_no && no % 20 < 2) { u8 *p = pix[cur]; data_cache_hit_invalidate(p, 320 * 240); u32 v = 2166136261u; for (int y = 0; y < h; y++) for (u32 *q = (u32 *)(p + y * 320), *e = q + w / 4; q < e; q++) { u32 x = *q; for (int k = 0; k < 32; k += 8) if ((x >> k & 63) == 16) x &= ~(63u << k); v = (v ^ x) * 16777619u; } debugf("PH %ld %08lx\n", last_no - 1, v); }
+      last_no = 0; no++; if (!skip) last_no = no, h = fr.height, w = fr.h40 ? 320 : 256; }
+#endif
+    if (skip) { skipped++; return; }
+    // a buffer that is neither shown nor about to be
+    int b; for (t = TICKS_READ();;) {
+        disable_interrupts(); int busy = 0; if (shown >= 0) busy |= 1 << shown; if (rdp_fb >= 0) busy |= 8 | 1 << rdp_fb; for (int i = 0; i < nready; i++) busy |= 1 << ready[i]; enable_interrupts();
+        if (!(busy & 8) && !(rcp_running() & 5) && busy != 7) { b = busy & 1 ? busy & 2 ? 2 : 1 : 0; break; }
+        if (busy & 8 && !(rcp_running() & 4) && nready < 2) { disable_interrupts(); if (rdp_fb >= 0) { ready[nready++] = rdp_fb; rdp_fb = -1; } enable_interrupts(); }
+    }
+    t_wait += TICKS_READ() - t; due[b] = slot;
+    cur ^= 1; fbh40[b] = fr.h40; rcp_picture(&fr, pix[cur], fbs[b], 320); { extern u32 draw_t; u32 t1 = TICKS_READ(); draw_frame(&fr, pix[cur]); draw_t += TICKS_READ() - t1; } rdp_fb = b;
+}
+static u32 pads(int p) {
+#ifdef PROF
+    // plays by itself: through the menus with start and the buttons, then to the right, jumping and shooting
+    static u32 n; if (p) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
+    return (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
+#endif
+    joypad_buttons_t b = joypad_get_buttons_held(p); joypad_inputs_t in = joypad_get_inputs(p); u32 r = 0;
+    if (b.d_up || in.stick_y > 40) r |= 1; if (b.d_down || in.stick_y < -40) r |= 2; if (b.d_left || in.stick_x < -40) r |= 4; if (b.d_right || in.stick_x > 40) r |= 8;
+    if (b.b) r |= 0x40; if (b.a) r |= 0x10; if (b.c_down || b.r) r |= 0x20; if (b.start) r |= 0x80;     // A, B, C
+    if (b.c_left) r |= 0x400; if (b.c_up) r |= 0x200; if (b.c_right) r |= 0x100; if (b.l) r |= 0x800;   // X, Y, Z, mode
+    return r;
+}
+// ---- battery memory: the first 32 KB of what the game uses, in the N64 cartridge's own ----
+// Most games have it on one half of the bus only (0x1b2 in the header: F8 odd, F0 even addresses); then without gaps.
+static u8 save[32768] __attribute__((aligned(16)));
+static int save_step(void) { return md.save_bytes || !(md.rom[0x1b0] == 'R' && md.rom[0x1b1] == 'A') || md.rom[0x1b2] == 0xe0 || md.rom[0x1b2] == 0xa0 ? 1 : 2; }
+static u32 save_at(u32 i) { return save_step() == 1 ? i : i * 2 + (md.rom[0x1b2] >> 3 & 1); }
+static void save_load(void) {
+    static const u8 t[4] = { 5, 12, 13, 2 }; for (int i = 0; i < 4; i++) io_write(0x04600024 + i * 4, t[i]);
+    data_cache_hit_writeback_invalidate(save, sizeof save); dma_read_raw_async(save, 0x08000000, sizeof save); dma_wait();
+    for (u32 i = 0; i < sizeof save && save_at(i) < 0x10000; i++) md.sram[save_at(i)] = save[i];
+}
+static void save_store(void) {
+    for (u32 i = 0; i < sizeof save && save_at(i) < 0x10000; i++) save[i] = md.sram[save_at(i)];
+    data_cache_hit_writeback(save, sizeof save); dma_wait(); dma_write_raw_async(save, 0x08000000, sizeof save);
+}
+// a dump of a Super Magic Drive: 512 bytes, then blocks of 16 KB, first the odd bytes, then the even ones
+static int scrambled(void) { return io_read(ROM_AT + 8) >> 16 == 0xaabb && io_read(ROM_AT + 0x100) != 0x53454741; }
+static void unscramble(u8 *rom, u32 size) {
+    if (rom[8] != 0xaa || rom[9] != 0xbb || !memcmp(rom + 0x100, "SEGA", 4)) return;
+    u8 *b = malloc(16384); for (u32 o = 0; o + 512 + 16384 <= size; o += 16384) { memcpy(b, rom + 512 + o, 16384); for (int i = 0; i < 8192; i++) rom[o + i * 2 + 1] = b[i], rom[o + i * 2] = b[i + 8192]; }
+    data_cache_hit_writeback_invalidate(rom, size); free(b);
+}
+// All that is there, as many a header tells less: whatever lies behind the header's end and isn't the same all over
+// (an empty flash, or a bus with nobody on it, which shows the address).
+static u32 rom_length(void) {
+    u32 e = io_read(ROM_AT + 0x1a4), size = e < 0x800000 ? (e + 0x80000) & ~0x7ffff : 0x80000, most = size > 0x400000 ? 0x500000 : 0x400000; u32 *b = memalign(16, 2048);
+    if (size > most) size = most;
+    for (u32 at = most; at > size; ) {
+        at -= 0x4000; data_cache_hit_writeback_invalidate(b, 2048); dma_read(b, ROM_AT + at, 2048);
+        int same = 1, bus = 1; for (int i = 0; i < 512 && (same | bus); i++) { if (b[i] != b[0]) same = 0; if (b[i] != ((at + i * 4) & 0xffff) * 0x10001) bus = 0; }
+        if (!same && !bus) size = (at + 0x80000) & ~0x7ffff;
+    }
+    free(b); return size;
+}
+void *sbrk_top(int bytes);
+static u8 *hole, *hole_end;     // left over behind the game
+static u8 *place(void) { u8 *a = (u8 *)(((u32)hole + 0xffff) & ~0xffff); if (a + 0x10000 > hole_end) return memalign(0x10000, 0x10000); hole = a + 0x10000; return a; }
+int main(void) {
+    debug_init_isviewer(); joypad_init();
+    // The game lies at the end of the memory, at a place for large pages; the console's own memories fit behind it. What
+    // everything else leaves over is for translated code.
+    // A big one isn't copied whole, see pages.c.
+    u32 size = rom_length(), pool = size > PAGED_FROM && !scrambled() ? PAGED : size, top = (u32)sbrk_top(0); u8 *rom = (u8 *)((top - pool) & ~0x3ffff); sbrk_top(top - (u32)rom); hole = rom + pool; hole_end = (u8 *)top;
+    u8 *ram = place(), *vr = place(), *sr = place();
+    assertf(ram && vr && sr, "no memory for the game");
+    if (pool < size) rom = (u8 *)jit_pages(rom, pool, ROM_AT); else { data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, ROM_AT, size); unscramble(rom, size); }
+    memset(sr, 0xff, 0x10000);
+    for (int i = 0; i < 2; i++) { pix[i] = memalign(16, 320 * 240 + 64); memset(pix[i], 0, 320 * 240); data_cache_hit_writeback_invalidate(pix[i], 320 * 240 + 64); }
+    for (int i = 0; i < 3; i++) { fbs[i] = memalign(64, 320 * 240 * 2); memset(fbs[i], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[i], 320 * 240 * 2); }
+    for (int i = 0; i < ABUFS; i++) { abuf[i] = memalign(16, 1100 * 4); memset(abuf[i], 0, 4400); data_cache_hit_writeback_invalidate(abuf[i], 4400); }
+    draw_init(928 * 1024); z80_flush(); jit_init(0); jit_map(rom, size, ram);
+    frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
+    // (plain replication of pixels has a hardware fault at this width)
+    vi_init(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
+    // the chip's own rate: 53267 samples a second, a hair less because the N64 shows 59.83 pictures instead of 59.92
+    AI(4) = 914; AI(5) = 15; register_AI_handler(ai_irq); set_AI_interrupt(1);
+    jit_first(size, 3 * TICKS_PER_SECOND);
+    slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
+    for (;;) {
+        u32 t0 = TICKS_READ();
+        // saved half a second after the last change
+        static int quiet; if (md.sram_dirty) { md.sram_dirty = 0; quiet = 30; } else if (quiet && !--quiet) save_store();
+        joypad_poll(); for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
+        t_wait = 0; md_frame(); int k = snd_frame_end();
+        u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
+        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k);
+        t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0;
+        // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
+        // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
+        int aq = aqueued(); AI(4) = aq > 2 ? 913 : aq > 1 ? 915 : 922;      // (0.8% slower: nobody hears that)
+        int late = (int)(vis - slot), was_skipped = skip; skip = 0; if (late < 1) while (vis == slot) jit_ahead();
+        slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
+#ifdef SPIKE
+        { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, skip); for (int i = 0; i < 6; i++) l[i] = c[i]; }
+#endif
+        // the test game (bench/) tells which part it is in
+        static struct { u32 n, cpu, max, draw, dmax, fm, skip, gaps, rep; } pt; static int was = -1; int now = *(u32 *)ram == 0x42454e43 ? ram[5] : -1;
+        if (now != was) { if (was >= 0 && pt.n) debugf("part %d: %ld frames, cpu avg %ldk max %ldk of 1562k; drawing avg %ldk max %ldk, FM %ldk of 1043k; pictures repeated %ld, left out %ld, sound gaps %ld\n", was + 1, pt.n, pt.cpu / pt.n * 2 / 1000, pt.max * 2 / 1000, pt.draw / pt.n * 4 / 3000, pt.dmax * 4 / 3000, pt.fm / pt.n * 4 / 3000, repeats - pt.rep, skipped - pt.skip, underruns - pt.gaps); memset(&pt, 0, sizeof pt); pt.skip = skipped; pt.rep = repeats; pt.gaps = underruns; was = now; }
+        else { pt.n++; pt.cpu += used; if (used > pt.max) pt.max = used; pt.draw += rcp_ticks[0]; if (rcp_ticks[0] > pt.dmax) pt.dmax = rcp_ticks[0]; pt.fm += rcp_ticks[1]; }
+#ifdef PROF
+#ifdef STEPS
+        void jit_print_ops(void); if (n % 300 == 0) jit_print_ops();
+#endif
+        debugf("\3\n");       // the test emulator counts frames by this (tools/prof.sh)
+#endif
+        if (n % 60 == 0 && was < 0) {
+            debugf("frame %ld: cpu avg %ldk max %ldk of 1562k; drawing max %ldk, FM %ldk of 1043k RSP; RDP %ldk; late %ld, repeated %ld, left out %ld, sound gaps %ld, blocks %ld faults %ld\n", n, t_cpu / 60 * 2 / 1000, tmax * 2 / 1000,
+                rcp_ticks[3] * 4 / 3000, rcp_ticks[4] * 4 / 3000, rcp_ticks[2] * 4 / 3000, (u32)late, repeats, skipped, underruns, jit_blocks, jit_faults);
+            t_cpu = tmax = 0; rcp_ticks[3] = rcp_ticks[4] = 0; skipped = 0; underruns = 0; repeats = 0;
+        }
+    }
+}
