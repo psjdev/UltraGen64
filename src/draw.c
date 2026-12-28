@@ -174,9 +174,14 @@ restart:
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
     rows_build();
     // sprites: a strip of 8 lines each for the RSP
-    u32 mask = 0, ops = 0; int ns = f->nspr, many = f->ngroups > 1; if (ns > 80) ns = 80;
-    for (int i = 0; i < ns; i++) {
-        const spr_t *s = &f->spr[i]; vspr_t *v = &sprs[i]; int from = f->group[s->group].from, to = f->group[s->group].to - 1; v->y = s->y; v->x = s->x; v->attr = s->attr; v->w = many ? s->w | (s->group + 1) << 3 : s->w; v->h = s->h * 8;
+    u32 mask = 0, ops = 0; int ns = 0, many = f->ngroups > 1, over = f->nspr - 80; u32 drop = 0;
+    while (over > 0) {      // too many for the RSP: without those of the fewest lines
+        int b = -1, n = 0; for (int g = 0; g < f->ngroups; g++) if (!(drop >> g & 1) && (b < 0 || f->group[g].to - f->group[g].from < f->group[b].to - f->group[b].from)) b = g;
+        for (int i = 0; i < f->nspr; i++) n += f->spr[i].group == b;
+        drop |= 1u << b; over -= n;
+    }
+    for (int i = 0; i < f->nspr; i++) {
+        const spr_t *s = &f->spr[i]; if (drop >> s->group & 1) continue; vspr_t *v = &sprs[ns++]; int from = f->group[s->group].from, to = f->group[s->group].to - 1; v->y = s->y; v->x = s->x; v->attr = s->attr; v->w = many ? s->w | (s->group + 1) << 3 : s->w; v->h = s->h * 8;
         int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > to >> 3) z = to >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
     }
     // the lines

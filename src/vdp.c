@@ -81,8 +81,10 @@ void vdp_catch_up(int upto) {
 // the sprite list, in the chip's order, for these lines
 static void sprite_list(int from, int to) {
     int max = H40 ? 80 : 64, n = frame->nspr, k = 0;
-    if (frame->ngroups == MAXGROUP) { frame->group[MAXGROUP - 1].to = to; return; }
-    int g = frame->ngroups++; frame->group[g].from = from; frame->group[g].to = to;
+    int g = frame->ngroups;
+    if (g < MAXGROUP) frame->ngroups++, frame->group[g].from = from;
+    else { from = frame->group[--g].from; while (n && frame->spr[n - 1].group == g) n--; }      // too many: the last ones become one
+    frame->group[g].to = to;
     for (int c = 0; c < max; c++) {
         u32 e = V->satcache[k], w2, w3; spr_t *s = &frame->spr[n]; if (n == MAXSPR) break;
         w2 = VR16(sat_base + k * 8 + 4); w3 = VR16(sat_base + k * 8 + 6);
