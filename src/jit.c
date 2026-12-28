@@ -1031,7 +1031,7 @@ static int take_lane(int l) {
 // ---- loops that fill or copy into the video memory (bulk.c) ----
 // d: clocks a turn << 16 | clocks the first instruction needs left; words a turn << 16 | instructions << 8 | register read from << 3 |
 // counter; for each instruction: where it takes the value (0 a register, 1 memory, 2 the next word) << 8 | long 0x80 |
-// always the data port 0x40 | register << 3 | address register, and the value.
+// always the data port 0x40 | register << 3 | address register, and in the upper half what is added to that; and the value.
 extern void jit_bulk_c(const u32 *d) __attribute__((weak)); extern void jit_bulk(void);
 static u32 bulkers[256]; static int nbulkers;
 static int is_bulker(u32 pc) { for (u32 h = pc >> 1 & 255; bulkers[h]; h = (h + 1) & 255) if (bulkers[h] == pc) return 1; return 0; }
@@ -1046,7 +1046,7 @@ static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it is
         else if (m == 3) { if (from && from != 8 + (op & 7)) return 0; from = 8 + (op & 7); x = 0x100; }
         else if ((op & 0x3f) == 0x3c) { x = 0x200; o[1] = l ? code32(t[k].pc + 2) : code16(t[k].pc + 2); len = l ? 6 : 4; }
         else return 0;
-        if ((op >> 6 & 7) == 2) x |= a, known = 0; else if ((op >> 6 & 7) == 7 && a == 1 && (code32(t[k].pc + len) & 0xffffff) == 0xc00000) x |= 0x40; else return 0;
+        if ((op >> 6 & 7) == 2) x |= a, known = 0; else if ((op >> 6 & 7) == 5) x |= a | code16(t[k].pc + len) << 16, known = 0; else if ((op >> 6 & 7) == 7 && a == 1 && (code32(t[k].pc + len) & 0xffffff) == 0xc00000) x |= 0x40; else return 0;
         o[0] = x | l << 7; words += 1 + l;
     }
     for (int k = 0; k < n - 1; k++) if (from && !(bulk[2 + k * 2] & 0x40) && 8 + (bulk[2 + k * 2] & 7) == from) return 0;

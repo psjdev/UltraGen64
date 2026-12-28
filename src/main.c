@@ -156,7 +156,7 @@ int main(void) {
         // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
         // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
         int aq = aqueued(); AI(4) = aq > 2 ? 913 : aq > 1 ? 915 : 922;      // (0.8% slower: nobody hears that)
-        int late = (int)(vis - slot), was_skipped = skip; skip = 0; if (late < 1) while (vis == slot) jit_ahead();
+        int late = (int)(vis - slot), was_skipped = skip; skip = 0; if (late < 1) while (vis == slot) if (!jit_ahead()) wait_ticks(100);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
         slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
