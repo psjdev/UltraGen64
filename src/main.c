@@ -33,6 +33,15 @@ static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
 #define LAG 2
 static volatile int shown = -1, rdp_fb = -1; static volatile u32 vis; static volatile u8 fbh40[3]; static volatile u32 due[3]; static u32 slot;
 static volatile int ready[3], nready; static volatile u32 repeats;
+// Interlaced pictures: the TV shows field 0 half a line lower than field 1, so that is for the lower lines. libdragon expects
+// one picture for both fields and moves it by half a line in field 0, which has to be taken back here: each has its own.
+static volatile u8 fbfield[3], beat = 2;    // beat: is field 0 at even times or at odd ones, 2 unknown
+static void show(int b) {
+    static u8 on; int f = fbfield[b], low = 0;
+    if (on != !!f) { on = !!f; vi_set_interlaced(on); beat = 2; }
+    else if (on) { int k = *VI_V_CURRENT & 1; beat = (vis ^ k) & 1; low = !k; }
+    vi_set_origin((u8 *)fbs[b] - (low ? 640 : 0), 320, 16); vi_write_masked(VI_Y_SCALE, 0x3ff0000, low ? 0x2000000 : 0); vi_set_xscale(fbh40[b] ? 320 : 256); shown = b;
+}
 static void vblank(void *arg) {
 #ifdef PROF
     { if (vis - slot > 200 && vis - slot < 206) debugf("STUCK at %08lx ra %08lx: 68000 %06lx left %ld, z80 %04x left %ld\n", C0_EPC(), ((u32 *)__builtin_frame_address(0))[0], cpu68k.pc, cpu68k.cycles, z80.pc.w, z80.cycles); }
@@ -41,8 +50,8 @@ static void vblank(void *arg) {
     if (rdp_fb >= 0 && !(rcp_running() & 4)) { ready[nready++] = rdp_fb; rdp_fb = -1; }
     if (nready && (s32)(vis - due[ready[0]] - LAG) >= 0) {
         int b = ready[0]; ready[0] = ready[1]; ready[1] = ready[2]; nready--;
-        vi_set_origin(fbs[b], 320, 16); vi_set_xscale(fbh40[b] ? 320 : 256); shown = b;
-    } else if (shown >= 0) repeats++;
+        show(b);
+    } else if (shown >= 0) { repeats++; if (fbfield[shown]) show(shown); }
 }
 
 void md_window(int w, const u8 *at) { jit_window(w, at); }
@@ -64,7 +73,7 @@ void md_vblank(void) {
         if (busy & 8 && !(rcp_running() & 4) && nready < 2) { disable_interrupts(); if (rdp_fb >= 0) { ready[nready++] = rdp_fb; rdp_fb = -1; } enable_interrupts(); }
     }
     t_wait += TICKS_READ() - t; due[b] = slot;
-    cur ^= 1; fbh40[b] = fr.h40; rcp_picture(&fr, pix[cur], fbs[b], 320); { extern u32 draw_t; u32 t1 = TICKS_READ(); draw_frame(&fr, pix[cur]); draw_t += TICKS_READ() - t1; } rdp_fb = b;
+    cur ^= 1; fbh40[b] = fr.h40; fbfield[b] = fr.field; rcp_picture(&fr, pix[cur], fbs[b], 320); { extern u32 draw_t; u32 t1 = TICKS_READ(); draw_frame(&fr, pix[cur]); draw_t += TICKS_READ() - t1; } rdp_fb = b;
 }
 static u32 pads(int p) {
 #ifdef PROF
@@ -148,6 +157,8 @@ int main(void) {
         // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
         int aq = aqueued(); AI(4) = aq > 2 ? 913 : aq > 1 ? 915 : 922;      // (0.8% slower: nobody hears that)
         int late = (int)(vis - slot), was_skipped = skip; skip = 0; if (late < 1) while (vis == slot) jit_ahead();
+        // an interlaced picture has to come at the time of its field
+        if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
         slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
 #ifdef SPIKE
         { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, skip); for (int i = 0; i < 6; i++) l[i] = c[i]; }
