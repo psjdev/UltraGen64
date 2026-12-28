@@ -23,9 +23,9 @@ class Model:
         c=np.asarray(c,float); h=np.asarray(h,float)-round
         def f(p): q=abs((p-c)@R)-h; return np.linalg.norm(np.maximum(q,0),axis=-1)+np.minimum(q.max(-1),0)-round
         return s.add(f,mat,c,np.linalg.norm(h)+round,paint and (lambda p: paint((p-c)@R)),soft)
-    def ring(s,c,r,t,mat,R=ID,flat=1.,paint=None):   # torus around the local z axis
+    def ring(s,c,r,t,mat,R=ID,flat=1.,paint=None,upto=1e9):   # torus around the local z axis; upto: open where the local x is larger
         c=np.asarray(c,float)
-        def f(p): q=(p-c)@R; return np.hypot(np.hypot(q[...,0],q[...,1])-r,q[...,2]/flat)*min(1,flat)-t
+        def f(p): q=(p-c)@R; return np.maximum(np.hypot(np.hypot(q[...,0],q[...,1])-r,q[...,2]/flat)*min(1,flat)-t,q[...,0]-upto)
         return s.add(f,mat,c,r+t*max(1,flat),paint and (lambda p: paint((p-c)@R)))
     def turn(s,R,at=(0,0,0)):       # the whole model
         at=np.asarray(at,float); old=s.parts; s.parts=[]

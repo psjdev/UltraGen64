@@ -3,7 +3,7 @@ import numpy as np
 from model import Model,render,rot,V,ID
 PAL=[(0,0,0),(32,0,32),(64,32,32),(128,64,64),(128,0,32),(192,32,0),(255,96,0),(255,160,64),(192,128,128),(255,224,192),(255,255,255),(0,64,96),(0,128,160),(0,224,192),(128,128,192),(255,224,0)]
 MATS={'fur':((4,5,5,6,6,7),0,.0,1),'dark':((1,2,2,3),0,.1,1),'ring':((4,4,5),0,0,1),'cream':((8,9,9,10),.12,0,1.15),'nose':((1,),0,0,2),'eye':((1,),0,0,1.7),'glint':((10,),0,0,3),'lid':((4,),0,0,1.5),
-      'teal':((11,12,12,13),0,.4,1.),'glove':((8,9,10,10),.1,0,1.1),'boot':((11,12,12,13),0,.5,1.),'sole':((8,9,10),.1,0,1.2),'metal':((2,14,14,10),0,.6,1.2),'glass':((6,15,15,10),.0,.8,1.4),'mouth':((4,),0,0,1.5),'strap':((1,2,3),0,0,1)}
+      'teal':((11,12,12,13),0,.4,1.),'glove':((8,9,10,10),.1,0,1.1),'boot':((11,12,12,13),0,.5,1.),'sole':((8,9,10),.1,0,1.2),'metal':((2,14,14,10),0,.6,1.2),'glass':((6,7,15,15,15,15,10),-.12,.6,1.7),'mouth':((4,),0,0,1.5),'strap':((1,2,3),0,0,1)}
 def d2(a): return V(np.cos(np.radians(a)),np.sin(np.radians(a)),0)      # 0 forward, 90 up, -90 down
 REST=dict(x=0,y=0,lean=0,head=0,headyaw=0,legs=((-86,4,0),(-94,4,0)),arms=((-70,25),(-105,25)),tail=(200,-12,0),scarf=(195,10,0),blink=0,ears=0,mouth=0,squash=1,yaw=-34,spread=0)
 def hero(**k):
@@ -40,9 +40,10 @@ def hero(**k):
         else: m.ball(at(7.,.1,s*3.5),(1.3,2.5,1.7),'eye',R=H@rot('y',-s*22)); m.ball(at(8.,1.2,s*3.2+.4),(.8,.9,.8),'glint',R=H)
     m.ball(at(7.2,-3.,0),(3.1,2.3,3.2),'cream',R=H); m.ball(at(10.,-2.,0),(1.1,.95,1.35),'nose',R=H)
     if a['mouth']: m.ball(at(8.4,-4.6,0),(1.6,1.1*a['mouth'],1.6),'mouth',R=H)
-    # goggles, pushed up
-    m.ring(at(-.6,3.1,0),7.7,.85,'strap',R=H@rot('x',90)@rot('y',0),flat=1.3)
-    for s in(-1,1): G=H@rot('y',-s*20)@rot('z',28); q=at(5.5,5.,s*3.1); m.ball(q,(1.5,2.6,2.9),'metal',R=G); m.ball(q+G@V(.8,0,0),(1.2,1.9,2.2),'glass',R=G)
+    # goggles, pushed up: the strap ends at the lenses, which stand out in front of everything else
+    m.ring(at(-.6,4.,0),7.6,.9,'strap',R=H@rot('z',7)@rot('x',90),flat=1.3,upto=4.6)
+    m.limb(at(6.8,5.8,-1.2),at(6.8,5.8,1.2),.8,.8,'metal')
+    for s in(-1,1): G=H@rot('y',-s*24)@rot('z',26); q=at(5.7,5.9,s*3.4); m.ball(q,(1.7,2.9,3.1),'metal',R=G); m.ball(q+G@V(1.,0,0),(1.2,2.1,2.3),'glass',R=G)
     if a.get('spin'): m.turn(rot('z',a['spin']),hip+up*6)
     return m.turn(rot('y',a['yaw']),(a['x'],0,0))
 def run(t,fast=1):      # t: 0..1, one stride
