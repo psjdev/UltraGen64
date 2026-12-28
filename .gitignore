@@ -1,0 +1,29 @@
+# made by the build
+build/
+*.z64
+*.elf
+
+# games never belong in here; the test game is our own
+*.bin
+*.gen
+*.smd
+*.32x
+*.srm
+!bench/bench.bin
+
+# notes and settings of coding assistants stay on your own machine
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.aider*
+.codex/
+.gemini/
+.github/copilot-instructions.md
+.mcp.json
+prompts/
