@@ -1,6 +1,6 @@
 # UltraGen64
 
-A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and BENCH 60, a test game that measures it.
+A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and GENBENCH60, a test game that measures it.
 
 **Not yet run on a real console.** All speeds below come from ares, a PC emulator of the N64. It counts the
 processor's and the RSP's clocks, caches included, but not the graphics chip's load, nor the waiting when the chips
@@ -11,7 +11,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
 | Folder | What it is |
 |---|---|
 | `src/`, `rsp/` | the emulator |
-| `bench/` | BENCH 60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis |
+| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis |
 | `tests/` | the tests, see `CONTRIBUTING.md` |
 | `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
 
@@ -88,7 +88,7 @@ Needs [libdragon](https://github.com/DragonMinded/libdragon), preview branch (39
 `N64_INST` (`/opt/libdragon` if not set):
 
     make ultragen64.z64
-    python3 tools/pack.py ultragen64.z64 bench/bench.bin bench60-n64.z64
+    python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
 
 `bench/Makefile` names what the test game needs. `tests/pc.sh` checks a change on the PC, without libdragon.
 

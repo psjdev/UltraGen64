@@ -38,10 +38,10 @@ jobs:
       - if: steps.kept.outputs.cache-hit == 'true'
         run: sudo tar xf /tmp/libdragon.tar -C /opt
       - run: make -j$(nproc) ultragen64.z64 t_md.z64
-      - run: python3 tools/pack.py ultragen64.z64 bench/bench.bin bench60-n64.z64
+      - run: python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
       - uses: actions/upload-artifact@v4
         with:
           name: UltraGen64
           path: |
             ultragen64.z64
-            bench60-n64.z64
+            genbench60-n64.z64
