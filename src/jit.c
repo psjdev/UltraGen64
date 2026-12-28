@@ -353,6 +353,10 @@ static void store(int rs, addr_t *a, int sz) {
     if (sz == 2) { fence(); IT(SWL, rs, a->base, a->off); IT(SWR, rs, a->base, a->off + 3); return; }
     IT(sz ? SH_ : SB, rs, a->base, a->off); last_mem = cp - 1;
 }
+// CLR and Scc read what they write over. In work RAM and on the stack nobody notices; a chip may, and it costs clocks.
+static void read_first(int ea, u32 pc, addr_t *a, int sz) {
+    if (ea >= 0x38 ? (const_ea(ea, pc) & 0xffffff) < 0xe00000 : (ea & 7) != 7) load(V0, a, sz);
+}
 static const u8 SHL[3] = { 24, 16, 0 };
 static void sext(int rd, int rs, int sz) {
     if (sz == 2) { move(rd, rs); return; }
@@ -664,7 +668,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         }
         switch (rx) {
         case 1:                                 // CLR
-            if (m == 0) to_dreg(n, ZR, sz); else { a = ea_addr(ea, sz, A0); store(ZR, &a, sz); post(&a); }
+            if (m == 0) to_dreg(n, ZR, sz); else { a = ea_addr(ea, sz, A0); read_first(ea, i->pc + 2, &a, sz); store(ZR, &a, sz); post(&a); }
             set_logic(ZR, sz, 1, need); return;
         case 2: case 3:                         // NEG NOT
             if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
@@ -729,7 +733,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (sz == 3) {                          // Scc
             int cc = op >> 8 & 15; u32 b = cond(cc);
             fence(); u32 *at = cp; w(b); addiu(V1, ZR, -1); or_(V1, ZR, ZR); patch(at, cp); last_mem = 0;
-            if (m == 0) { addu(CYC, CYC, V1); addu(CYC, CYC, V1); to_dreg(n, V1, 0); } else { a = ea_addr(ea, 0, A0); store(V1, &a, 0); post(&a); }
+            if (m == 0) { addu(CYC, CYC, V1); addu(CYC, CYC, V1); to_dreg(n, V1, 0); } else { a = ea_addr(ea, 0, A0); read_first(ea, i->pc + 2, &a, 0); store(V1, &a, 0); post(&a); }
             fused = 0; return;
         }
         v = rx ? rx : 8;
@@ -1212,7 +1216,7 @@ static block_t *compile(u32 pc) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
         xpc = i->pc + 2; cyc_b = cyc; int mid = fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
-        marks[-nmarks] = mid << 15 | (k ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
+        marks[-nmarks] = mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
         switch (i->kind) {
         case K_NORMAL: vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = 0; break;
         case K_STEP: is_logic = fused = 0; step_interp(i->pc);
