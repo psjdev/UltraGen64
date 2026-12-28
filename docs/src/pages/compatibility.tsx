@@ -68,7 +68,8 @@ export default function Compatibility(): ReactNode {
         <h1>Compatibility</h1>
         <p className={styles.intro}>
           How {GAMES.length} Genesis and Mega Drive games do in UltraGen64. A robot pressed buttons in each tested game for
-          about 15 seconds, so a game that runs here may still go wrong later on.
+          about 15 seconds, so a game that runs here may still go wrong later on. The results are from 28
+          December 2026.
         </p>
         <p className={styles.intro}>
           <strong>No game has been tried on a real console yet.</strong> The N64 build ran in{' '}
