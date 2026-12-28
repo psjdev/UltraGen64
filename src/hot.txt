@@ -1,5 +1,4 @@
 jit_entry
-z80_entry
 now_mclk
 word
 colors
@@ -12,12 +11,16 @@ md_lines
 vdp_write
 vdp_catch_up
 color
+data_w
+row_colours
+jit_row_c
+vdp_irq
+jit_hot_end
+z80_entry
 zc_rd
 fm_status
 fm_write
 z80_read_ext
-jit_hot_end
-data_w
 jit_c_lh
 timers_step
 vdp_read
@@ -38,7 +41,6 @@ m68k_get_sr
 m68k_set_ccr
 push32
 bus_irq_ack
-vdp_irq
 z80_run
 z80_sync
 vdp_wait

@@ -466,6 +466,21 @@ jit_bulk:
 2:  jr ra
     lw v0, X_V0(sp)
 
+# a row of moves to the video chip: at = which (jit.c, row_of). Out: at = 1 if they are done
+    .globl jit_row
+    .weak jit_row_c
+jit_row:
+    sw ra, X_RET(sp)
+    SAVE68
+    SAVET
+    jal jit_row_c
+    move a0, AT
+    lw ra, X_RET(sp)
+    LOAD68
+    LOADT
+    jr ra
+    move AT, v0
+
 # the end of a turn of a loop that waits for a chip: at = the chip's address, v0 = clocks a turn, v1 = bits it looks at
     .globl jit_idle
 jit_idle:
