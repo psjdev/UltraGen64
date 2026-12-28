@@ -664,11 +664,14 @@ jit_vec_tlb_end:
 # copied to 0x80000180: a write to a page that is read-only (ROM), or a page marked as empty (nothing at that
 # place of the cartridge), else libdragon's handler
     .globl jit_vec_gen, jit_vec_gen_end
-jit_vec_gen:
+jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
     andi k0, k0, 0x7c
+    xori k1, k0, 12 << 2
+    sltiu k1, k1, 1
     addiu k0, k0, -4
     sltiu k0, k0, 12
+    or k0, k0, k1
     beqz k0, 1f
     lui k0, 0x8000
     jr k0
@@ -735,7 +738,9 @@ page_c:                     # C code, at ROM_VA?
 jit_vec_gen_page:
     mfc0 k0, C0_CAUSE
     andi k0, k0, 0x7c
-    addiu k0, k0, -4
+    addiu k0, k0, -48
+    beqz k0, 2f
+    addiu k0, k0, 44
     sltiu k0, k0, 12
     beqz k0, 1f
     nop
@@ -743,6 +748,9 @@ jit_vec_gen_page:
     jr k0
     nop
 1:  la k0, inthandler
+    jr k0
+    nop
+2:  la k0, jit_vec_tlb
     jr k0
     nop
 jit_vec_gen_page_end:

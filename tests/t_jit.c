@@ -27,7 +27,7 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
-extern void jit_enter(void *); extern void *jit_lookup(u32);
+extern u8 jit_wary; extern void jit_enter(void *); extern void *jit_lookup(u32);
 
 static int ealen(int ea, int sz) { int m = ea >> 3 & 7; return m < 5 ? 0 : m < 7 ? 1 : (ea & 7) == 1 ? 2 : (ea & 7) == 4 ? (sz == 2 ? 2 : 1) : 1; }
 static void ea_ext(u16 **p, int ea, int sz) {
@@ -119,11 +119,12 @@ static int gen(u16 **pp, int seq, u16 *end) {
 ok: (void)bytep; *pp = p; return 1;
 }
 
-static int fails;
+static int fails, flags;        // flags: address registers start with something in the upper byte
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
     for (int i = 0; i < 8; i++) st.r[i] = i < 4 ? (rnd() & 3 ? rnd() : (rnd() & 1 ? 0 : 0x7fff7f80 + (rnd() & 0xff))) : (u32)(s32)((s16)rnd() >> 5 & ~1);
     for (int i = 0; i < 8; i++) st.r[8 + i] = i == 4 ? 0x40000 + (rnd() & 0x3fffe) : i == 5 ? 0xc02000 + (rnd() & 0x1ffe) : (rnd() & 1 ? 0xffff0000 : 0x00ff0000) + 0x4000 + (rnd() & 0x7ffe);
+    jit_wary = flags; if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
     for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 480) for (int q = 0; q < 2; q++) for (int z = 1; z <= 6; z++) put(s[q] - z, peek(s[q] - z));     // a trap writes there past the log
@@ -158,7 +159,7 @@ int main(void) {
     jit_init(1 << 20); jit_map(rom, ROMSZ, ram);
     int total = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
-        jit_flush(); jit_want_lane = round >> 1 & 1;
+        jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8;
         for (int i = 0; i < ROMSZ; i += 4) *(u32 *)(rom + i) = 0x4e724e72;
         u16 *p = (u16 *)(rom + 0x400), *lim = (u16 *)(rom + 0x3f000);
         while (p < lim && fails < 12) {

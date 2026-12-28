@@ -295,7 +295,37 @@ static int vary_can(const ins_t *i) {       // only the operands in ea_addr() an
     if (r < 4) { int d = i->op >> 6 & 7; if (d == 6 || (d == 7 && (i->op >> 9 & 7) > 1)) return 0; }
     return 1;
 }
-static addr_t ea_addr(int ea, int sz, int tmp) {
+// ---- addresses whose upper byte isn't clear ----
+// The 68000 has 24 address lines, and some games keep a flag in the upper byte of a pointer. The TLB sorts out most of those,
+// but 0x80000000 to 0xbfffffff goes past it, straight into the N64's memory. `add r, r, r` traps for every address in there
+// (and for 0x40000000 to 0x7fffffff: harmless), so one instruction is enough to notice.
+// Up to the first one, only registers loaded with a long are looked at (loads()). From then on (jit_wary) each stretch looks at an
+// address register before it uses it (bases()), and an instruction that was seen with such an address (tagged) clears it first.
+u8 jit_wary; static u8 mask_now, raw_ea; static u32 tagged[1024]; static int ntagged;
+static int is_tagged(u32 pc) { if (ntagged) for (u32 h = pc >> 1 & 1023; tagged[h]; h = (h + 1) & 1023) if (tagged[h] == pc) return 1; return 0; }
+static int bases(const ins_t *i) {          // the address registers it goes to memory with, without A7
+    int op = i->op, r = op >> 12, m = op >> 3 & 7, n = op & 7, x = op >> 9 & 7, b = 0;
+    if (m >= 2 && m < 7) b = 1 << n;
+    if (r >= 1 && r <= 3) { int d = op >> 6 & 7; if (d >= 2 && d < 7) b |= 1 << x; }
+    else if (r == 4) { if ((op & 0x1c0) == 0x1c0 || (op & 0xffc0) == 0x4840 || (op & 0xff80) == 0x4e80 || (op & 0xff80) == 0x4e00) b = 0; }
+    else if (r == 6 || r == 7) b = 0;
+    else if (r == 14) { if ((op & 0xc0) != 0xc0) b = 0; }
+    else if (m == 1 && ((r == 8 || r == 12) ? (op & 0x1f0) == 0x100 : (r == 9 || r == 13) ? (op & 0x100) && (op & 0xc0) != 0xc0 : r == 11 && (op & 0x100) && (op & 0xc0) != 0xc0)) b = 1 << n | 1 << x;
+    return b & 0x7f;
+}
+static int loads(const ins_t *i) {          // the ones that may come out of it with anything in the upper byte
+    int op = i->op, r = op >> 12, m = op >> 3 & 7, n = op & 7, x = 1 << (op >> 9 & 7), l = 0;
+    if ((op & 0xf1c0) == 0x2040 && (jit_wary || m != 1) && (op & 0x3f) != 0x3c) l = x;
+    else if ((r == 9 || r == 13) && (op & 0x1c0) == 0x1c0 && (op & 0x3f) != 0x3c) l = x;
+    else if ((op & 0xf1c0) == 0x41c0 && (m == 6 || (op & 0x3f) == 0x3b || (jit_wary && (m == 2 || m == 5)))) l = x;
+    else if ((op & 0xffc0) == 0x4cc0) { u32 list = code16(i->pc + 2); if (jit_wary || __builtin_popcount(list) <= 4) l = list >> 8; }    // (a longer list is mostly data being copied)
+    else if ((op & 0xf1f8) == 0xc148) l = x | 1 << n; else if ((op & 0xf1f8) == 0xc188) l = 1 << n;
+    else if ((op & 0xfff8) == 0x4e58) l = 1 << n;
+    return l & 0x7f;
+}
+static void look_at(int regs, int rd) { for (int q = 0; q < 7; q++) if (regs >> q & 1) { fence(); w((8 + q) << 21 | (8 + q) << 16 | rd << 11 | 0x20); last_mem = 0; } }     // add
+static void clear_top(int rd, int rs) { sll(rd, rs, 8); sra(rd, rd, 8); }
+static addr_t ea_addr1(int ea, int sz, int tmp) {
     int n = ea & 7, st = sz == 0 ? (n == 7 ? 2 : 1) : 2 << (sz - 1);
     addr_t r = { AR(n), 0, 0, 0, -1, 0 };
     switch (ea >> 3 & 7) {
@@ -321,6 +351,11 @@ static addr_t ea_addr(int ea, int sz, int tmp) {
             r.base = tmp; return r;
         }
     } }
+}
+static addr_t ea_addr(int ea, int sz, int tmp) {
+    int m = ea >> 3 & 7, index_long = (m == 6 || ea == 0x3b) && code16(xpc) & 0x800; addr_t r = ea_addr1(ea, sz, tmp);
+    if (!raw_ea && (index_long || (mask_now && m >= 2 && m < 7))) { if (!tmp) tmp = A0; clear_top(tmp, r.base); r.base = tmp; }
+    return r;
 }
 static u32 const_ea(int ea, u32 pc) { return ea == 0x39 ? code32(pc) : ea == 0x38 ? (u32)(s16)code16(pc) : pc + (s16)code16(pc); }
 static void post(addr_t *a) { if (a->post >= 0) { addiu(a->post, a->post, a->inc); a->post = -1; } }
@@ -477,12 +512,13 @@ int m68k_quick(u32 op);
 u16 jit_ops[65536]; void jit_print_ops(void) { for (int k = 0; k < 14; k++) { int b = 0; for (int i = 0; i < 65536; i++) if (jit_ops[i] > jit_ops[b]) b = i; if (!jit_ops[b]) break; debugf("STEP %04x %d\n", b, jit_ops[b]); jit_ops[b] = 0; } memset(jit_ops, 0, sizeof jit_ops); }
 #endif
 void jit_div0_c(void) { cpu68k.fc = cpu68k.fv = cpu68k.fn = 0; cpu68k.fz = 1; cpu68k.cycles -= 38; m68k_exception(5, cpu68k.pc); }
+static void look_c(int l) { for (int q = 0; q < 7; q++) if (l >> q & 1 && (s32)(cpu68k.r[8 + q] ^ cpu68k.r[8 + q] << 1) < 0) jit_wary = jit_want_flush = 1; }
 void jit_interp_c(void) {
     u32 op = code16(cpu68k.pc); jit_steps++; jit_step_ops[op >> 12]++;
 #ifdef STEPS
     jit_ops[op]++;
 #endif
-    int c = m68k_quick(op); cpu68k.cycles -= c ? c : m68k_step();
+    ins_t i; i.op = op; i.pc = cpu68k.pc; int c = m68k_quick(op), l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); if (l) look_c(l);
 }
 
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
@@ -558,7 +594,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
     if (i->sets) is_logic = 0;
     if (i->kind != K_COND && !(r == 5 && sz == 3)) fused = 0;
     addr_t a; int v, d;
-    #define FUSABLE (next && ((next->op >> 12 == 6 && (next->op >> 8 & 15) > 1) || ((next->op & 0xf0c0) == 0x50c0)) && ((next->op >> 8 & 15) < 8 || (next->op >> 8 & 15) >= 12) && (next->op >> 8 & 15) > 1)
+    #define FUSABLE (next && !(jit_wary && bases(next)) && ((next->op >> 12 == 6 && (next->op >> 8 & 15) > 1) || ((next->op & 0xf0c0) == 0x50c0)) && ((next->op >> 8 & 15) < 8 || (next->op >> 8 & 15) >= 12) && (next->op >> 8 & 15) > 1)
     switch (r) {
     case 0:
         if (ea == 0x3c && sz < 2 && rx != 4 && !(op & 0x100)) {     // ORI, ANDI, EORI to CCR and SR
@@ -664,7 +700,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         }
         if (op & 0x100) {                       // LEA
             if (ea >= 0x38 && ea <= 0x3a) { li(AR(rx), const_ea(ea, i->pc + 2)); return; }  // not where it is mapped
-            a = ea_addr(ea, 2, V0);
+            raw_ea = 1; a = ea_addr(ea, 2, V0); raw_ea = 0;
             if (a.off) addiu(AR(rx), a.base, a.off); else move(AR(rx), a.base);
             return;
         }
@@ -681,7 +717,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (sz == 1 && m == 0) { d = DR(n); sll(V0, d, 16); srl(V1, d, 16); or_(d, V0, V1); set_logic(d, 2, 1, need); return; }
             if (sz == 1) {                      // PEA
                 if (ea >= 0x38 && ea <= 0x3a) li(V0, const_ea(ea, i->pc + 2));
-                else { a = ea_addr(ea, 2, V0); addiu(V0, a.base, a.off); }
+                else { raw_ea = 1; a = ea_addr(ea, 2, V0); raw_ea = 0; addiu(V0, a.base, a.off); }
                 addiu(AR(7), AR(7), -4); IT(SWL, V0, AR(7), 0); IT(SWR, V0, AR(7), 3); return;
             }
             if (m == 0) {                       // EXT
@@ -693,7 +729,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         case 6: {                               // MOVEM
             int l = 1 + (op >> 6 & 1), st = 2 * l; u32 list = code16(xpc); xpc += 2;
             if (op & 0x400) {
-                if (m == 3) { a.base = AR(n); a.off = 0; a.io = 0; a.post = -1; } else a = ea_addr(ea, l, A0);
+                if (m == 3) { a.base = AR(n); a.off = 0; a.io = 0; a.post = -1; if (mask_now) clear_top(A0, AR(n)), a.base = A0; } else a = ea_addr(ea, l, A0);
                 int base = a.base, k = __builtin_popcount(list);
                 if (a.io || a.off + 4 * k > 32764) { if (a.io) li(A0, a.abs); else addiu(A0, base, a.off); a.io = 0; a.base = base = A0; a.off = 0; }
                 if (m != 3 && base >= 8 && base < 16 && list >> base & 1) { move(A0, base); a.base = base = A0; }
@@ -709,7 +745,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (m == 4) {
                 int k = __builtin_popcount(list), o = -st * k;
                 // lowest address last in the 68000; order doesn't matter for memory
-                a.io = 0; a.post = -1; a.base = AR(n);
+                a.io = 0; a.post = -1; a.base = AR(n); if (mask_now) clear_top(A0, AR(n)), a.base = A0;
                 for (int q = 15; q >= 0; q--) if (list >> q & 1) { a.off = o; o += st; store(XR(15 - q), &a, l); }
                 addiu(AR(n), AR(n), -st * k); return;
             }
@@ -782,7 +818,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (need & fC) or_(FC, A0, ZR); if (need & fX) or_(FX, A0, ZR);
             if (need & fN) or_(FN, AT, ZR); if (need & fZ) or_(FZ, FZ, AT);
             if (s) srl(AT, AT, s);
-            if (m) store(AT, &a, sz); else to_dreg(rx, AT, sz);
+            if (m) { if (mask_now) clear_top(V0, AR(rx)); store(AT, &a, sz); } else to_dreg(rx, AT, sz);
             return;
         }
         goto alu;
@@ -1165,7 +1201,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
         u16 op = t[k].op; if (t[k].kind != K_COND && !(t[k].kind == K_END && (op & 0xff00) == 0x6000)) continue;
         if (t[k].pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(t[k].pc + 2)) == pc) return 0;
     }
-    place_t at; if (!middle(pc, &at)) return 0;
+    place_t at; if (jit_wary || !middle(pc, &at)) return 0;
     block_t *o = at.of, *b = &blocks[nblocks++]; u32 *start = cp, *to = code_of(o, at.nth, at.at); int first = o->first - at.cyc;
     b->pc = pc; b->len = 0; b->start = cp; b->mark = nmarks; b->src = (u16 *)to; b->redo = 0; b->more = o->more; o->more = b;
     if (first > 1) { slti(AT, CYC, first); w(BNE(AT, ZR)); } else w(BLEZ(CYC));
@@ -1209,7 +1245,7 @@ static block_t *compile(u32 pc) {
         i->need = live & i->sets; if (single) { i->need = i->sets; continue; }
         // a compare right before its branch is folded into it
         int fz = 0;
-        if (k > 0 && ((i->op >> 12 == 6 && (i->op >> 8 & 15) > 1) || ((i->op & 0xf0c0) == 0x50c0)) && ((i->op >> 8 & 15) < 8 || (i->op >> 8 & 15) >= 12) && (i->op >> 8 & 15) > 1) {
+        if (k > 0 && !(jit_wary && bases(i)) && ((i->op >> 12 == 6 && (i->op >> 8 & 15) > 1) || ((i->op & 0xf0c0) == 0x50c0)) && ((i->op >> 8 & 15) < 8 || (i->op >> 8 & 15) >= 12) && (i->op >> 8 & 15) > 1) {
             u16 q = t[k - 1].op;
             fz = t[k - 1].kind == K_NORMAL && ((q >> 12 == 11 && (!(q & 0x100) || (q >> 6 & 3) == 3 || (q & 0x138) == 0x108)) || (q & 0xff00) == 0x0c00);
         }
@@ -1249,13 +1285,18 @@ static block_t *compile(u32 pc) {
     b->first = first; u32 *miss = cp + (first > 1);
     if (first > 1) { slti(AT, CYC, first); w(BNE(AT, ZR)); } else w(BLEZ(CYC));
     nop();
-    int cyc = 0, row_end = -1; u32 *stop[16], *at = start, *row_out = 0;
+    int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
     for (int k = 0; k < n; k++) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
         if (row_out && k == row_end) { fence(); last_mem = 0; patch(row_out, cp); row_out = 0; }
         xpc = i->pc + 2; cyc_b = cyc; int mid = fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
         marks[-nmarks] = mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
+        if (!single || !jit_wary) { look_at(pend, 0); seen |= pend; } pend = 0;
+        if (i->kind == K_NORMAL) {
+            if (jit_wary) { int b = bases(i) & ~seen; if (b && is_tagged(i->pc)) mask_now = 1; else look_at(b, 0), seen |= b; seen &= ~loads(i); }
+            else pend = loads(i);
+        } else if (i->kind == K_STEP) { pend = loads(i); seen &= ~pend; }
         switch (i->kind) {
         case K_NORMAL:
             if (!single && k > row_end && !i->vary && (row_end = row_of(i, n - k))) {
@@ -1263,7 +1304,7 @@ static block_t *compile(u32 pc) {
                 sll(V0, a, 8); srl(V0, V0, 10); lui(V1, 0x30); no = cp; w(BNE(V0, V1)); nop(); clock_on();
                 li(AT, (op & 7) | (op >> 9 & 7) << 3 | m << 6 | (op >> 12 == 2) << 12 | i->cyc << 16); jal(jit_row); nop(); clock_off(); row_out = cp; w(BNE(AT, ZR)); nop(); patch(no, cp);
             } else if (k > row_end) row_end = -1;
-            vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = 0; break;
+            vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = mask_now = 0; break;
         case K_STEP: is_logic = fused = 0; step_interp(i->pc);
             clock_off(); break;
         case K_STEPEND:
@@ -1300,7 +1341,7 @@ static block_t *compile(u32 pc) {
                 else if (ea == 0x3a) tgt = xpc + (s16)code16(xpc), known = 1;
                 if (known) { if (jsr) push_const(i->pc + i->len); emit_exit(tgt, cyc); }
                 else {
-                    a = ea_addr(ea, 2, V0); addiu(V0, a.base, a.off);
+                    raw_ea = 1; a = ea_addr(ea, 2, V0); raw_ea = 0; addiu(V0, a.base, a.off);
                     if (jsr) push_const(i->pc + i->len);
                     or_(AT, V0, ZR); exit_jump(cyc);
                 }
@@ -1308,6 +1349,7 @@ static block_t *compile(u32 pc) {
             break;
         }
     }
+    look_at(pend, AT);
     if (tail == K_NORMAL || tail == K_STEP || tail == K_COND) emit_exit(p, cyc);
     int idle = tail != K_STEP && idle_loop(t, n);
     int nbulk = tail == K_COND && !single ? bulk_find(t, n) : 0; if (nbulk) bulk[0] = (cyc - 2) << 16 | first;
@@ -1346,10 +1388,12 @@ static block_t *compile(u32 pc) {
 // games ran were for such places in the middle of one that is there already: those have to come up more often first.
 int jit_warm_mid = 3;
 static u8 *warm_at(u32 pc) { return &warmth[(pc >> 1 ^ pc >> 15) & 0x3fff]; }
-static struct stop { u32 pc, gen; block_t *of; int nth, at, sum; } stops[64];      // the last places asked for, to find them again
+static struct stop { u32 pc, gen, regs; block_t *of; int nth, at, sum; } stops[64];      // the last places asked for, to find them again
+// (wary: a stretch counts on having looked at the address registers further up, so they must be the same as then)
+static u32 address_regs(void) { u32 h = 0; for (int k = 8; k < 15; k++) h = (h << 5 | h >> 27) ^ cpu68k.r[k]; return h; }
 static struct stop *in_middle(u32 pc) {
     if ((pc & 0xffffff) >= 0xe00000) return 0;
-    struct stop *q = &stops[pc >> 1 & 63]; if (q->pc == pc && q->gen == jit_flushes) return q;
+    struct stop *q = &stops[pc >> 1 & 63]; if (q->pc == pc && q->gen == jit_flushes) return jit_wary && q->regs != address_regs() ? 0 : q; if (jit_wary) return 0;
     place_t p; if (!middle(pc, &p)) return 0;
     q->pc = pc; q->gen = jit_flushes; q->of = p.of; q->nth = p.nth; q->at = p.at; q->sum = p.cyc; return q;
 }
@@ -1400,7 +1444,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
     for (u32 pc = cpu68k.pc; cpu68k.cycles > 0; ) {
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
-        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; cpu68k.cycles -= c ? c : m68k_step();
+        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); if (l) look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
         if ((to - pc > 10 || op >> 12 == 6) && (jit_table[to >> 1 & 0x3fff].pc == to || !cold(to))) return;
         pc = to;
@@ -1427,16 +1471,18 @@ void *jit_lookup(u32 pc) {
 static u32 stale_code[8];
 void *jit_leave_stale_entry(void) { return stale_code; }
 static void go(u32 *from, void *to) { from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
+static void make_again(block_t **h) {       // h: where the hash has it
+    block_t *b = *h; u32 fl = jit_flushes, pc = b->pc; *h = b->next; for (int k = 0; k < 64; k++) if (stops[k].of == b) stops[k].pc = 1;
+    for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(q->start, 16); }
+    void *nc = compile(pc)->code; if (fl == jit_flushes) { go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1; }
+}
 void jit_drop(u32 pc) {
     block_t **h = &hash[pc >> 1 & (HASH - 1)], *b, *last; int n = 1;
     while (*h && (*h)->pc != pc) h = &(*h)->next;
     if (!*h) return;
     b = *h; u32 fl = jit_flushes;
     if ((b->pc & 0xffffff) < 0xe00000) {        // cartridge: made again, and so is who jumps into the middle of it
-        *h = b->next;
-        for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(q->start, 16); }
-        void *nc = compile(pc)->code; if (fl == jit_flushes) { go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1; }
-        return;
+        make_again(h); return;
     }
     last = b; while (last->more) last = last->more, n++;
     if (n < 4 && !b->redo && last->miss) {      // some games switch between a few versions: each tries the next one
@@ -1493,7 +1539,7 @@ static int run_part(block_t *o, int nth, int at, int sum, u32 pc) {        // fr
     q = &stops[jit_stop_pc >> 1 & 63]; q->pc = jit_stop_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = stop_cyc;
     u32 *to = code_of(o, best, best_at), *save = cp, fl = jit_flushes; stop_at = to; stop_was[0] = to[0]; stop_was[1] = to[1];
     cp = to; jmp(jit_stop); addiu(CYC, CYC, -stop_cyc); cp = save; flush_icache(to, 8);
-    cpu68k.cycles = left; jit_enter(from);
+    cpu68k.cycles = left; jit_enter(from); if (jit_wary) q->regs = address_regs();
     if (fl == jit_flushes) stop_at[0] = stop_was[0], stop_at[1] = stop_was[1], flush_icache(stop_at, 8);
     stop_at = 0; return 1;
 }
@@ -1508,7 +1554,24 @@ static void again_later(block_t *b) {
     u32 *old = b->code, *save = cp, *t = new_thunk(old); cp = t; li(AT, b->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(t, 16);
     old[0] = 2u << 26 | ((u32)t >> 2 & 0x3ffffff); old[1] = 0; flush_icache(old, 8);
 }
+// one of the adds of look_at() trapped: out of here, before the address is used
+extern u32 jit_x[];
+static void bad_top(u32 *site) {
+    int end = *site >> 11 & 31; u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
+    block_t *b = block_at(home); int lo = b - blocks, last = lo + 1 < nblocks ? blocks[lo + 1].mark : nmarks, to = home - b->start, at = marks[-b->mark] & 0x7fff, cb = 0, m = b->mark; u32 pc = b->pc & ~1; ins_t i;
+    look(pc, &i); while (m + 1 < last && at + (marks[-(m + 1)] & 255) <= to) m++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe, pc += i.len, look(pc, &i);
+    if (!end && marks[-m] >> 15) cpu68k.fc = cpu68k.fv = 0;      // a logic instruction before leaves them out
+    if (end) pc += i.len, cb += i.cyc;
+    if (!jit_wary) jit_wary = jit_want_flush = 1;
+    else if (!is_tagged(pc)) {
+        if (ntagged > 700) memset(tagged, 0, sizeof tagged), ntagged = 0, jit_want_flush = 1;
+        u32 h = pc >> 1 & 1023; while (tagged[h]) h = (h + 1) & 1023; tagged[h] = pc; ntagged++;
+    }
+    if (!jit_want_flush) { block_t **h = &hash[b->pc >> 1 & (HASH - 1)]; while (*h && (*h)->pc != b->pc) h = &(*h)->next; if (*h) make_again(h); }
+    cpu68k.cycles -= cb; jit_x[3] = pc; jit_x[7] = (u32)jit_leave;
+}
 void jit_do_fault(u32 *epc, u32 va) {
+    if ((*epc & 0xffe007ff) == ((*epc & 0x1f0000) << 5 | 0x20)) { bad_top(epc); return; }
     u32 p = va & 0xffffff;
     disable_interrupts();
     C0_WRITE_ENTRYHI(va & 0xffffe000); asm volatile("nop; nop; nop; tlbp; nop; nop");
@@ -1564,7 +1627,7 @@ void jit_do_fault(u32 *epc, u32 va) {
         if (q == b->pc + b->len && bulk_find(l, n)) nbulkers++, again_later(b); else bulkers[h] = 0;
     }
     // resume at the call, also when the second half trapped
-    extern u32 jit_x[]; jit_x[7] = (u32)site;
+    jit_x[7] = (u32)site;
 }
 
 // ---- setup ----
