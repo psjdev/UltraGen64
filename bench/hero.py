@@ -31,15 +31,14 @@ def hero(**k):
     # head
     H=rot('z',-a['lean']*.35+a['head'])@rot('y',a['headyaw']); c=neck+H@V(.8,7.2,0); at=lambda x,y,z: c+H@V(x,y,z)
     def face(q):        # white over the eyes and on the cheeks, the rest red
-        x,y,z=q.T; z=abs(z); return np.where((x>.55)&(y>.22)&(y<.62)&(z>.2)&(z<.62)|(((x-.42)/.36)**2+((y+.24)/.34)**2<1)&(z>.4)|(x>.2)&(y<-.6),'cream','fur')
+        x,y,z=q.T; z=abs(z); return np.where((x>.55)&(y>.22)&(y<.62)&(z>.2)&(z<.62)|(((x-.42)/.36)**2+((y+.24)/.34)**2<1)&(z>.4)|(x>.3)&(y<-.2-.12*z)|(x>.1)&(y<-.6),'cream','fur')
     m.ball(c,(8.,7.4,8.4),'fur',R=H,paint=face)
     for s in(-1,1):
-        m.ball(at(2.2,-2.6,s*5.6),(3.4,1.9,2.4),'cream',R=H@rot('y',-s*20)@rot('z',14)@rot('x',s*24),soft=.8)       # cheeks, flat
-        E=H@rot('x',s*(15+a['ears']*.8))@rot('z',a['ears']*.6)@rot('y',-s*22); q=at(-.8,5.2,s*5.4); m.ear(q,5.8,3.7,1.7,'cream',R=E); m.ear(q+E@V(1.1,.3,0),3.7,2.2,1.1,'dark',R=E)
-        m.limb(at(6.9,-1.6,s*4.),at(5.9,-4.4,s*3.5),1.1,1.3,'fur',soft=.9)        # the red stripe from the eye down
+        m.ball(at(2.4,-2.75,s*5.6),(3.6,2.3,2.8),'cream',R=H@rot('y',-s*20)@rot('z',14)@rot('x',s*20),soft=1.4)       # cheeks
+        E=H@rot('x',s*(15+a['ears']*.8))@rot('z',a['ears']*.6)@rot('y',-s*22); q=at(-.8,5.2,s*5.4); m.ear(q,5.1,3.7,1.7,'cream',R=E); m.ear(q+E@V(1.1,.2,0),3.2,2.2,1.1,'dark',R=E)
         if a['blink']: m.ball(at(6.9,-.1,s*3.4),(1.4,.55,1.7),'eye',R=H)
         else: m.ball(at(7.,.1,s*3.5),(1.3,2.5,1.7),'eye',R=H@rot('y',-s*22)); m.ball(at(8.,1.2,s*3.2+.4),(.8,.9,.8),'glint',R=H)
-    m.limb(at(6.2,-3.,0),at(10.4,-3.1,0),3.,1.5,'cream'); m.ball(at(11.6,-2.5,0),(1.1,1.,1.35),'nose',R=H)
+    m.limb(at(6.2,-3.,0),at(10.4,-3.1,0),3.,1.5,'cream',soft=1.5); m.ball(at(11.6,-2.5,0),(1.1,1.,1.35),'nose',R=H)
     if a['mouth']: m.ball(at(8.6,-4.9,0),(1.8,1.*a['mouth'],1.5),'mouth',R=H)
     # goggles, pushed up: the strap ends at the lenses, which stand out in front of everything else
     m.ring(at(-.6,4.,0),7.6,.9,'strap',R=H@rot('z',7)@rot('x',90),flat=1.3,upto=4.6)
