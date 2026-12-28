@@ -60,6 +60,7 @@ static u32 skipped, slips; static int skip;
 extern u32 snd_count; u32 draw_t; static u32 t_frame, t_cpu, t_wait;
 // the console's picture is over: hand it to the RSP and take the last frame's sound
 void md_vblank(void) {
+    jit_wait_sample();
     u32 t = TICKS_READ(); rcp_wait_draw(); t_wait += TICKS_READ() - t;
 #ifdef PIXHASH          // of the colour numbers of the last picture, to find in the PC build's list (tests/host.c with PIXHASH set)
     { static u32 no, last_no; static int h, w; if (last_no && no % 20 < 2) { u8 *p = pix[cur]; data_cache_hit_invalidate(p, 320 * 240); u32 v = 2166136261u; for (int y = 0; y < h; y++) for (u32 *q = (u32 *)(p + y * 320), *e = q + w / 4; q < e; q++) { u32 x = *q; for (int k = 0; k < 32; k += 8) if ((x >> k & 63) == 16) x &= ~(63u << k); v = (v ^ x) * 16777619u; } debugf("PH %ld %08lx\n", last_no - 1, v); }

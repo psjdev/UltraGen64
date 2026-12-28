@@ -94,6 +94,7 @@ void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
 void md_reset(void);
 u32 md_late(u32 at, u32 end);
 void md_frame(void);                        // one frame; calls md_vblank at its line 224
+extern u8 md_look; void md_looks(void);      // the host wants to see the 68000 once shortly before that
 void md_vblank(void);                       // given by the host: the noted frame is complete
 void md_run68k(s32 cycles);                 // given by the host: translator or interpreter
 
