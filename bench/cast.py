@@ -69,7 +69,7 @@ def house(a):       # from above, turned by a degrees; four equal sides
 def plane(t):       # Reddy's two-winger from above, nose up
     m=Model(); m.limb((0,14,0),(0,-15,0),4.2,1.8,'fur'); m.box((0,5,3),(20,3.8,.9),'teal',round=.8); m.box((0,3.6,-3),(17,3.4,.8),'teal',round=.7); m.box((0,-14.5,.5),(7.6,2.4,.7),'teal',round=.6); m.box((0,-16,2.),(.7,3,2.4),'fur',round=.5)
     for s in(-1,1): m.ball((s*13,5,4),(2.8,2.8,.6),'cream'); m.limb((s*9,5,-3),(s*9,5,3),.7,.7,'metal')
-    m.ball((0,-3.5,3.6),(3.9,3.7,3.9),'fur'); m.ball((-2.9,-4.6,6),(1.4,1.8,1.4),'cream'); m.ball((2.9,-4.6,6),(1.4,1.8,1.4),'cream'); m.limb((-2.6,-1.6,6),(2.6,-1.6,6),1.2,1.2,'glass'); m.ball((0,16.4,0),(2.2,2,2.2),'metal'); a=np.pi*t; m.limb((-9*np.cos(a),17.6,-9*np.sin(a)),(9*np.cos(a),17.6,9*np.sin(a)),.75,.75,'cream'); return m
+    m.ball((0,-3.5,3.6),(3.9,3.7,3.9),'fur'); [m.ear((s*2.6,-5.2,6),2.6,1.7,1.2,'cream',R=rot('z',s*28)@rot('y',90)) for s in(-1,1)]; m.limb((-2.6,-1.6,6),(2.6,-1.6,6),1.2,1.2,'glass'); m.ball((0,16.4,0),(2.2,2,2.2),'metal'); a=np.pi*t; m.limb((-9*np.cos(a),17.6,-9*np.sin(a)),(9*np.cos(a),17.6,9*np.sin(a)),.75,.75,'cream'); return m
 if __name__=='__main__':
     import sys; from PIL import Image; import hero
     P=lambda a,p: np.where((a==0)[...,None],np.uint8([110,150,230]),np.array(p,'u1')[a]); pad=lambda a: np.pad(a,((0,96-a.shape[0]),(0,4)))

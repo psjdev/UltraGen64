@@ -2,17 +2,17 @@
 import numpy as np
 from model import Model,render,rot,V,ID
 PAL=[(0,0,0),(32,0,32),(64,32,32),(128,64,64),(128,0,32),(192,32,0),(255,96,0),(255,160,64),(192,128,128),(255,224,192),(255,255,255),(0,64,96),(0,128,160),(0,224,192),(128,128,192),(255,224,0)]
-MATS={'fur':((4,5,5,6,6,7),0,.0,1),'dark':((1,2,2,3),0,.1,1),'ring':((4,4,5),0,0,1),'cream':((8,9,9,10),.12,0,1.15),'nose':((1,),0,0,2),'eye':((1,),0,0,1.7),'glint':((10,),0,0,3),'lid':((4,),0,0,1.5),
-      'teal':((11,12,12,13),0,.4,1.),'glove':((8,9,10,10),.1,0,1.1),'boot':((11,12,12,13),0,.5,1.),'sole':((8,9,10),.1,0,1.2),'metal':((2,14,14,10),0,.6,1.2),'glass':((6,15,15,10),.0,.8,1.4),'mouth':((4,),0,0,1.5),'strap':((1,2,3),0,0,1)}
+MATS={'fur':((4,5,5,6,6,7),0,.0,1),'dark':((1,2,2,3),0,.1,1),'ring':((4,4,5),0,0,1),'buff':((5,6,7,7),.05,0,1),'cream':((8,9,9,10),.12,0,1.15),'nose':((1,),0,0,2),'eye':((1,),0,0,1.7),'glint':((10,),0,0,3),'lid':((4,),0,0,1.5),
+      'teal':((11,12,12,13),0,.4,1.),'glove':((8,9,10,10),.1,0,1.1),'boot':((11,12,12,13),0,.5,1.),'sole':((8,9,10),.1,0,1.2),'metal':((2,14,14,10),0,.6,1.2),'glass':((6,7,15,15,15,15,10),-.12,.6,1.7),'mouth':((4,),0,0,1.5),'strap':((1,2,3),0,0,1)}
 def d2(a): return V(np.cos(np.radians(a)),np.sin(np.radians(a)),0)      # 0 forward, 90 up, -90 down
 REST=dict(x=0,y=0,lean=0,head=0,headyaw=0,legs=((-86,4,0),(-94,4,0)),arms=((-70,25),(-105,25)),tail=(200,-12,0),scarf=(195,10,0),blink=0,ears=0,mouth=0,squash=1,yaw=-34,spread=0)
 def hero(**k):
     a={**REST,**k}; m=Model(); hip=V(a['x'],10.6+a['y'],0); up=d2(90-a['lean']); fw=d2(-a['lean']); chest=hip+up*6.6*a['squash']; neck=chest+up*2.6
     # tail: a chain that bends a little more at each joint
-    ang,bend,wave=a['tail']; p=hip-fw*2.6+up*.4; r=[1.9,3.,3.9,4.3,4.3,3.8,2.7]
-    for i in range(6):
-        q=p+d2(ang)*3.1; m.limb(p,q,r[i],r[i+1],'fur' if i%2==0 else 'ring',soft=0); p=q; ang+=bend+wave*np.sin(i*1.1)
-    m.ball(p,2.6,'dark')
+    ang,bend,wave=a['tail']; p=hip-fw*2.6+up*.4; r=[1.9,2.9,3.7,4.2,4.3,4.1,3.6,2.5]
+    for i in range(7):
+        q=p+d2(ang)*2.75; m.limb(p,q,r[i],r[i+1],'fur',paint=lambda u: np.where((u>.12)&(u<.62),'ring','buff')); p=q; ang+=(bend+wave*np.sin(i*1.1))*.87
+    m.ball(p,2.8,'dark')
     # body
     m.limb(hip,chest,4.5,4.1,'fur'); m.ball((hip+chest)/2+fw*1.7,(3.4,5.,3.6),'cream',R=rot('z',-a['lean']))
     # legs: (thigh, knee, foot) far side first
@@ -30,19 +30,21 @@ def hero(**k):
         for i in range(l): q=p+d2(b+wave*np.sin(i*1.3+ph+a.get('flow',0)))*2.7; m.limb(p,q,1.25+.18*i,1.4+.18*i,'teal'); p=q; b+=bend
     # head
     H=rot('z',-a['lean']*.35+a['head'])@rot('y',a['headyaw']); c=neck+H@V(.8,7.2,0); at=lambda x,y,z: c+H@V(x,y,z)
-    def face(q):
-        x,y,z=q.T; return np.where((x>.25)&(y<-.22)|(x>.62)&(y>.2)&(y<.62)&(abs(z)>.22),'cream','fur')
-    m.ball(c,(8.,7.4,8.6),'fur',R=H,paint=face)
+    def face(q):        # white over the eyes and on the cheeks, the rest red
+        x,y,z=q.T; z=abs(z); return np.where((x>.55)&(y>.22)&(y<.62)&(z>.2)&(z<.62)|(((x-.42)/.36)**2+((y+.24)/.34)**2<1)&(z>.4)|(x>.2)&(y<-.6),'cream','fur')
+    m.ball(c,(8.,7.4,8.4),'fur',R=H,paint=face)
     for s in(-1,1):
-        m.ball(at(1.5,-2.6,s*6.4),(4.2,3.4,3.),'cream',R=H,soft=1.)       # cheeks
-        E=H@rot('x',s*(28+a['ears']))@rot('z',a['ears']*.6); q=at(-1.2,6.2,s*6.); m.ball(q+E@V(0,1.4,0),(2.,3.7,3.3),'fur',R=E); m.ball(q+E@V(1.3,1.5,0),(1.4,2.6,2.2),'cream',R=E)
+        m.ball(at(2.2,-2.6,s*5.6),(3.4,1.9,2.4),'cream',R=H@rot('y',-s*20)@rot('z',14)@rot('x',s*24),soft=.8)       # cheeks, flat
+        E=H@rot('x',s*(15+a['ears']*.8))@rot('z',a['ears']*.6)@rot('y',-s*22); q=at(-.8,5.2,s*5.4); m.ear(q,5.8,3.7,1.7,'cream',R=E); m.ear(q+E@V(1.1,.3,0),3.7,2.2,1.1,'dark',R=E)
+        m.limb(at(6.9,-1.6,s*4.),at(5.9,-4.4,s*3.5),1.1,1.3,'fur',soft=.9)        # the red stripe from the eye down
         if a['blink']: m.ball(at(6.9,-.1,s*3.4),(1.4,.55,1.7),'eye',R=H)
         else: m.ball(at(7.,.1,s*3.5),(1.3,2.5,1.7),'eye',R=H@rot('y',-s*22)); m.ball(at(8.,1.2,s*3.2+.4),(.8,.9,.8),'glint',R=H)
-    m.ball(at(7.2,-3.,0),(3.1,2.3,3.2),'cream',R=H); m.ball(at(10.,-2.,0),(1.1,.95,1.35),'nose',R=H)
-    if a['mouth']: m.ball(at(8.4,-4.6,0),(1.6,1.1*a['mouth'],1.6),'mouth',R=H)
-    # goggles, pushed up
-    m.ring(at(-.6,3.1,0),7.7,.85,'strap',R=H@rot('x',90)@rot('y',0),flat=1.3)
-    for s in(-1,1): G=H@rot('y',-s*20)@rot('z',28); q=at(5.5,5.,s*3.1); m.ball(q,(1.5,2.6,2.9),'metal',R=G); m.ball(q+G@V(.8,0,0),(1.2,1.9,2.2),'glass',R=G)
+    m.limb(at(6.2,-3.,0),at(10.4,-3.1,0),3.,1.5,'cream'); m.ball(at(11.6,-2.5,0),(1.1,1.,1.35),'nose',R=H)
+    if a['mouth']: m.ball(at(8.6,-4.9,0),(1.8,1.*a['mouth'],1.5),'mouth',R=H)
+    # goggles, pushed up: the strap ends at the lenses, which stand out in front of everything else
+    m.ring(at(-.6,4.,0),7.6,.9,'strap',R=H@rot('z',7)@rot('x',90),flat=1.3,upto=4.6)
+    m.limb(at(6.8,5.8,-1.2),at(6.8,5.8,1.2),.8,.8,'metal')
+    for s in(-1,1): G=H@rot('y',-s*24)@rot('z',26); q=at(5.7,5.9,s*3.4); m.ball(q,(1.7,2.9,3.1),'metal',R=G); m.ball(q+G@V(1.,0,0),(1.2,2.1,2.3),'glass',R=G)
     if a.get('spin'): m.turn(rot('z',a['spin']),hip+up*6)
     return m.turn(rot('y',a['yaw']),(a['x'],0,0))
 def run(t,fast=1):      # t: 0..1, one stride

@@ -4,7 +4,7 @@ import numpy as np, hero
 from model import render,Model,rot,V,LIGHT
 from paint import fractal
 W,H=256,160
-SKIN={'fur':(235,92,30),'dark':(70,38,44),'ring':(150,36,24),'cream':(255,232,205),'nose':(24,14,26),'eye':(28,14,24),'glint':(255,255,255),'lid':(120,30,20),'teal':(10,170,170),'glove':(250,246,240),'boot':(10,150,170),'sole':(240,225,210),'metal':(170,175,205),'glass':(255,190,40),'mouth':(150,40,50),'strap':(86,56,56)}
+SKIN={'buff':(238,150,84),'fur':(235,92,30),'dark':(70,38,44),'ring':(150,36,24),'cream':(255,232,205),'nose':(24,14,26),'eye':(28,14,24),'glint':(255,255,255),'lid':(120,30,20),'teal':(10,170,170),'glove':(250,246,240),'boot':(10,150,170),'sole':(240,225,210),'metal':(170,175,205),'glass':(255,190,40),'mouth':(150,40,50),'strap':(86,56,56)}
 def shaded(model,w,h,ox,oy,scale,ss=2):          # full colour picture of a model, and how much of each dot it covers
     HH,WW=h*ss,w*ss; X=((np.arange(WW)+.5)/ss-w/2)/scale+ox; Y=(h-(np.arange(HH)+.5)/ss)/scale+oy; p=np.stack([np.tile(X,HH),np.repeat(Y,WW),np.full(WW*HH,60.)],-1); on=np.arange(WW*HH); hit=np.zeros(WW*HH,bool)
     for _ in range(90):
