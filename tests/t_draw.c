@@ -16,7 +16,7 @@
 #ifndef WARM            // pictures drawn, not compared, before that
 #define WARM 0
 #endif
-static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2100] __attribute__((aligned(16)));
+static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 void md_window(int w, const u8 *at) { jit_window(w, at); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 void md_vblank(void) {}

@@ -9,11 +9,11 @@
 #ifndef FRAMES
 #define FRAMES 100
 #endif
-static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2100] __attribute__((aligned(16)));
+static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 void md_window(int w, const u8 *at) { jit_window(w, at); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static int quiet;
-void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
+void md_vblank(void) { jit_wait_sample(); if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
 static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
 static void play(int i) {           // the same as tests/host.c with ROBOT set
 #ifdef ROBOT

@@ -5,16 +5,25 @@
 #include <string.h>
 #include <time.h>
 #include "../src/md.h"
+#include "../src/wait.h"
 #include "../src/render.h"
 u8 *md_rom_at(const u8 *a) { return (u8 *)a; }
 void md_window(int w, const u8 *at) {}
 static frame_t fr; static u8 img[240][320]; static u8 ramb[65536], vr[65536], sr[65536];
+// WAITS=1: with the waiting loops left out (src/wait.c), wherever the same state comes back
+static int waits; static u32 looked, found, turns;
+static void wait_look(void) {
+    static m68k_t was; static u32 n, next = 1; static wait_t w[64];
+    if (cpu68k.pc == was.pc && !memcmp(was.r, cpu68k.r, sizeof was.r)) { s32 c = cpu68k.cycles; looked++; if (wait_skip(&w[was.pc >> 1 & 63]) > 0) found++, turns += c - cpu68k.cycles; n = 0; next = 1; }
+    if (++n >= next) { was = cpu68k; n = 0; next = next >= 256 ? 1 : next * 2; }
+}
 void md_run68k(s32 cycles) {
     cpu68k.cycles = cycles;
     while (cpu68k.cycles > 0) {
         if (cpu68k.irq && m68k_take_irq()) cpu68k.cycles -= IRQ_CYCLES;
         if (cpu68k.stopped) { cpu68k.cycles = 0; return; }
         cpu68k.cycles -= m68k_step();
+        if (waits && cpu68k.cycles > 0) wait_look();
     }
 }
 void md_vblank(void) { render_ref(&fr, img[0], 320); }
@@ -22,9 +31,9 @@ static u32 hash(const u8 *p, int n, int snd) { u32 h = 2166136261u; for (; n > 0
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); u8 *rom = calloc(1, 0x800000); int n = fread(rom, 1, 0x800000, f); fclose(f);
     int frames = atoi(v[2]), every = c > 4 ? atoi(v[4]) : 60; char *in = c > 5 ? v[5] : 0; char nm[300];
-    memset(sr, 0xff, 65536); frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
+    memset(sr, 0xff, 65536); frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
     if (getenv("PADS")) { char *q = getenv("PADS"); for (int i = 0; i < 4 && *q; i++) { md.pad[i] = strtoul(q, &q, 16); if (*q == ',') q++; } }
-    sprintf(nm, "%s.wav.raw", v[3]); FILE *a = fopen(nm, "wb"); static s16 snd[2100];
+    sprintf(nm, "%s.wav.raw", v[3]); FILE *a = fopen(nm, "wb"); static s16 snd[2400];
     for (int i = 0; i < frames; i++) {
         if (getenv("ROBOT")) {      // the same play as the N64 build's with PROF (src/main.c)
             u32 n = i + 1, k = n & 127; md.pad[0] = n < 1500 ? k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0
@@ -48,5 +57,6 @@ int main(int c, char **v) {
         }
     }
     if (getenv("HASH")) printf("RAM %08x\n", hash(ramb, 2560, 0));
+    if (waits) fprintf(stderr, "waits %u %u, %u of %u clocks\n", looked, found, turns, frames * 128000);
     fclose(a); return 0;
 }

@@ -34,11 +34,11 @@ static u32 f16(void) { u32 v = bus_r16(C->pc); C->pc += 2; return v; }
 static u32 f32(void) { u32 h = f16() << 16; return h | f16(); }
 #ifdef N64
 // interrupts go straight to the memory
-extern u8 *jit_ram; extern const u8 *jit_rom;
+extern u8 *jit_ram, spy; extern const u8 *jit_rom;
 #define IN_RAM(a) ((a) << 8 >= 0xe0000000u && !((a) & 1))
-#define FAST_R16(a) (IN_RAM(a) ? *(u16 *)(jit_ram + ((a) & 0xffff)) : bus_r16(a))
-static void push32(u32 v) { SP -= 4; u32 a = SP; if (IN_RAM(a) && (a & 0xffff) < 0xfffe) { u16 *p = (u16 *)(jit_ram + (a & 0xffff)); p[0] = v >> 16; p[1] = v; } else w32(a, v); }
-static void push16(u32 v) { SP -= 2; if (IN_RAM(SP)) *(u16 *)(jit_ram + (SP & 0xffff)) = v; else bus_w16(SP, v); }
+#define FAST_R16(a) (IN_RAM(a) && !spy ? *(u16 *)(jit_ram + ((a) & 0xffff)) : bus_r16(a))
+static void push32(u32 v) { SP -= 4; u32 a = SP; if (IN_RAM(a) && (a & 0xffff) < 0xfffe && !spy) { u16 *p = (u16 *)(jit_ram + (a & 0xffff)); p[0] = v >> 16; p[1] = v; } else w32(a, v); }
+static void push16(u32 v) { SP -= 2; if (IN_RAM(SP) && !spy) *(u16 *)(jit_ram + (SP & 0xffff)) = v; else bus_w16(SP, v); }
 #define VECTOR(n) (*(u32 *)(jit_rom + (n) * 4))
 #else
 #define FAST_R16 bus_r16
