@@ -8,35 +8,51 @@ Measured on 28 December 2026, in ares. **These are not measurements of a real co
 
 ## GENBENCH60
 
-GENBENCH60 is a Genesis game written for this project. It asks the machine for nine different things, one after the other, and ends in a playable level. It runs on any Genesis emulator and on a real Genesis.
+GENBENCH60 is a Genesis game written for this project. It asks the machine for 17 different things, one after the other. The hero is Reddy, a red panda, and one of the parts is a level that you can also play. It runs on any Genesis emulator and on a real Genesis.
 
 <div className="shots">
-  <figure><img className="shot" src="/img/processor.png" alt="A cloud of turning points on a blue sky" /><figcaption>1. Arithmetic and sorting, as much as fits</figcaption></figure>
-  <figure><img className="shot" src="/img/copying.png" alt="A chequered ball on a green pattern" /><figcaption>2. 7 KB of new picture in every frame</figcaption></figure>
-  <figure><img className="shot" src="/img/sprites.png" alt="Dozens of balls, runners and coins over each other" /><figcaption>3. 80 sprites, more than fit on some lines</figcaption></figure>
-  <figure><img className="shot" src="/img/line-scroll.png" alt="A brick grid bent into waves" /><figcaption>4. Both planes scrolled line by line</figcaption></figure>
-  <figure><img className="shot" src="/img/column-scroll.png" alt="A brick grid with its columns shifted" /><figcaption>5. Both planes scrolled column by column</figcaption></figure>
-  <figure><img className="shot" src="/img/line-interrupts.png" alt="Mountains under a sky in bands of blue" /><figcaption>6. An interrupt on every line changes colour and scroll</figcaption></figure>
-  <figure><img className="shot" src="/img/shadow-light.png" alt="Purple balls crossing dark and light columns" /><figcaption>7. Shadow and highlight</figcaption></figure>
-  <figure><img className="shot" src="/img/game.png" alt="A runner in a level with bricks and coins" /><figcaption>8. A level, as a normal game would do it</figcaption></figure>
-  <figure><img className="shot" src="/img/all-at-once.png" alt="Bent brick grid, balls, coins and a stretched ball in the centre" /><figcaption>9. Everything at once</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/1.png" alt="Dots of light turning in a night sky over mountains" /><figcaption>1. Arithmetic and sorting, as much as fits</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/2.png" alt="A large red panda running over blue stripes" /><figcaption>2. 7 KB of new picture in every frame</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/3.png" alt="Dozens of balls, flying robots and coins over each other" /><figcaption>3. 80 sprites, more than fit on some lines</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/4.png" alt="A grid of metal plates bent into waves" /><figcaption>4. Both planes scrolled line by line</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/5.png" alt="Pillars at different heights over a lake" /><figcaption>5. Both planes scrolled column by column</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/6.png" alt="Mountains under a sunset in bands of colour" /><figcaption>6. An interrupt on every line changes colour and scroll</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/7.png" alt="A chain of balls crossing dark and light areas" /><figcaption>7. Shadow and highlight</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/8.png" alt="The red panda in a level with trees, coins and flying robots" /><figcaption>8. A level, as a normal game would do it</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/9.png" alt="A machine with one eye over a bent grid, with balls and coins" /><figcaption>9. Everything at once</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/10.png" alt="A road running to the horizon" /><figcaption>10. A road with hills and bends</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/11.png" alt="A hall with columns and a patterned floor" /><figcaption>11. A floor and a ceiling in perspective</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/12.png" alt="An airship leaning to one side" /><figcaption>12. A ship that tilts</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/13.png" alt="A machine with two jointed arms over flames" /><figcaption>13. Jointed arms over a wall of fire</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/14.png" alt="A searchlight on a flying robot over a city at night" /><figcaption>14. A cone of light that follows its target</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/15.png" alt="A huge ball rolling after the red panda over a tiled plain" /><figcaption>15. A ball that grows as it rolls closer</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/16.png" alt="A plane seen from above over fields and lakes" /><figcaption>16. A whole landscape that turns</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/17.png" alt="A portrait of the red panda at sunset" /><figcaption>17. More colours than the palettes hold</figcaption></figure>
 </div>
 
 The table shows the share of a sixtieth of a second that each chip needs on average. Above 100% a picture would be dropped.
 
 | Part | Processor | RSP | Pictures dropped |
 |---|---:|---:|---:|
-| 1. Processor | 32% | 40% | 0 of 364 |
-| 2. Copying | 49% | 37% | 0 of 246 |
-| 3. 80 sprites | 31% | 73% | 0 of 243 |
-| 4. Line scroll | 30% | 35% | 0 of 242 |
-| 5. Column scroll | 36% | 68% | 0 of 241 |
-| 6. Line interrupts | 68% | 34% | 0 of 250 |
-| 7. Shadow and light | 28% | 70% | 0 of 242 |
-| 8. Game | 39% | 39% | 0 of 482 |
-| 9. All at once | 37% | 52% | 0 of 685 |
+| 1. Processor | 33% | 40% | 0 of 368 |
+| 2. Copying | 48% | 37% | 0 of 245 |
+| 3. 80 sprites | 32% | 72% | 0 of 245 |
+| 4. Line scroll | 31% | 34% | 0 of 244 |
+| 5. Column scroll | 36% | 67% | 0 of 242 |
+| 6. Line interrupts | 77% | 34% | 0 of 250 |
+| 7. Shadow and light | 29% | 70% | 0 of 242 |
+| 8. Game | 41% | 42% | 0 of 484 |
+| 9. All at once | 59% | 85% | 0 of 244 |
+| 10. 3D road | 90% | 42% | 10 of 241 |
+| 11. 3D hall | 69% | 41% | 0 of 242 |
+| 12. Tilting | 41% | 73% | 0 of 242 |
+| 13. Fire and arms | 46% | 51% | 0 of 242 |
+| 14. Searchlight | 75% | 45% | 0 of 243 |
+| 15. Chase | 95% | 46% | 20 of 259 |
+| 16. Rotation | 50% | 53% | 0 of 243 |
+| 17. More colours | 30% | 83% | 0 of 242 |
 
-"RSP" is drawing and FM sound together. Part 9 is averaged with the results page that follows it.
+"RSP" is drawing and FM sound together. A picture can be dropped below 100% too, because these are averages and single pictures need more. The road and the chase are still too much for the emulator. A real Genesis drops no picture in any part.
 
 ## Commercial games
 
@@ -44,11 +60,11 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 
 | Result | Games |
 |---|---:|
-| no picture dropped, among them Comix Zone and Thunder Force IV | 20 |
-| 1 to 6 pictures dropped | 14 |
+| no picture dropped, among them Comix Zone and Thunder Force IV | 22 |
+| 1 to 5 pictures dropped | 12 |
 | more | 4 |
 
-Two of the last four stand out: Alien Soldier drops about 25 as its first stage starts, and Duke Nukem 3D about 20. The largest games suffer most, because little memory is left for their translated code.
+Alien Soldier drops the most, about 30 as its first stage starts. Mortal Kombat 3 and F-15 Strike Eagle II drop about 10. How the rest of the library does is on the [compatibility](/compatibility) page.
 
 ## Accuracy
 

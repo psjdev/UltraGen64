@@ -30,7 +30,7 @@ A game that leaves its registers alone costs one pass per picture. A game that c
 
 **Colours** are a list too: the palette at the top of the picture, and then each change with its place. Games that paint a sunset with a new colour on every line only add an entry per line, not a palette of 64.
 
-**A change is seen by whole lines.** If at least half of the line would show it, it counts for this line, otherwise for the next. A change in the middle of a line is the one thing that this scheme cannot show. The same goes for tiles and sprite lists that are rewritten while they are on screen.
+**A change is seen by whole lines.** If at least half of the line would show it, it counts for this line, otherwise for the next. A change in the middle of a line is the one thing that this scheme cannot show. The same goes for tiles that are rewritten while they are on screen.
 
 ## Writes that have to wait
 

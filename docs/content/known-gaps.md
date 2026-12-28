@@ -2,17 +2,16 @@
 description: What works, what is written but untested, and what is missing.
 ---
 
-# Compatibility
+# Known gaps
 
-Most cartridges of up to 4 MB start and play. These are the known gaps, as of 28 December 2026.
+What a real Genesis does and UltraGen64 doesn't yet, as of 28 December 2026. How each game does is on the [compatibility](/compatibility) page.
 
 ## Missing
 
 | What | Who notices |
 |---|---|
-| Double-height interlace | Sonic 2's two-player mode |
 | Changes within a line | effects that change a colour or register in the middle of a line show from the next one |
-| Tiles or sprite lists rewritten in the middle of the picture | a few special effects |
+| Tiles rewritten in the middle of the picture | a few special effects |
 | SSG-EG envelopes of the FM chip | rare |
 | PAL timing | European games may run at the wrong speed |
 | Saves on flash chips | rare |

@@ -59,15 +59,16 @@ export default function Home(): ReactNode {
 
         <section className={`${styles.section} ${styles.stand}`}>
           <figure>
-            <img src="/img/game.png" width="320" height="224" alt="A runner in a red cap jumps past bricks and coins" />
+            <img src="/img/game.png" width="320" height="224" alt="A red panda with goggles leaps between floating islands and coins" />
             <figcaption>GENBENCH60, the project&rsquo;s own test game</figcaption>
           </figure>
           <div>
             <h2>Where it stands</h2>
             <p>
-            In a PC emulator of the N64, the test game and 20 of 38 demanding commercial games run without dropping a
-            picture. It has not been run on a real console yet, which will be slower.{' '}
-            <Link to="/docs/results">See the results</Link> or <Link to="/docs/compatibility">what is missing</Link>.
+            In a PC emulator of the N64, 15 of the 17 parts of the test game and 22 of 38 demanding commercial games run
+            without dropping a picture. It has not been run on a real console yet, which will be slower.{' '}
+            See <Link to="/compatibility">how each game does</Link>, <Link to="/docs/results">the measured speed</Link> or{' '}
+            <Link to="/docs/known-gaps">what is missing</Link>.
           </p>
           </div>
         </section>

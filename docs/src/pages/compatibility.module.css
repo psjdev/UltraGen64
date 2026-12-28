@@ -1,0 +1,262 @@
+.main {
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 3rem 2rem 4rem;
+}
+
+.intro {
+  max-width: 46rem;
+}
+
+.main button,
+.search input,
+.search select {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--ug-rule);
+  border-radius: var(--ifm-global-radius);
+  background: var(--ug-panel);
+  color: var(--ifm-color-content);
+  font: inherit;
+}
+
+.main button {
+  cursor: pointer;
+}
+
+.main button:hover:not(:disabled) {
+  border-color: var(--ifm-color-primary);
+}
+
+.main button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 2rem 0 1rem;
+}
+
+.filters button[aria-pressed='true'] {
+  border-color: var(--ifm-heading-color);
+  background: var(--ifm-heading-color);
+  color: var(--ifm-background-color);
+}
+
+.filters b {
+  margin-left: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.filters i {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: inset 0 0 0 1.5px var(--ring, var(--dot));
+}
+
+.legend {
+  margin-bottom: 1.5rem;
+}
+
+.legend summary {
+  width: fit-content;
+  color: var(--ifm-color-primary);
+  cursor: pointer;
+}
+
+.legend dl {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+
+.legend dl div {
+  display: grid;
+  grid-template-columns: 12.5rem 1fr;
+  gap: 1rem;
+}
+
+.legend dd {
+  margin: 0;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.search input {
+  flex: 0 1 24rem;
+  min-width: 0;
+}
+
+.count {
+  margin-left: auto;
+  color: var(--ug-quiet);
+  font-variant-numeric: tabular-nums;
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1.5rem);
+}
+
+/* one colour for each status; the label always says it too */
+.full { --dot: #1f9d4d; }
+.drops { --dot: #ffc21a; }
+.pc { --dot: #2b57f5; }
+.faults { --dot: #f07a1c; }
+.fails { --dot: #e8202a; }
+.no { --dot: #6e6e7a; }
+.untested { --dot: transparent; --ring: #8a8a98; }
+
+.badge {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: inset 0 0 0 1.5px var(--ring, var(--dot));
+  content: '';
+}
+
+.table {
+  display: table;
+  width: 100%;
+  border: 1px solid var(--ug-rule);
+  border-radius: var(--ifm-global-radius);
+  border-spacing: 0;
+  border-collapse: separate;
+  overflow: hidden;
+  background: var(--ug-panel);
+}
+
+.table tr {
+  border: 0;
+}
+
+.table th,
+.table td {
+  padding: 0.55rem 1rem;
+  border: 0;
+  text-align: left;
+}
+
+.table thead th {
+  background: var(--ug-black);
+  color: #fff;
+}
+
+.table tbody tr + tr > * {
+  border-top: 1px solid var(--ug-rule);
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.table td:nth-child(2),
+.table td:nth-child(4) {
+  white-space: nowrap;
+}
+
+.pages {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+
+.none {
+  padding: 3rem 0;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  .main {
+    padding: 2rem 1rem 3rem;
+  }
+
+  .legend dl div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .search input {
+    flex: 1 1 10rem;
+  }
+
+  .count {
+    width: 100%;
+    margin: 0;
+  }
+
+  /* each game becomes a small card */
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.1rem 1rem;
+    padding: 0.7rem 1rem;
+  }
+
+  .table tbody tr + tr {
+    border-top: 1px solid var(--ug-rule);
+  }
+
+  .table tbody tr > * {
+    padding: 0;
+    border: 0 !important;
+  }
+
+  .table tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .table td:nth-child(2) {
+    order: 1;
+    color: var(--ug-quiet);
+    text-align: right;
+  }
+
+  .table td:nth-child(4),
+  .table td:nth-child(5) {
+    grid-column: 1 / -1;
+    order: 2;
+    color: var(--ug-quiet);
+    font-size: 0.9rem;
+  }
+
+  .table td:empty {
+    display: none;
+  }
+}

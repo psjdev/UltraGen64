@@ -58,6 +58,7 @@ const config: Config = {
       items: [
         {type: 'docSidebar', sidebarId: 'docs', label: 'Documentation', position: 'left'},
         {to: '/docs/architecture/overview', label: 'Architecture', position: 'left'},
+        {to: '/compatibility', label: 'Compatibility', position: 'left'},
         {to: '/docs/results', label: 'Results', position: 'left'},
         ...(REPO_IS_PUBLIC ? [{href: REPO, label: 'GitHub', position: 'right' as const}] : []),
       ],
