@@ -59,16 +59,35 @@ static u16 rdpad(void) {       // 0 up 1 down 2 left 3 right 4 B 5 C 6 A 7 start
 }
 static u16 line(void) { u16 v = HV >> 8; return v >= 0xe0 ? v - 0xe0 : v + 38; }     // lines since the picture's end
 
+// Between two parts the picture is off and all colours are black. The next part's first picture is shown when it is complete: at the
+// end of its first next(), by show(). Until then its line interrupts wait too, or their colours would show.
+static u16 set_, shown;
+static void colors(int set) { dma(pals + set * 64, 0xc0000000, 64); }
+static void dark(void) {
+    if (!shown) return;
+    if (line() > 30) { vints = 0; while (!vints) ; }     // not in the middle of a picture
+    SR(0x2700); reg(1, 0x34); CTRL = 0x8f02; CTRLL = 0xc0000000; for (int i = 0; i < 32; i++) DATAL = 0;
+    shown = 0;
+}
+
+// All but the colours a part may have as its background go ahead in the dark; in the next blank only those are left to do, since
+// a part's own copies fill the rest of it.
+static __attribute__((noinline)) void show(void) {
+    const u32 *p = (const u32 *)(pals + set_ * 64); colors(set_); CTRLL = 0xc0000000; DATAL = 0; CTRLL = 0xc0200000; DATAL = 0;
+    vints = 0; while (!vints) ; vints = 0;
+    SR(0x2300);     // a line interrupt left waiting comes now, before the list is set
+    CTRLL = 0xc0000000; DATAL = p[0]; CTRLL = 0xc0200000; DATAL = p[8]; reg(1, 0x74); hnext = rast[hbuf][0]; hlist = rast[hbuf] + 1; shown = 1;
+}
+
 // the end of a frame's work; returns in the next vertical blank, with sprites sent
 static void next(void) {
     u16 n = vints, l = n ? 262 : line(); over += n; lines += l; if (l > res->max) res->max = l;
     vints = 0; while (!vints) ; vints = 0;     // a late one waits for the next blank, or its copies would run into the picture
     if (satn) sat[satn * 4 - 3] &= 0xff00; else sat[0] = sat[1] = sat[2] = sat[3] = 0;
     dma(sat, VW(SAT), satn ? satn * 4 : 4); satn = 0; if (pose != posed) { dma(hero + pose * 1152ul, VW(T_HERO * 32), 576); posed = pose; } hnext = rast[hbuf][0]; hlist = rast[hbuf] + 1;
-    if (!(tick_ & 7)) { u16 a = line(); text(WIN, 28, 1, num(l, 3), PRIO); text(WIN, 37, 1, num(over, 3), PRIO); (void)a; }
+    if (!(tick_ & 7)) { u16 a = line(); text(WIN, 28, 1, num(l, 3), PRIO); text(WIN, 37, 1, num(over, 3), PRIO); (void)a; if (!shown) show(); }
     tick_++; out.frame = tick_; padold = pad; pad = rdpad();
 }
-static void colors(int set) { dma(pals + set * 64, 0xc0000000, 64); }
 static void load(const void *s, u16 tile, u16 n) { dma(s, VW((u16)(tile * 32)), n * 16); }
 static void handler(void (*h)(void)) { *(u16 *)hintram = 0x4ef9; *(void (**)(void))(hintram + 1) = h; }      // a jump, as many games have it
 // the hero, 48 x 48, feet on the lower edge; a new picture is sent in the next blank
@@ -77,9 +96,9 @@ static void hero_(int x, int y, u16 n, u16 at) {
     else { spr_(x, y, 15, at); spr_(x + 32, y, 7, at + 16); spr_(x, y + 32, 13, at + 24); spr_(x + 32, y + 32, 5, at + 32); }
 }
 static void clear(int set) {
-    SR(0x2700); handler(hint); pose = posed = -1; reg(0, 4); reg(1, 0x34); reg(11, 0); reg(12, 0x81); reg(17, 0); reg(18, 2);
+    dark(); SR(0x2700); handler(hint); pose = posed = -1; set_ = set; reg(0, 4); reg(1, 0x34); reg(11, 0); reg(12, 0x81); reg(17, 0); reg(18, 2);
     fill(PA, 0x1000, 0); fill(PB, 0x1000, 0); fill(WIN, 0x1000, 0); fill(HS, 0x400, 0); busy(); CTRL = 0x8f02; for (int i = 0; i < 40; i++) vs[i] = 0; CTRLL = 0x40000010; for (int i = 0; i < 20; i++) DATAL = 0;
-    for (int i = 0; i < 512; i++) rast[0][i] = rast[1][i] = 0; satn = 0; CTRLL = VW(SAT); DATAL = 0; DATAL = 0; colors(set); load(font, T_FONT, 96); load(fg, T_FG, 82); load(bg, T_BG, N_BG); load(spr, T_SPR, S_MORE);
+    for (int i = 0; i < 512; i++) rast[0][i] = rast[1][i] = 0; satn = 0; CTRLL = VW(SAT); DATAL = 0; DATAL = 0; load(font, T_FONT, 96); load(fg, T_FG, 82); load(bg, T_BG, N_BG); load(spr, T_SPR, S_MORE);
 }
 static void far_(void) { CTRL = 0x8f02; for (int y = 0; y < 32; y++) { CTRLL = VW(PB + y * 128); const u16 *s = bgmap + (y < 28 ? y : y < 30 ? y - 4 : 0) * 64; for (int x = 0; x < 64; x++) DATA = *s++ + (P1 | T_BG); } }
 static void map(u16 plane, int x, int y, int w, int h, const u16 *s, u16 at) { CTRL = 0x8f02; for (int j = 0; j < h; j++) { CTRLL = VW((u16)(plane + ((y + j) * 64 + x) * 2)); for (int i = 0; i < w; i++) DATA = *s++ + at; } }
@@ -87,7 +106,7 @@ static void sync(void) { vints = 0; while (!vints) ; vints = 0; }       // what 
 static void begin(int n, const char *name) {
     part = n; res = n < OLD ? &out.r[n] : &out.x[n - OLD]; out.part = n; over = 0; lines = 0; tick_ = 0; seed = 1234 + n; res->max = 0;
     text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     LOST", PRIO);
-    reg(1, 0x74); SR(0x2300); sync();
+    SR(0x2500); sync();
 }
 static u32 sum(u16 a, u16 words) { u32 c = 0; CTRL = 0x8f02; CTRLL = VR(a); while (words--) c = (c << 1 | c >> 31) + DATA; return c; }
 static void end(u16 score, u32 check) { res_t *r = res; r->avg = lines / FRAMES; r->lost = over; r->score = score; r->check = check; }
@@ -103,7 +122,7 @@ static void p_cpu(void) {
             s16 x = ((s32)pts[i][0] * c - (s32)pts[i][2] * s) >> 7, z = ((s32)pts[i][0] * s + (s32)pts[i][2] * c) >> 7, y = ((s32)pts[i][1] * c2 - (s32)z * s2) >> 7; z = ((s32)pts[i][1] * s2 + (s32)z * c2) >> 7;
             s16 d = 200 + z; spr_(156 + divs((s32)x * 280, d), 116 + divs((s32)y * 280, d), 0, (z < 0 ? PRIO | P2 : P3) | (T_SPR + S_LAMP));
         }
-        while (!vints && line() < 236) {
+        while (!vints && line() < 234) {
             for (int i = 0; i < 16; i++) list[i] = rnd();
             for (int i = 1; i < 12; i++) { u16 v = list[i]; int k = i; while (k && list[k - 1] > v) { list[k] = list[k - 1]; k--; } list[k] = v; }
             for (int i = 0; i < 16; i++) { crc ^= list[i]; for (int k = 0; k < 2; k++) crc = crc & 1 ? crc >> 1 ^ 0xedb88320ul : crc >> 1; }
@@ -125,7 +144,7 @@ static void p_dma(void) {
         CTRLL = VW(FREE + 0xa00); const u32 *s = (const u32 *)bg + (f & 63); for (int i = 0; i < 128; i++) DATAL = *s++;
         next();
     }
-    SR(0x2700); end(m, sum(FREE, 0x600)); SR(0x2300);
+    dark(); end(m, sum(FREE, 0x600));
 }
 // 3: 80 sprites, more than the chip can show on some lines
 static struct { s16 x, y, dx, dy; } o[80];
@@ -143,7 +162,7 @@ static void p_spr(void) {
         }
         satn = 80; next();
     }
-    SR(0x2700); end(CTRL >> 5 & 3, sum(SAT, 320)); SR(0x2300);
+    dark(); end(CTRL >> 5 & 3, sum(SAT, 320));
 }
 static void grid(u16 at) { CTRL = 0x8f02; for (int y = 0; y < 32; y++) { CTRLL = VW(PA + y * 128); for (int x = 0; x < 64; x++) DATA = (x >> 2 ^ y >> 2) & 1 ? at | (T_FG + (x & 3) + (y & 3) * 4) : 0; } }
 static void pistons(void) { CTRL = 0x8f02; for (int y = 0; y < 32; y++) { CTRLL = VW(PA + y * 128); for (int x = 0; x < 64; x++) { int k = (y + (x >> 1) * 5) & 31, a = x & 1; DATA = k < 2 ? T_FG + 72 + k * 2 + a : k < 14 ? T_FG + 76 + a : k < 16 ? T_FG + 78 + (k - 14) * 2 + a : 0; } } }
@@ -154,7 +173,7 @@ static void p_lines(void) {
         dma(hs, VW(HS), 448); u16 *d = hs; u16 a = f * 2, b = f * 3; for (int y = 0; y < 224; y++) { *d++ = f + (sine[a++ & 255] >> 2); *d++ = (sine[b & 255] >> 3) - f; b += 3; }
         next();
     }
-    end(0, sum(HS, 448));
+    dark(); end(0, sum(HS, 448));
 }
 // 5: both planes moved column by column
 static void p_cols(void) {
@@ -164,7 +183,7 @@ static void p_cols(void) {
         for (int i = 0; i < 20; i++) { vs[i * 2] = sine[(f * 3 + i * 9) & 255] >> 2; vs[i * 2 + 1] = sine[(f * 2 - i * 13) & 255] >> 4; }
         next();
     }
-    end(0, 0);
+    dark(); end(0, 0);
 }
 // 6: an interrupt on every line changes a colour and the scroll
 static void sky(u16 *d, int f, int wave, int th) { const u16 *c = skies + th * 261; for (int y = 0; y < 232; y++) { *d++ = *c++; *d++ = wave ? sine[(y * 4 + f * 4) & 255] >> 4 : 0; } }
@@ -173,7 +192,7 @@ static void p_hint(void) {
     clear(5); far_(); begin(5, "LINE INTERRUPTS"); reg(7, 0); reg(10, 0); reg(0, 0x14);
     for (int f = 0; f < FRAMES; f++) { u16 *d = rast[hbuf ^= 1], *s = d; if (f < 2) sky(d, f, 1, ROUND); else { const u16 *q = rast[hbuf ^ 1]; for (int y = 0; y < 224; y++) { *d++ = q[2]; *d++ = sine[(y * 4 + f * 4) & 255] >> 4; q += 2; } d[0] = s[0]; }
         next(); }
-    reg(0, 4); end(0, 0);
+    reg(0, 4); dark(); end(0, 0);
 }
 // 7: shadow and light
 static void p_shadow(void) {
@@ -184,7 +203,7 @@ static void p_shadow(void) {
         for (int i = 0; i < 8; i++) spr_(20 + i * 36, 90 + (sine[(f * 4 + i * 20) & 255] >> 2), 15, P2 | (i & 1 ? PRIO : 0) | T_SPR);
         next();
     }
-    end(0, 0);
+    dark(); end(0, 0);
 }
 // 8: the level: runner, beetles, coins, sparks; layers at different speeds, a sky of colours by line interrupts
 static s32 px, py; static s16 vx, vy, cam, lastcol; static u16 coins, ground; static struct { s16 x, y, dx, dy; u16 n; } sp[24]; static struct { s16 x, y, dx; u16 live; } en[10]; static u8 got[256]; static u16 spn;
@@ -244,7 +263,7 @@ static void p_all(void) {
         for (int i = 0; i < 32; i++) { u16 a = f * 2 + i * 24; spr_(148 + (sine[a & 255]), 100 + (sine[(a + (f >> 1) + 64) & 255] >> 1), i & 3 ? 5 : 15, i & 3 ? P2 | (T_SPR + 104 + (i & 3) * 4) : i & 4 ? P3 | (T_SPR + 16) : P2 | T_SPR); }
         next();
     }
-    reg(0, 4); end(0, sum(T_CUBE * 32, 0x800));
+    reg(0, 4); dark(); end(0, sum(T_CUBE * 32, 0x800));
 }
 #define APART __attribute__((noinline))        // in one piece with the rest, the compiler runs out of registers
 // 10: a road. Its picture is in the chip twice, with the stripes swapped; for each line of the screen an interrupt picks the line
@@ -275,7 +294,7 @@ static APART void p_road(void) {
         }
         next();
     }
-    reg(0, 4); end(0, sum(HS, 448));
+    reg(0, 4); dark(); end(0, sum(HS, 448));
 }
 // 11: a hall in 3D. Each line of the floor moves at its own speed and starts again when its pattern repeats; the ceiling is the
 // same floor read backwards; the interrupt stretches both as the eye goes up and down
@@ -293,7 +312,7 @@ static APART void p_hall(void) {
         for (int i = 0; i < 4; i++) { s16 x = ((f * -3 + i * 128) & 511) - 60; if (x < 320) spr_(x, high + 8 + (sine[(f * 4 + i * 60) & 255] >> 3), 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | 0x800); }
         spr_(108, gy - 4, 12, P0 | (T_SPR + S_BLOB)); next();
     }
-    reg(0, 4); end(0, sum(HS, 448));
+    reg(0, 4); dark(); end(0, sum(HS, 448));
 }
 // 12: a ship that tilts, and a sky that tilts the other way: columns moved up and down, lines moved left and right
 static APART void p_tilt(void) {
@@ -308,13 +327,13 @@ static APART void p_tilt(void) {
         for (int i = 0; i < 3; i++) { s16 cx = ((f * 3 + i * 170) & 511) - 60; if (cx < 320) spr_(cx, 34 + i * 60 + (sine[(f * 3 + i * 80) & 255] >> 3), 5, P2 | (T_SPR + S_COIN + (f >> 2 & 3) * 4)); }
         next();
     }
-    end(0, sum(HS, 448));
+    dark(); end(0, sum(HS, 448));
 }
 // 13: two arms of balls that swing towards the eye and away, in front of a fire: few pictures, bent by the line scroll
 static struct { s16 x, y, z; u16 k; } joint[20];
 static APART void p_arms(void) {
     clear(12); far_(); CTRL = 0x8f02; for (int y = 0; y < 8; y++) { CTRLL = VW(PA + (y + 20) * 128); for (int x = 0; x < 64; x++) DATA = PRIO | (T_CUBE + y * 16 + (x & 15)); }
-    load(fire, T_CUBE, 128); load(spheres, T_FG, 118); reg(11, 3); sky8(EMBER); begin(12, "FIRE AND ARMS"); reg(7, 0); reg(10, 7); reg(0, 0x14); u16 flame = 0;
+    load(fire, T_CUBE, 128); load(boss, T_CUBE + 128, 128); load(spheres, T_FG, 118); reg(11, 3); sky8(EMBER); begin(12, "FIRE AND ARMS"); reg(7, 0); reg(10, 7); reg(0, 0x14); u16 flame = 0;
     static const u8 size[7] = { 0, 5, 5, 10, 10, 15, 15 }, tile[7] = { 0, 1, 5, 9, 18, 27, 43 }, half[7] = { 4, 8, 8, 12, 12, 16, 16 };
     for (int f = 0; f < FRAMES; f++) {
         dma(hs, VW(HS), 448); if ((f & 3) == 0) { dma(fire + flame * 4096ul, VW(T_CUBE * 32), 2048); if (++flame == 6) flame = 0; } if ((f & 3) == 2) dma(boss + (f >> 2 & 7) * 4096ul, VW((T_CUBE + 128) * 32), 2048);
@@ -337,7 +356,7 @@ static APART void p_arms(void) {
         }
         next();
     }
-    reg(0, 4); end(0, sum(HS, 448));
+    reg(0, 4); dark(); end(0, sum(HS, 448));
 }
 // 14: a searchlight, drawn by the processor into RAM in every picture and sent whole; each of its lines is shown twice, and
 // upright stripes become a see-through pattern because every other line is moved by a dot
@@ -386,16 +405,16 @@ static APART void p_light(void) {
         for (int i = 0; i < 16; i++) spr_(star[i][0], star[i][1], 0, P2 | (T_SPR + S_STAR + 1 + ((f >> 3) + i & 3 ? 1 : 0)));
         next();
     }
-    reg(0, 4); end(0, sum(T_CUBE * 32, LC * LR * 2));
+    reg(0, 4); dark(); end(0, sum(T_CUBE * 32, LC * LR * 2));
 }
 // 15: a chase towards the eye. The floor is a still picture of stripes; what it shows is all in the colours, 15 new ones for every
 // line. Two palettes take turns, so that one is filled while the other is shown
 static u32 clist[2][102 * 3];
 static APART void p_chase(void) {
     clear(14); load(bg, T_CUBE, N_BGTOP); load(chase, T_BG, N_CHASE); load(roadspr + 30 * 32, T_SPR + 229, 20); load(roadspr + 50 * 32, T_CUBE + N_BGTOP, 36); map(PA, 0, 0, 64, 16, bgmap, P1 | T_CUBE); map(PB, 0, 0, 40, 12, chasemap, P3 | T_BG); map(PB, 0, 12, 40, 12, chasemap, P1 | T_BG);
-    begin(14, "CHASE"); reg(7, 0); SR(0x2700); handler(hint2); SR(0x2300); reg(10, 0); static const s8 hop[16] = { 0, 1, 3, 4, 5, 5, 4, 3, 1, 0, 1, 2, 2, 1, 0, 0 };
+    begin(14, "CHASE"); reg(7, 0); SR(0x2700); handler(hint2); SR(0x2500); reg(10, 0); static const s8 hop[16] = { 0, 1, 3, 4, 5, 5, 4, 3, 1, 0, 1, 2, 2, 1, 0, 0 };
     for (int f = 0; f < FRAMES; f++) {
-        hskip = 54; if (f == 1) reg(0, 0x14); dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; CTRLL = 0x40020010; DATA = 198; if (f < 2) reg(1, f ? 0x74 : 0x34); if (!(f & 1)) dma(rock + (f >> 1 & 7) * 2048ul, VW((T_SPR + S_MORE) * 32), 1024);
+        hskip = 54; if (f == 1) reg(0, 0x14); if (f) { dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; } CTRLL = 0x40020010; DATA = 198; if (!(f & 1)) dma(rock + (f >> 1 & 7) * 2048ul, VW((T_SPR + S_MORE) * 32), 1024);
         // entry n is for the blank after line 126 + n: it shows row n - 1 of the floor and fills the colours of row n
         // the plane has 64 blank rows for the sky: they are moved down twice on the way, with a few rows to spare on both sides
         const u16 *z = chasez; u32 *l = clist[f & 1]; *l++ = 140ul << 16 | 55; *l++ = 0xc0620000; *l++ = (u32)floor; *l++ = 85ul << 16 | 15; *l++ = 0xc0620000; *l++ = (u32)floor; u16 pos = f * 15 >> 2, v = 85;
@@ -409,7 +428,7 @@ static APART void p_chase(void) {
                 else { u16 a = P0 | (T_CUBE + N_BGTOP); spr_(x - 24, gy - 48, 15, a); spr_(x + 8, gy - 48, 7, a + 16); spr_(x - 24, gy - 16, 13, a + 24); spr_(x + 8, gy - 16, 5, a + 32); } } }
         next(); hlist = (const u16 *)clist[f & 1];
     }
-    reg(0, 4); SR(0x2700); handler(hint); SR(0x2300); end(0, 0);
+    reg(0, 4); dark(); handler(hint); end(0, 0);
 }
 // 16: the whole ground turns. Its map is made anew in every picture, one place at a time, at any angle; the water's edge is put
 // together from tiles cut at nine directions and eight distances; huts have eight pictures and mirror images for the rest
@@ -458,7 +477,7 @@ static APART void p_turn(void) {
         u16 turn = (u16)(-t & 63) >> 3; for (int i = 0; i < 5; i++) { TURNED(huts[i][0], huts[i][1]) if (qx > -16 && qx < 336 && qy > -16 && qy < 240) spr_(qx - 16, qy - 16, 15, P0 | (T_BG + 105 + turn * 16)); }
         next();
     }
-    SR(0x2700); end(0, sum(PB, 1792) + sum(PA, 1792)); SR(0x2300);
+    dark(); end(0, sum(PB, 1792) + sum(PA, 1792));
 }
 // 17: more colours than the chip has places for: a layer of sprites makes each dot of the picture darker or lighter
 static APART void p_many(void) {
@@ -469,7 +488,7 @@ static APART void p_many(void) {
         for (int i = 0; i < 40; i++) { s16 q = 32 + (i & 7) * 32 + x; if (q < 320) spr_(q, 32 + (i >> 3) * 32 + y, 15, PRIO | P3 | (0x60 + 640 + i * 16)); }
         next();
     }
-    end(0, 0);
+    dark(); end(0, 0);
 }
 static const char *const names[PARTS] = { "PROCESSOR", "COPYING", "80 SPRITES", "LINE SCROLL", "COLUMN SCROLL", "LINE INTERRUPTS", "SHADOW LIGHT", "GAME", "ALL AT ONCE",
     "3D ROAD", "3D HALL", "TILTING", "FIRE AND ARMS", "SEARCHLIGHT", "CHASE", "ROTATION", "MORE COLORS" };
