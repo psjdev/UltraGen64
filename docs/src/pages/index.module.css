@@ -1,52 +1,50 @@
 .hero {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 3rem;
   align-items: center;
-  min-height: min(46rem, calc(100vh - var(--ifm-navbar-height)));
+  padding: 3.5rem max(2rem, calc((100% - 76rem) / 2)) 0;
   overflow: hidden;
-  background: var(--ug-black);
+  background: var(--ug-lines) var(--ug-black);
+  background-size: 32px 32px;
   color: #fff;
 }
 
-.hero img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 100% 60%;
+.name {
+  grid-column: 1 / -1;
+  margin: 0;
+  line-height: 0;
 }
 
-.hero::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgb(8 8 14 / 88%) 22%, rgb(8 8 14 / 55%) 42%, transparent 60%);
-  content: '';
+.name svg {
+  width: 100%;
+  height: auto;
+}
+
+.hero > img {
+  display: block;
+  align-self: end;
+  margin-top: 2rem;
+  width: 100%;
+  height: auto;
 }
 
 .words {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: 3rem 2rem;
-}
-
-.words h1 {
-  max-width: 12ch;
-  text-wrap: balance;
-  margin-bottom: 1.25rem;
-  color: #fff;
-  font-size: clamp(2.7rem, 5.6vw, 5rem);
-  line-height: 0.98;
-  letter-spacing: -0.03em;
+  padding: 3rem 0;
 }
 
 .words p {
-  max-width: 29rem;
+  max-width: 31rem;
   margin-bottom: 2rem;
   font-size: 1.15rem;
+}
+
+.words .claim {
+  max-width: 12em;
+  margin-bottom: 1.1rem;
+  font: italic 800 clamp(2rem, 3.8vw, 3.2rem)/1.02 var(--ifm-heading-font-family);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .buttons {
@@ -187,35 +185,16 @@
   font-size: 0.9375rem;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 860px) {
   .hero {
-    display: block;
-  }
-
-  .hero img {
-    position: static;
-    display: block;
-    height: auto;
-    max-height: 62vh;
-    object-position: 50% 80%;
-  }
-
-  .hero::after {
-    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 2.25rem 1.25rem 0;
   }
 
   .words {
-    padding: 1.75rem 1.25rem 2.5rem;
-    background: var(--ug-lines);
-    background-size: 32px 32px;
+    padding: 1.75rem 0 2rem;
   }
 
-  .words h1 {
-    max-width: none;
-  }
-}
-
-@media (max-width: 860px) {
   .section {
     padding: 3rem 1.25rem 0;
   }

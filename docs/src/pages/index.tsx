@@ -1,6 +1,7 @@
 import React, {type ReactNode} from 'react';
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
+import Wordmark from '@site/src/components/Wordmark';
 import styles from './index.module.css';
 
 const chips: {genesis: string; job: string; how: string; n64: 'cpu' | 'rsp' | 'rdp'; to: string}[] = [
@@ -18,20 +19,14 @@ export default function Home(): ReactNode {
     <Layout description="UltraGen64 plays Genesis games on a Nintendo 64. How it is built, how it works and how fast it is.">
       <main>
         <header className={styles.hero}>
-          <picture>
-            <source media="(max-width: 1100px)" srcSet="/img/console-tall.webp" width="1200" height="960" />
-            <img
-              src="/img/console.webp"
-              width="2400"
-              height="1150"
-              alt="A console that is half Genesis, half Nintendo 64: a glossy black disc with a cartridge on a grey body with four coloured sockets. It stands on a grid that turns into mountains of polygons."
-            />
-          </picture>
+          <h1 className={styles.name}>
+            <Wordmark />
+          </h1>
           <div className={styles.words}>
-            <h1>A Genesis inside your Nintendo&nbsp;64</h1>
+            <p className={styles.claim}>A Genesis inside your Nintendo&nbsp;64</p>
             <p>
-              UltraGen64 is an emulator written for the N64&rsquo;s own chips. It translates the game&rsquo;s program,
-              draws on the vector processor, and counts every clock on the way. This site explains how.
+              An emulator written for the N64&rsquo;s own chips. It translates the game&rsquo;s program, draws on the
+              vector processor, and counts every clock on the way. This site explains how.
             </p>
             <div className={styles.buttons}>
               <Link className="button button--primary button--lg" to="/docs/architecture/overview">
@@ -42,6 +37,7 @@ export default function Home(): ReactNode {
               </Link>
             </div>
           </div>
+          <img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller and a grey Nintendo 64 controller in front of four coloured stripes" />
         </header>
 
         <section className={styles.section}>
