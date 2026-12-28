@@ -1,0 +1,125 @@
+// The Mega Drive around the two processors.
+#ifndef MD_H
+#define MD_H
+#include "m68k.h"
+
+#define MCLK_LINE 3420
+// Within a line, from where the horizontal counter is 0 (measured on Nuked-MD with tests/beam):
+#define X_COUNT 2690        // the line counter steps on, line interrupts come
+#define X_VINT 58           // the interrupt of the first line after the picture
+#define X_BLANK 2905        // the status tells of the horizontal blank from here
+#define X_BLANK_END 100     // to here in the next line
+// Seven master clocks are one of the 68000's, but it loses 2 in 128 to the refreshing of the memory, and some to the
+// Z80's reads of the cartridge: 4.5 each on average (measured in Nuked-MD). Those are spread over the next frame.
+#define TO_MCLK(c) (((u32)(c) * md.clk) >> 10)
+#define TO_68K(m) ((u32)((u64)((u32)(m) << 10) * md.per_clk >> 44))       // (m << 10) / clk, without the division
+#define IRQ_CYCLES 56       // 44, and waiting for the 6800 clock that the interrupt's number comes with
+#define LINES md.lines        // 262, or 313 in Europe
+#define MAXH 240
+#define MAXCHANGE 15000
+
+// What the picture needs to know about one line, taken when the beam gets there.
+// 16 bytes, read by the RSP: keep the order.
+typedef struct {
+    u16 hs_a, hs_b;     // plane pixel at the left edge of the screen
+    u16 vs_a, vs_b;     // plane line (or, with LF_COLS, unused)
+    u8  flags, pal;     // LF_*; which saved palette
+    u8  win0, win1;     // window covers cells win0..win1-1
+    u8  set, bg;        // which plane layout; backdrop colour number
+    u16 cols;           // with LF_COLS: index of the 40 column scrolls
+} line_t;
+enum { LF_ON = 1, LF_H40 = 2, LF_SH = 4, LF_COLS = 8, LF_LEFT = 16 };
+typedef struct { u16 nt_a, nt_b, nt_w; u8 wsh, hsh; u16 wmask, hmask; } planes_t;  // sizes in cells
+typedef struct { s16 y, x; u8 w, h; u16 attr; } spr_t;       // size in cells, screen coordinates
+
+typedef struct {
+    line_t line[MAXH];
+    planes_t set[8]; int nsets;
+    // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
+    u16 pal0[64]; int npals, nchanges; struct { u8 pal, i; u16 v; } change[MAXCHANGE];
+    u16 cols[MAXH][40]; int ncols;
+    spr_t spr[80]; int nspr;
+    int height, h40, any_sh, interlace;
+} frame_t;
+
+typedef struct {
+    u8  reg[32];
+    u16 cram[64], vsram[40];
+    u16 addr; u8 code, pending, odd;
+    u8  vint, hint;                         // pending interrupts
+    int hc, hc_line;                        // line interrupt counter, and the line it holds for
+    u32 dma_end;                            // when a fill or copy is over, in master clocks
+    u8  fill;                               // waits for the fill's data
+    int line_done;                          // lines already noted in the frame
+    u8  pal_dirty, set_dirty, line_dirty;
+    u32 satcache[80];                       // y, size and link as the chip keeps them
+} vdp_t;
+extern vdp_t vdp;
+extern u8 *vram;                            // 64 KB, big-endian words
+extern frame_t *frame;                      // the one being noted
+
+typedef struct {
+    const u8 *rom; u32 rom_size; u8 *ram;
+    const u8 *win[8];                       // where the cartridge's 512 KB pieces are, 0: not plain ROM (cart.c)
+    u8 *sram; u32 sram_start, sram_end; u8 sram_on, sram_dirty, sram_show0; u8 *covered; u32 save_bytes;
+    int lines;
+    u32 slice_end;                          // 68000 clocks since the frame's start
+    s32 held;                               // clocks taken off a slice that had to end early
+    u32 per_clk;                            // 2^44 / clk, rounded up
+    u32 clk;                                // master clocks for 1024 of the 68000's
+    u32 z80_t;                              // the Z80's time in master clocks
+    u32 dma_until;                          // to when a copy has the 68000's bus
+    u8  lockstep;                           // for comparing builds: no waits that only the interpreter can end on the clock
+    u8  z80_bus, z80_reset, z80_int; u32 z80_bank;
+    u16 pad[4]; u8 pad_ctrl[3], pad_data[3];
+    int irq_late;       // the level of an interrupt that a write has just let through (md_late)
+    u8 pad_th[4]; u32 pad_t[4], pad_low[2]; u8 npads, tap, tap_n, tap_state, three, jcart_th;     // a multitap's position; three: pads with three buttons
+    u32 frames;
+    u8  pal_tv, home;                       // European; Japanese
+} md_t;
+extern md_t md;
+
+enum { TAP_NONE, TAP_SEGA, TAP_EA };
+void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
+void md_reset(void);
+u32 md_late(u32 at, u32 end);
+void md_frame(void);                        // one frame; calls md_vblank at its line 224
+void md_vblank(void);                       // given by the host: the noted frame is complete
+void md_run68k(s32 cycles);                 // given by the host: translator or interpreter
+
+u8 *md_rom_at(const u8 *a);                // given by the host: where a byte of the cartridge can be changed, up to the end of its 4 KB
+void md_window(int w, const u8 *at);        // given by the host: a piece of the cartridge changes places
+u32  pad_lines(int k, int th);              // controller k's lines with TH as it is
+void pad_edge(int k, int th);
+void sram_show(int on);
+void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
+u32  mdcart_end(const u8 *rom);               // last address by the header
+
+u32  now_mclk(void);                        // 68000 time in this frame
+void z80_sync(u32 mclk);
+
+u32  vdp_read(u32 a);
+u32 vdp_wait(u32 mask, u32 ago);
+void vdp_write(u32 a, u32 v);
+void vdp_write32(u32 a, u32 v);            // a: data or control port
+void vdp_reset(void);
+void vdp_catch_up(int line);
+void vdp_frame_start(void);
+void vdp_frame_end(void);
+int  vdp_irq(void);
+u16  vdp_rgb555(u16 c, int shade);          // shade: 0 normal 1 shadow 2 highlight
+
+// sound: writes are noted with their time, the chips run once per frame
+#define SND_MAX 1088
+extern u32 *fm_cmd; extern int fm_ncmd;     // see fm.h
+extern s16 *fm_stream;                      // for each sample: the DAC's value, the PSG's
+void snd_reset(void);
+void fm_write(u32 t, int port, u32 v);
+u32  fm_status(u32 t);
+void psg_write(u32 t, u32 v);
+int  snd_frame_end(void);                   // closes the frame; returns its number of samples
+void snd_frame_next(int n);
+// FM synthesis in C, the model for the RSP's
+void fmref_reset(void);
+void fmref_run(s16 *stereo, int n);
+#endif

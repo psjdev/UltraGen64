@@ -1,0 +1,97 @@
+# UltraGen64
+
+A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and BENCH 60, a test game that measures it.
+
+**Not yet run on a real console.** All speeds below come from ares, a PC emulator of the N64. It counts the
+processor's and the RSP's clocks, caches included, but not the graphics chip's load, nor the waiting when the chips
+share memory. Expect a real console to be slower; by how much is a guess until somebody tries it.
+
+## What's in here
+
+| Folder | What it is |
+|---|---|
+| `src/`, `rsp/` | the emulator |
+| `bench/` | BENCH 60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis |
+| `tests/` | the tests, see `CONTRIBUTING.md` |
+| `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
+
+## Your own games
+
+    python3 tools/pack.py ultragen64.z64 GAME.bin GAME.z64
+
+The game goes 2 MB into the file, which is also where N64FlashcartMenu loads games for outside
+emulators. Plain dumps (.bin, .md, .gen) and Super Magic Drive dumps (.smd) work, up to 4 MB. Saves of games with battery memory go into the N64 cartridge's
+32 KB save memory. The Expansion Pak is needed.
+
+Controls: stick or cross pad = pad; B = A, A = B, C-down or R = C, C-left = X, C-up = Y, C-right = Z, L = Mode.
+Controllers 1 and 2 work, as six-button pads.
+
+## How it works
+
+- The 68000 and the Z80 are translated to the N64's machine code, most of it before the game starts, the rest as it runs. Every instruction keeps its
+  original clock count, and interrupts and chip accesses happen on the clock they should.
+- The RSP draws the picture (both planes, window, sprites, line and column scroll, shadow and highlight) and computes
+  the FM sound, six channels at the original 53,267 samples a second. The RDP puts the picture together with its colours.
+- Cartridges above 2 MB stay where they are; 4 KB pieces are fetched when the game reads them, so that there is memory left
+  for translated code.
+- Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
+- Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
+
+## Results (2026-12-28)
+
+**Measured in ares, estimated for a console.** Share of the time a 60th of a second has; over 100% drops a picture.
+"RSP" is drawing and FM sound together. The graphics chip (RDP) can't be measured in ares.
+
+| Test game | Processor, average | RSP, average | Pictures dropped |
+|---|---|---|---|
+| 1 processor | 32% | 40% | 0 of 364 |
+| 2 copying | 49% | 37% | 0 of 246 |
+| 3 80 sprites | 31% | 73% | 0 of 243 |
+| 4 line scroll | 30% | 35% | 0 of 242 |
+| 5 column scroll | 36% | 68% | 0 of 241 |
+| 6 line interrupts, one on every line | 68% | 34% | 0 of 250 |
+| 7 shadow and light | 28% | 70% | 0 of 242 |
+| 8 game | 39% | 39% | 0 of 482 |
+| 9 all at once | 37% | 52% | 0 of 685 |
+
+(Part 9 is averaged with the results page.)
+
+Real games, played by a robot that presses buttons for about half a minute: 20 of 38 demanding games drop nothing, among
+them Comix Zone and Thunder Force IV; 14 drop 1 to 6 pictures. Not good enough yet: Alien Soldier about 25 as its first stage
+starts, and Duke Nukem 3D about 20.
+
+The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
+found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
+
+A game starts 1 to 3 seconds late: its code is looked for in the cartridge and translated first, so that new scenes
+don't stutter.
+
+**Correctness.** Compared with Nuked-MD, a PC emulator rebuilt from photos of Sega's chips: same measured times within a
+few lines, same results of the work, and settled pictures equal pixel for pixel except the left edge of lines where a
+colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the nine parts.
+
+When interrupts, blanking, scroll, colours and registers take effect along a line was measured on Nuked-MD and is the same
+here, for whole lines: a change in the middle of a line shows from the next one. That made Double Dragon 1 and 2, Killing
+Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
+
+## What isn't there
+
+- double-height interlace (Sonic 2's two player mode), SSG-EG envelopes (rare)
+- written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
+- patterns or sprite lists rewritten in the middle of the picture
+- the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
+- PAL timing
+
+## Building
+
+Needs [libdragon](https://github.com/DragonMinded/libdragon), preview branch (39d0d609 is known to work), with its place in
+`N64_INST` (`/opt/libdragon` if not set):
+
+    make ultragen64.z64
+    python3 tools/pack.py ultragen64.z64 bench/bench.bin bench60-n64.z64
+
+`bench/Makefile` names what the test game needs. `tests/pc.sh` checks a change on the PC, without libdragon.
+
+## License
+
+GPL-3.0, see `LICENSE`. `THIRD_PARTY.md` lists what comes from others. No games are included, and none may be added.
