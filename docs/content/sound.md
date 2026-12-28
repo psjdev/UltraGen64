@@ -15,7 +15,7 @@ flowchart LR
   Q --> R[FM synthesis<br/>and mixing]:::rsp
   D --> R
   R --> B[(Ring of<br/>buffers)]:::mem
-  B --> A[Audio interface]:::md
+  B --> A[Audio interface]:::ext
 ```
 
 ## Commands, not registers

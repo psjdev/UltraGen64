@@ -1,8 +1,12 @@
 .figure {
   margin: 1.75rem 0;
-  border: 1px solid var(--ug-rule);
-  border-radius: 6px;
-  background: var(--ug-panel);
+  overflow: hidden;
+  border: 2px solid var(--ug-edge);
+  border-radius: 16px;
+  background:
+    linear-gradient(var(--ug-grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--ug-grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--ug-panel);
 }
 
 .wide,
@@ -27,30 +31,28 @@
 
 .caption {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.55rem 1rem;
-  border-top: 1px solid var(--ug-rule);
-  font-size: 0.875rem;
-  color: var(--ug-quiet);
+  background: var(--ug-black);
+  color: #fff;
+  font-size: 0.9375rem;
 }
 
 .enlarge {
   flex: none;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--ug-rule);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ifm-color-content);
-  font: inherit;
-  font-size: 0.8125rem;
+  padding: 0.2rem 0.85rem;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(#fff, #c9c9d2 75%);
+  color: #0b0b0e;
+  font: 600 0.875rem/1.5 var(--ifm-heading-font-family);
   cursor: pointer;
 }
 
 .enlarge:hover {
-  border-color: var(--ifm-color-primary);
-  color: var(--ifm-color-primary);
+  background: #ffc93c;
 }
 
 .dialog {
@@ -59,7 +61,7 @@
   max-height: 94vh;
   padding: 0;
   border: 1px solid var(--ug-rule);
-  border-radius: 6px;
+  border-radius: 16px;
   background: var(--ug-panel);
   color: var(--ifm-color-content);
 }

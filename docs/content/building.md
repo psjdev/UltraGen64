@@ -49,7 +49,7 @@ The classes `cpu`, `rsp`, `rdp`, `mem` and `md` give a box the colour of its chi
 
 ```mermaid title="The way of a change"
 flowchart LR
-  A[Branch<br/>feature/ or bugfix/]:::md --> B[Pull request<br/>to main]:::md
+  A[Branch<br/>feature/ or bugfix/]:::ext --> B[Pull request<br/>to main]:::ext
   B --> C{Checks pass?}:::cpu
   C -->|no| A
   C -->|yes| D[Merged as<br/>one commit]:::rdp

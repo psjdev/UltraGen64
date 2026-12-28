@@ -10,8 +10,8 @@ An emulator can be wrong in ways that nobody notices for months. UltraGen64 is c
 flowchart LR
   N[N64 build<br/>translators, RSP]:::rsp -->|same picture and sound,<br/>bit for bit| P[PC build<br/>interpreters, plain C]:::cpu
   P -->|same as before,<br/>5,200 pictures| G[(Stored list)]:::mem
-  P -->|900 pictures each<br/>of about 920 games| X[Genesis Plus GX]:::md
-  P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::md
+  P -->|900 pictures each<br/>of about 920 games| X[Genesis Plus GX]:::ext
+  P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::ext
 ```
 
 ## Two builds of one emulator

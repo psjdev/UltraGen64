@@ -27,8 +27,8 @@ flowchart TB
   PX --> RD[Palette lookup]:::rdp
   RD --> FB[(Three framebuffers)]:::mem
   RF --> AB[(Ring of six<br/>sound buffers)]:::mem
-  FB --> VI[Television]:::md
-  AB --> AI[Loudspeaker]:::md
+  FB --> VI[Television]:::ext
+  AB --> AI[Loudspeaker]:::ext
 ```
 
 Everything between two stations lies in memory, so each can work at its own pace. That is what lets the three chips work at once.

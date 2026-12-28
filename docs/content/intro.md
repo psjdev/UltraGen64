@@ -36,7 +36,7 @@ flowchart LR
   V -->|coloured| D
 ```
 
-In every diagram on this site <span className="chip chip--cpu">blue</span> is the main processor, <span className="chip chip--rsp">red</span> the RSP, <span className="chip chip--rdp">green</span> the RDP, <span className="chip chip--mem">yellow</span> something kept in memory, and <span className="chip chip--md">grey</span> the Genesis itself.
+In every diagram on this site <span className="chip chip--cpu">blue</span> is the main processor, <span className="chip chip--rsp">red</span> the RSP, <span className="chip chip--rdp">green</span> the RDP, <span className="chip chip--mem">yellow</span> something kept in memory, and <span className="chip chip--md">black</span> the Genesis itself.
 
 ## The ideas behind it
 
