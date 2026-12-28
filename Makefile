@@ -19,6 +19,7 @@ $(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) 
 MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/md.c src/cart.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
+$(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 $(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 genprof.z64: N64_ROM_TITLE = "UltraGen64"
@@ -31,7 +32,7 @@ t_rspfm.z64: N64_ROM_TITLE = "FM test"
 $(BUILD_DIR)/t_zjit.elf: $(BUILD_DIR)/tests/t_zjit.o $(BUILD_DIR)/src/z80.o $(BUILD_DIR)/src/z80jit.o $(BUILD_DIR)/src/z80_entry.o
 t_zjit.z64: N64_ROM_TITLE = "Z80 JIT"
 $(BUILD_DIR)/t_tr.elf: $(BUILD_DIR)/tests/t_tr.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
-t_md.z64 t_mdp.z64: N64_ROM_TITLE = "MD test"
+t_md.z64 t_mdl.z64 t_mdp.z64: N64_ROM_TITLE = "MD test"
 t_jit%.z64: N64_ROM_TITLE = "JIT test"
 
 clean:

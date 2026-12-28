@@ -529,9 +529,17 @@ void *z_do_link(u32 *site, u32 pc) {
 // marked bytes from a on were written, one or two
 static void drop(u32 a) {
     z_changes++; if (changed[a] < 255) changed[a]++;
-    for (int i = 0; i < nblk; i++) if (a >= blk[i].lo && a < blk[i].hi) { forget(blk[i].lo); i = -1; }
+    int left = z_mem.mark[a] == 2; z_mem.mark[a] = 0; if (left) return;
+    u32 lo = a, hi = a + 1;
+    for (int i = 0; i < nblk; i++) if (a >= blk[i].lo && a < blk[i].hi) { if (blk[i].lo < lo) lo = blk[i].lo; if (blk[i].hi > hi) hi = blk[i].hi; forget(blk[i].lo); i = -1; }
+    // a sound program is written over byte by byte: what no other stretch holds needs no look any more (2; it still counts
+    // as changed when it's written)
+    if (hi > 0x2000) hi = 0x2000;
+    u8 held[256]; if (hi - lo > sizeof held) lo = a, hi = a + 1;
+    memset(held, 0, hi - lo);
+    for (int i = 0; i < nblk; i++) if (blk[i].lo < hi && blk[i].hi > lo) for (u32 k = blk[i].lo > lo ? blk[i].lo : lo; k < hi && k < blk[i].hi; k++) held[k - lo] = 1;
+    for (u32 k = lo; k < hi; k++) if (z_mem.mark[k] && !held[k - lo]) z_mem.mark[k] = 2;
     z_mem.mark[a] = 0;
-    // marks left behind without a stretch cost a look here later, nothing else
 }
 void z_code_written(u32 a) { if (z_mem.mark[a & 0x1fff]) drop(a & 0x1fff); if (z_mem.mark[(a + 1) & 0x1fff]) drop((a + 1) & 0x1fff); }
 // the 68000 wrote here
