@@ -24,7 +24,7 @@ still needed for the work (average and highest; a picture has 262 lines) and how
 | 14 searchlight | a beam drawn by the processor, dot by dot, and sent whole in every picture | 196 | 243 |
 | 15 chase | towards the eye; the floor is a still picture and all that moves is 15 new colours on every line | 82 | 91 |
 | 16 rotation | the whole ground turns: its map is made anew in every picture, 1,120 places | 172 | 245 |
-| 17 more colours | a layer of light and shadow sprites on a still picture: 138 colours at once, the palette has 64 | 24 | 31 |
+| 17 more colours | a layer of light and shadow sprites on a still picture: 137 colours at once, the palette has 64 | 24 | 31 |
 
 Parts 1 to 9 ask for the same work in every version, so their numbers can be compared. Parts 10 to 17 came with the second.
 

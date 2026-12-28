@@ -6,6 +6,7 @@
 #define R(n) vdp.reg[n]
 extern u64 vram_dirty; extern u8 copying;
 enum { VRAM_WORD = 1 };
+#define KIND(x) ((x) >> 8 & 3)
 // how many steps from a (inc at a time) stay clear of the size bytes at base
 static u32 clear_of(u32 a, u32 inc, u32 most, u32 base, u32 size) {
     if (a >= base + size) return most;
@@ -19,10 +20,10 @@ void jit_bulk_c(const u32 *d) {
     s32 left = cpu68k.cycles - (s32)(d[0] & 0xffff); if (left < (s32)turn * 4) return;
     u32 m = left / turn, have = r[count] & 0xffff; if (m > have) m = have;
     d += 2;
-    for (int k = 0; k < n; k++) if ((r[8 + (d[k * 2] & 7)] & 0xffffff) != 0xc00000 && !(d[k * 2] & 0x40)) return;
+    for (int k = 0; k < n; k++) if (((r[8 + (d[k * 2] & 7)] + ((s32)d[k * 2] >> 16)) & 0xffffff) != 0xc00000 && !(d[k * 2] & 0x40)) return;
     const u16 *s = 0; u32 step = 0;
     if (from) {
-        u32 a = r[from] & 0xffffff, room; step = 0; for (int k = 0; k < n; k++) if (d[k * 2] >> 8 == 1) step += d[k * 2] & 0x80 ? 4 : 2;
+        u32 a = r[from] & 0xffffff, room; step = 0; for (int k = 0; k < n; k++) if (KIND(d[k * 2]) == 1) step += d[k * 2] & 0x80 ? 4 : 2;
         if (a & 1) return;
         if (a >= 0xe00000) s = (const u16 *)(jit_ram + (a & 0xffff)), room = 0x10000 - (a & 0xffff);
         else { if (a >= 0x400000 || !(s = (const u16 *)jit_window_at(a))) return; room = 0x80000 - (a & 0x7ffff); }
@@ -37,12 +38,12 @@ void jit_bulk_c(const u32 *d) {
     u8 *o = vram + at;
     if (n == 1 && from) for (u32 k = w; k--; o += inc) *(u16 *)o = *s++;
     else if (n == 1 && words == 1) {
-        u32 v = (d[0] >> 8 ? d[1] : r[d[0] >> 3 & 7]) & 0xffff, k = w;
+        u32 v = (KIND(d[0]) ? d[1] : r[d[0] >> 3 & 7]) & 0xffff, k = w;
         if (inc == 2) { if ((u32)o & 2) *(u16 *)o = v, o += 2, k--; v |= v << 16; for (; k >= 2; k -= 2, o += 4) *(u32 *)o = v; }
         for (; k--; o += inc) *(u16 *)o = v;
     } else for (u32 t = m; t--; ) for (int k = 0; k < n; k++) {
         u32 x = d[k * 2], v;
-        if (x >> 8 == 1) { v = *s++; if (x & 0x80) v = v << 16 | *s++; } else v = x >> 8 ? d[k * 2 + 1] : r[x >> 3 & 7];
+        if (KIND(x) == 1) { v = *s++; if (x & 0x80) v = v << 16 | *s++; } else v = KIND(x) ? d[k * 2 + 1] : r[x >> 3 & 7];
         if (x & 0x80) *(u16 *)o = v >> 16, o += inc;
         *(u16 *)o = v; o += inc;
     }

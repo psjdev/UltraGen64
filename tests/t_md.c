@@ -41,7 +41,7 @@ int main(void) {
         play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
         int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
 
-        debugf("F %d %08lx %08lx %d\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000));
+        debugf("F %d %08lx %08lx %d %08lx\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000), frame_colours(&fr));
     }
     for (int k = 0; k < 16; k++) debugf("%d ", jit_step_ops[k]); debugf("pc %06lx sr %04lx rom %02x%02x\n", cpu68k.pc, m68k_get_sr(), rom[cpu68k.pc & 0x3fffff], rom[(cpu68k.pc + 1) & 0x3fffff]);
     debugf("%ld pieces loaded\n", jit_page_loads); debugf("RAM %08lx\n", hash(ram, 2560)); debugf("blocks %ld flushes %ld faults %ld steps %ld code %ld avg %ldk cycles\nDONE\n", jit_blocks, jit_flushes, jit_faults, jit_steps, jit_code_used(), tot / FRAMES * 2 / 1000);
