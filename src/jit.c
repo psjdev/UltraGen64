@@ -10,6 +10,7 @@
 #include <libdragon.h>
 #include "jit.h"
 #include "md.h"
+#include "wait.h"
 
 enum { FC = 5, FV = 6, FX = 7, FN = 24, FZ = 25, SP_ = 29, CYC = 30, RA = 31 };
 #define DR(n) (16 + (n))
@@ -34,7 +35,7 @@ u32 jit_code_lo, jit_code_hi;
 struct jit_ent jit_table[0x4000] __attribute__((aligned(16)));
 typedef struct block {
     u32 pc; union { void *code; u32 *start; }; struct block *next, *more; int mark;
-    u32 len : 12, first : 16, redo : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
+    u32 len : 12, first : 16, redo : 1, idle : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
 } block_t;
 #define HASH 4096
 static block_t *hash[HASH], *blocks; static int nblocks;
@@ -99,7 +100,7 @@ static void look_new(u32 pc, ins_t *i) {
     switch (r) {
     case 0:
         if (op & 0x100) {
-            if (m == 1) STEP(4);
+            if (m == 1) { i->len = 4; i->cyc = sz & 1 ? 24 : 16; return; }      // MOVEP
             i->len = 2 + ea_len(ea, 0); i->sets = fZ; i->cyc = m == 0 ? (sz == 2 ? 8 : 6) : ea == 0x3c ? 10 : (sz ? 8 : 4) + EAC(ea, 0); i->dyn = m == 0 && sz ? 2 : 0; return;
         }
         if (rx == 4) { i->len = 4 + ea_len(ea, 0); i->sets = fZ; i->cyc = (m == 0 ? (sz == 2 ? 8 : 6) + (sz && code16(pc + 2) & 16 ? 2 : 0) : (sz ? 8 : 4) + EAC(ea, 0)) + 4; return; }
@@ -209,7 +210,7 @@ static void look_new(u32 pc, ins_t *i) {
         i->len = 2 + ea_len(ea, sz);
         i->cyc = op & 0x100 ? (sz == 2 ? 12 : 8) + EAC(ea, sz) : EAC(ea, sz) + (sz < 2 ? 4 : m < 2 || ea == 0x3c ? 8 : 6); return;
     case 14: {
-        if (sz == 3) { if (!legal_ea(ea) || m < 2) STEPEND(); STEP(2 + ea_len(ea, 1)); }
+        if (sz == 3) { if (ea > 0x39 || m < 2 || rx > 3) STEPEND(); i->len = 2 + ea_len(ea, 1); i->sets = rx == 3 ? fNZVC : fALL; if (rx == 2) i->uses = fX; i->cyc = 8 + EAC(ea, 1); return; }
         int type = op >> 3 & 3, reg = op & 0x20, cnt = rx ? rx : 8;
         i->sets = type == 3 ? fNZVC : fALL; if (type == 2 || (reg && type != 3)) i->uses = fX;   // a count of 0 leaves X alone
         i->cyc = (sz == 2 ? 8 : 6) + (reg ? 0 : 2 * cnt); i->dyn = reg ? 126 : 0; return;
@@ -309,6 +310,7 @@ static int bases(const ins_t *i) {          // the address registers it goes to 
     if (m >= 2 && m < 7) b = 1 << n;
     if (r >= 1 && r <= 3) { int d = op >> 6 & 7; if (d >= 2 && d < 7) b |= 1 << x; }
     else if (r == 4) { if ((op & 0x1c0) == 0x1c0 || (op & 0xffc0) == 0x4840 || (op & 0xff80) == 0x4e80 || (op & 0xff80) == 0x4e00) b = (op & 0xfff8) == 0x4e58 ? 1 << n : 0; }
+    else if ((op & 0xf138) == 0x108) b = 1 << n;
     else if (r == 6 || r == 7) b = 0;
     else if (r == 14) { if ((op & 0xc0) != 0xc0) b = 0; }
     else if (m == 1 && ((r == 8 || r == 12) ? (op & 0x1f0) == 0x100 : (r == 9 || r == 13) ? (op & 0x100) && (op & 0xc0) != 0xc0 : r == 11 && (op & 0x100) && (op & 0xc0) != 0xc0)) b = 1 << n | 1 << x;
@@ -524,7 +526,7 @@ void jit_interp_c(void) {
 #ifdef STEPS
     jit_ops[op]++;
 #endif
-    ins_t i; i.op = op; i.pc = cpu68k.pc; int c = m68k_quick(op), l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); look_c(l);
+    ins_t i; i.op = op; i.pc = cpu68k.pc; int c = m68k_quick(op), l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); look_c(l);
 }
 
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
@@ -541,7 +543,7 @@ static int idle_loop(ins_t *t, int n) {
             u32 nx = code16(t[k].pc + t[k].len); kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + 2) : 0;
             idle_mask |= (nx & 0xfe00) == 0x6a00 ? 8 : 0x1f; continue;
         }
-        if (t[k].kind != K_NORMAL || t[k].vary) return 0;
+        if (t[k].kind != K_NORMAL || t[k].vary || (r == 0 && m == 1)) return 0;
         if (m == 3 || m == 4 || m == 6) return 0;
         if (m == 7 && (ea & 7) < 2) { u32 a = (ea & 7) ? code32(t[k].pc + t[k].len - 4) : (u32)(s16)code16(t[k].pc + t[k].len - 2); if ((a & 0xffffff) < 0xe00000) { if (kind == 2) return 0; kind = 2; idle_reg = ZR; idle_off = a; } }
         else if (m == 2 || m == 5) { if (kind == 2) return 0; kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + t[k].len - 2) : 0; }
@@ -608,6 +610,18 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (rx == 0) ori(AT, AT, im); else if (rx == 1) andi(AT, AT, im); else xori(AT, AT, im);
             if (!sz) { fence(); jal(jit_setccr); nop(); return; }
             set_sr(i->pc + i->len, cyc_after); return;
+        }
+        if (op & 0x100 && m == 1) {             // MOVEP: every second byte
+            int cnt = sz & 1 ? 4 : 2; a.base = AR(n); a.off = (s16)code16(xpc); a.io = 0; a.post = -1;
+            if (mask_now) { clear_top(A0, a.base); a.base = A0; }
+            if (a.off > 32760) { addiu(A0, a.base, a.off); a.base = A0; a.off = 0; }
+            for (int k = 0; k < cnt; k++, a.off += 2) {
+                int by = 8 * (cnt - 1 - k);
+                if (sz & 2) { int v = DR(rx); if (by) srl(v = V0, DR(rx), by); store(v, &a, 0); }
+                else { load(V1, &a, 0); andi(V1, V1, 0xff); if (!k) move(V0, V1); else { sll(V0, V0, 8); or_(V0, V0, V1); } }
+            }
+            if (!(sz & 2)) to_dreg(rx, V0, cnt / 2);
+            return;
         }
         if (op & 0x100 || rx == 4) {            // bit operations
             int dyn = op & 0x100, bit = 0;
@@ -890,7 +904,21 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (logic) set_logic(V1, sz, 0, need);
         to_dreg(rx, V1, sz); return;
     }
-    case 14: {                                  // shifts of Dn
+    case 14: {
+        if (sz == 3) {                          // a word in memory, by one
+            int left = op >> 8 & 1, type = rx & 3; a = ea_addr(ea, 1, A0); load(V0, &a, 1);
+            if (left) {
+                sll(V1, V0, 1); if (type == 2) or_(V1, V1, FX); else if (type == 3) { srl(AT, V0, 31); or_(V1, V1, AT); }
+            } else if (type == 0) sra(V1, V0, 1);
+            else { andi(V1, V0, 0xffff); srl(V1, V1, 1); if (type > 1) { sll(AT, type == 2 ? FX : V0, 15); or_(V1, V1, AT); } }
+            if (need & (fC | (type == 3 ? 0 : fX))) {
+                int t = need & fC ? FC : FX; if (left) srl(t, V0, 31); else andi(t, V0, 1);
+                if (type != 3 && (need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR);
+            }
+            if (need & fV) { if (left && type == 0) { xor_(FV, V0, V1); sll(FV, FV, 16); } else or_(FV, ZR, ZR); }
+            store(V1, &a, 1); set_nz(V1, 1, 0, need); post(&a); return;
+        }
+        // shifts of Dn
         int type = op >> 3 & 3, left = op >> 8 & 1, c = rx ? rx : 8, bits = 8 << sz, cf = need & (fC | fX);
         int ct = need & fC ? FC : FX; d = DR(n);
         if (op & 0x20 && type == 3) {           // rolling by a register: 32 bits of the same, over and over
@@ -1210,6 +1238,13 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
     flush_icache(start, (u8 *)cp - (u8 *)start);
     block_t **h = &hash[pc >> 1 & (HASH - 1)]; b->next = *h; *h = b; jit_blocks++; jit_middles++; added(b); return b;
 }
+// Loops that wait, of the kinds that idle_loop() doesn't know (wait.c). One is found from where the 68000 is at the end of the
+// shown lines, picture after picture; a place that each of its turns jumps to is made again with a call to jit_wait in front.
+#define WAITS 32
+extern void jit_wait(void);
+#define TURNS 8
+static struct { u32 pc; u16 rest; } waits[WAITS]; static wait_t turn[TURNS]; static int nwaits; static u8 wait_known[1024];
+static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
     again: take_room();
@@ -1227,7 +1262,7 @@ static block_t *compile(u32 pc) {
             if (tgt == pc) break;
         }
     }
-    if (!in_ram && !single && n >= 4) { block_t *in = enter_middle(pc, t, n); if (in) return in; }
+    if (!in_ram && !single && n >= 4 && wait_no(pc) == nwaits) { block_t *in = enter_middle(pc, t, n); if (in) return in; }
     if (hunt && !in_ram && !single) for (int k = 0; k < n; k++) hunt_in(&t[k]);
     int tail = t[n - 1].kind;
     // flags, from the end backwards
@@ -1253,7 +1288,7 @@ static block_t *compile(u32 pc) {
         if (fz) { t[k - 1].need = live & t[k - 1].sets; }
     }
 
-    block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->redo = 0;
+    block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->redo = b->idle = 0;
     u32 *start = cp; block_pc = pc | single; nexits = 0; last_mem = 0; is_logic = 0; fused = 0;
 #define FITS(words) if (cp_end - cp < (words) + 96) goto again_next      // (nothing is written over the end: other code may be there)
     if (in_ram) {
@@ -1280,6 +1315,7 @@ static block_t *compile(u32 pc) {
         patch(over, cp);
     }
     block_code = cp; if (!in_ram) b->code = cp;
+    if (nwaits && !single && wait_no(pc) < nwaits) { li(AT, pc); jal(jit_wait); nop(); }
     // the last instruction must find clocks left, as if they were counted one by one
     int first = 1; b->first = 1; if (!single) for (int k = 0; k < n - 1; k++) first += t[k].cyc + (t[k].kind == K_STEP ? 134 : t[k].dyn);
     b->first = first; u32 *miss = cp + (first > 1);
@@ -1351,7 +1387,7 @@ static block_t *compile(u32 pc) {
     }
     look_at(pend, AT);
     if (tail == K_NORMAL || tail == K_STEP || tail == K_COND) emit_exit(p, cyc);
-    int idle = tail != K_STEP && idle_loop(t, n);
+    int idle = b->idle = tail != K_STEP && !single && idle_loop(t, n);
     int nbulk = tail == K_COND && !single ? bulk_find(t, n) : 0; if (nbulk) bulk[0] = (cyc - 2) << 16 | first;
     for (int k = 0; k < nexits; k++) {
         FITS(0); patch(exits[k].at, cp);
@@ -1565,6 +1601,36 @@ static void again_later(block_t *b) {
     u32 *old = b->code, *save = cp, *t = new_thunk(old); cp = t; li(AT, b->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(t, 16);
     old[0] = 2u << 26 | ((u32)t >> 2 & 0x3ffffff); old[1] = 0; flush_icache(old, 8);
 }
+// at such a place: 1 if the 68000 isn't there any more
+int jit_wait_c(u32 pc) {
+    static u32 r[16], was; int k = wait_no(pc); s32 c = cpu68k.cycles; if (k == nwaits) return 0;
+    wait_t *w = &turn[k % TURNS]; int known = w->pc == pc && w->len;
+    if (known && c <= w->len) return 0;
+    if (!known || memcmp(w->r, cpu68k.r, sizeof r)) {
+        if (was != pc || memcmp(r, cpu68k.r, sizeof r)) { was = pc; memcpy(r, cpu68k.r, sizeof r); return 0; }
+        if (waits[k].rest) { waits[k].rest--; return 0; }
+    }
+    cpu68k.pc = pc; int v = wait_skip(w); if (!v) waits[k].rest = 100;
+    return cpu68k.pc != pc || cpu68k.cycles <= 0;
+}
+static int look_rest, look_fails;
+#define KNOWN(pc) wait_known[(pc) >> 1 & 1023]
+void jit_wait_sample(void) {
+    u32 pc = cpu68k.pc; md_look = 0;
+    if (look_rest) look_rest--; else if (nwaits < WAITS && KNOWN(pc) != (u8)(pc >> 11 | 1)) md_look = 1;
+}
+void md_looks(void) {
+    static u32 tr[WAIT_STEPS][2]; static wait_t w; wait_trace = tr; w.len = 0; int v = wait_skip(&w), n = wait_steps; wait_trace = 0;
+    if (v <= 0) { look_rest = 4 << look_fails; if (look_fails < 4) look_fails++; return; }
+    look_fails = 0; u32 top = 0, best = 0; for (int k = 0; k < n; k++) { KNOWN(tr[k][0]) = tr[k][0] >> 11 | 1; if (tr[k][1] > top) top = tr[k][1]; }
+    for (int k = 0; k < n; k++) {
+        u32 pc = tr[k][0], from = tr[k ? k - 1 : n - 1][0]; if (tr[k][1] != top || (pc > from && pc <= from + 10) || (best && pc >= best)) continue;
+        int m = 0; for (int q = 0; q < n; q++) m += tr[q][0] == pc; if (m == 1) best = pc;
+    }
+    if (!best || wait_no(best) < nwaits) return;
+    block_t *b = find(best); if (b && b->idle) return;      // (it can do that by itself)
+    waits[nwaits].pc = best; waits[nwaits++].rest = 0; if (b) again_later(b);
+}
 // one of the adds of look_at() trapped: out of here, before the address is used
 extern u32 jit_x[];
 static void bad_top(u32 *site) {
@@ -1651,6 +1717,7 @@ static void tlb_set(int i, u32 mask, u32 hi, u32 lo0, u32 lo1) {
 // a piece of the cartridge shows something else from now on; 0: accesses go to bus_r8 and the like
 void jit_window(int w, const void *at) {
     if (win_blocks[w] && at != win[w]) jit_want_flush = 1;
+    for (int k = 0; k < TURNS; k++) turn[k].len = 0;
     win[w] = at; near_win = ~0; if (jit_paged()) { jit_page_window(w, at); return; }
     u32 p = at ? PhysicalAddr(at) : 0; disable_interrupts();
     tlb_set(2 + w, 0x7e000, w * 0x80000, at ? LO(p, 0) : 1, at ? LO(p + 0x40000, 0) : 1);

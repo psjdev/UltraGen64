@@ -30,6 +30,8 @@ Controllers 1 and 2 work, as six-button pads.
 
 - The 68000 and the Z80 are translated to the N64's machine code, most of it before the game starts, the rest as it runs. Every instruction keeps its
   original clock count, and interrupts and chip accesses happen on the clock they should.
+- A game that waits for the next picture does so in a loop. Such loops are found while the game runs, and the turns in which
+  nothing can change are left out (`src/wait.c`): about half of the 68000's time in many games. All that happens stays the same.
 - The RSP draws the picture (both planes, window, sprites, line and column scroll, shadow and highlight) and computes
   the FM sound, six channels at the original 53,267 samples a second. The RDP puts the picture together with its colours.
 - Cartridges above 2 MB stay where they are; 4 KB pieces are fetched when the game reads them, so that there is memory left
@@ -46,26 +48,26 @@ Controllers 1 and 2 work, as six-button pads.
 
 | Test game | Processor, average | RSP, average | Pictures dropped |
 |---|---|---|---|
-| 1 processor | 33% | 40% | 0 of 368 |
-| 2 copying | 48% | 37% | 0 of 245 |
-| 3 80 sprites | 32% | 72% | 0 of 245 |
-| 4 line scroll | 31% | 34% | 0 of 244 |
-| 5 column scroll | 36% | 67% | 0 of 242 |
-| 6 line interrupts, one on every line | 77% | 34% | 0 of 250 |
-| 7 shadow and light | 29% | 70% | 0 of 242 |
-| 8 game | 41% | 42% | 0 of 484 |
-| 9 all at once | 59% | 85% | 0 of 244 |
-| 10 3D road | 90% | 42% | 10 of 241 |
-| 11 3D hall | 69% | 41% | 0 of 242 |
-| 12 tilting | 41% | 73% | 0 of 242 |
-| 13 fire and arms | 46% | 51% | 0 of 242 |
-| 14 searchlight | 75% | 45% | 0 of 243 |
-| 15 chase | 95% | 46% | 20 of 259 |
-| 16 rotation | 50% | 53% | 0 of 243 |
-| 17 more colours | 30% | 83% | 0 of 242 |
+| 1 processor | 35% | 40% | 0 of 368 |
+| 2 copying | 47% | 37% | 0 of 244 |
+| 3 80 sprites | 33% | 72% | 0 of 246 |
+| 4 line scroll | 32% | 34% | 0 of 245 |
+| 5 column scroll | 33% | 49% | 0 of 243 |
+| 6 line interrupts, one on every line | 79% | 34% | 0 of 251 |
+| 7 shadow and light | 29% | 69% | 0 of 243 |
+| 8 game | 42% | 42% | 0 of 485 |
+| 9 all at once | 57% | 84% | 0 of 245 |
+| 10 3D road | 91% | 42% | 4 of 242 |
+| 11 3D hall | 79% | 40% | 0 of 243 |
+| 12 tilting | 43% | 73% | 0 of 243 |
+| 13 fire and arms | 49% | 51% | 0 of 243 |
+| 14 searchlight | 78% | 45% | 0 of 244 |
+| 15 chase | 85% | 45% | 0 of 260 |
+| 16 rotation | 52% | 53% | 0 of 244 |
+| 17 more colours | 30% | 82% | 0 of 243 |
 
-Parts 10 to 17 are new. A real Genesis drops nothing in any part; the road and the chase are still too
-much for this emulator.
+A real Genesis drops nothing in any part. Here the road loses four the first time
+round, and nothing the second time.
 
 Real games, played by a robot that presses buttons for about half a minute: 22 of 38 demanding games drop nothing, among
 them Comix Zone and Thunder Force IV; 12 drop 1 to 5 pictures. Not good enough yet: Alien Soldier about 30 as its first stage

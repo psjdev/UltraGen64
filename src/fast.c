@@ -74,3 +74,28 @@ int fast_zsb(u32 *x) {
     u8 *p = &z80_ram[x[0] & 0x1fff], v = x[1]; if (*p != v) { if (p[0x2000]) return 0; *p = v; }      // (the marks of its translated code lie behind it)
     cpu68k.cycles--; return 1;
 }
+// The controllers, as pad_r() and io_w() in md.c have them, but for four on an adapter: some games ask for them all the time.
+static inline __attribute__((always_inline)) u32 pad_time(void) { return md.frames * (u32)(LINES * MCLK_LINE) + TO_MCLK(md.slice_end - md.held - cpu68k.cycles); }
+#define PAD_PORT(a) (((a) >> 1 & 0x7fff) - 1)       // 0, 1: a pad's lines
+static inline __attribute__((always_inline)) int pad_read(u32 *x, int sign) {
+    u32 p = PAD_PORT(x[0]), ctrl, data, v = 0x7f; if (p > 1 || md.tap || md.pad_low[p]) return 0;
+    ctrl = md.pad_ctrl[p]; data = md.pad_data[p];
+    if (p < md.npads) {
+        u32 b = ~md.pad[p]; int n = md.pad_th[p] >> 1; if (n && (md.three || pad_time() - md.pad_t[p] > 90000)) n = 0;
+        if (((data & ctrl) | ~ctrl) & 0x40) v = 0x40 | (n == 3 ? (b >> 8 & 15) | (b & 0x30) : b & 0x3f);
+        else { v = (b >> 2 & 0x30) | (b & 3); if (n == 2) v &= 0x30; else if (n == 3) v |= 15; }
+    }
+    v = (v & ~ctrl) | (data & (ctrl | 0x80)); x[1] = sign ? (u32)(s8)v : v; return 1;
+}
+int fast_plb(u32 *x) { return pad_read(x, 1); }
+int fast_plbu(u32 *x) { return pad_read(x, 0); }
+int fast_psb(u32 *x) {
+    u32 p = PAD_PORT(x[0]), v = x[1] & 0xff, ctrl, n, th; if (p > 1 || md.tap) return 0;
+    md.pad_data[p] = v; ctrl = md.pad_ctrl[p]; th = ((v & ctrl) | ~ctrl) >> 6 & 1; n = md.pad_th[p];
+    if ((n ^ th) & 1 || n > 1) {
+        u32 t = pad_time(); if (t - md.pad_t[p] > 90000) n &= 1;
+        if (th && !(n & 1)) { if (n < 8) n += 2; md.pad_t[p] = t; }
+        md.pad_th[p] = (n & ~1) | th;
+    }
+    return 1;
+}

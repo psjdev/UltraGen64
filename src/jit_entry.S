@@ -197,6 +197,22 @@ jit_interp:
     jr ra
     nop
 
+# in front of a place that a waiting loop comes back to (wait.c), at = the place
+    .globl jit_wait
+jit_wait:
+    sw ra, X_RET(sp)
+    SAVE68
+    SAVET
+    jal jit_wait_c
+    move a0, AT
+    lw ra, X_RET(sp)
+    LOAD68
+    LOADT
+    bnez v0, jit_leave_nopc
+    nop
+    jr ra
+    nop
+
 # the status register: from at (v1: an interrupt may come in now, or anything else that C has to look at), and to at
 #define SUPER (CTX + 0x60)
 #define TRACE (CTX + 0x61)
@@ -607,8 +623,8 @@ jit_s_sw:
     b slow_in
     addiu AT, AT, %lo(jit_c_sw)
 
-# bytes of the Z80's memory, which games fill and unpack in by the thousand
-    .macro FAST_Z name, fn, slow, ld, st
+# bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
+    .macro FAST_Z name, fn, pad, slow, ld, st
     .globl \name
 \name:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
@@ -619,9 +635,17 @@ jit_s_sw:
     srl v0, AT, 16
     andi v0, v0, 0xff
     sw ra, X_RET(sp)
-    bne v0, v1, 9f
+    bne v0, v1, 8f
     sw fp, CYC(sp)
     jal \fn
+    addiu a0, sp, X_ADDR
+    bnez v0, fast_out
+    nop
+    b 9f
+8:  addiu v0, v0, -1
+    bne v0, v1, 9f              # the controllers, at A10002 to A10005
+    nop
+    jal \pad
     addiu a0, sp, X_ADDR
     bnez v0, fast_out
     nop
@@ -629,9 +653,9 @@ jit_s_sw:
     b slow_in
     addiu AT, AT, %lo(\slow)
     .endm
-    FAST_Z jit_s_lb,  fast_zlb, jit_c_lb, "lb $3, 0($2)"
-    FAST_Z jit_s_lbu, fast_zlbu, bus_r8, "lbu $3, 0($2)"
-    FAST_Z jit_s_sb,  fast_zsb, jit_c_sb, "", "sb $3, 0($2)"
+    FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
+    FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
+    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)"
 
     .section .text.jit_cold, "ax", @progbits
 # TLB trap: copied to 0x80000000. Memory without a mapping is the Genesis' I/O.

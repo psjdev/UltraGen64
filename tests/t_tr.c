@@ -9,7 +9,7 @@
 #ifndef FRAMES
 #define FRAMES 100
 #endif
-static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2100] __attribute__((aligned(16)));
+static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 static int quiet;
 static u32 rh(void) { u32 h = 7; for (int i = 0; i < 16; i++) h = h * 31 + cpu68k.r[i]; return h; }
 #define LOGC(P) P("R %06x %d %08x sr %04x in %d irq %d dma %d vs %x\n", (int)cpu68k.pc & 0xffffff, (int)cpu68k.cycles, (int)rh(), (int)m68k_get_sr() & 0xff00, (int)cyc0, (int)cpu68k.irq, (int)vdp.dma_end, vdp.code << 16 | vdp.addr)

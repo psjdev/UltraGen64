@@ -56,6 +56,9 @@ jit_idle_c
 ctrl_w
 reg_w
 sat_write
+fast_plb
+fast_plbu
+fast_psb
 dma_68k
 dma_time
 dac_run_to

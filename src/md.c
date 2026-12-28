@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "md.h"
+#include "wait.h"
 #include "z80.h"
 md_t md;
 
@@ -113,9 +114,10 @@ void z80_area_w(u32 a, u32 v) {
 }
 u32 bus_r8(u32 a) {
     a &= 0xffffff;
-    if (a >= 0xe00000) return md.ram[a & 0xffff];
-    if (md.sram_on && a - md.sram_start <= md.sram_end - md.sram_start) return md.sram[(a - md.sram_start) & 0xffff];
-    if (a < 0x400000) { const u8 *w = md.win[a >> 19]; return w ? w[a & 0x7ffff] : mdcart_r8(a); }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a); return md.ram[a & 0xffff]; }
+    if (md.sram_on && a - md.sram_start <= md.sram_end - md.sram_start) { spy_bad = 1; return md.sram[(a - md.sram_start) & 0xffff]; }
+    if (a < 0x400000) { const u8 *w = md.win[a >> 19]; if (w) return w[a & 0x7ffff]; spy_bad = 1; return mdcart_r8(a); }
+    if (spy) return spy_on(0, a, 0);
     if (a >= 0xc00000) { u32 v = vdp_read(a & 0x1e); return a & 1 ? v & 0xff : v >> 8; }
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a);
     if ((a & 0xffff00) == 0xa10000) return io_r(a);
@@ -131,8 +133,9 @@ u32 bus_r8(u32 a) {
 #endif
 u32 bus_r16(u32 a) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) return BE16(md.ram + (a & 0xffff));
-    if (a < 0x400000 && !(md.sram_on && a >= md.sram_start && a <= md.sram_end)) { const u8 *w = md.win[a >> 19]; if (w) return BE16(w + (a & 0x7ffff)); return mdcart_r8(a) << 8 | mdcart_r8(a + 1); }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a), spy_ram(a + 1); return BE16(md.ram + (a & 0xffff)); }
+    if (a < 0x400000 && !(md.sram_on && a >= md.sram_start && a <= md.sram_end)) { const u8 *w = md.win[a >> 19]; if (w) return BE16(w + (a & 0x7ffff)); spy_bad = 1; return mdcart_r8(a) << 8 | mdcart_r8(a + 1); }
+    if (spy && a >= 0x400000) return spy_on(2, a, 0);
     if (a >= 0xc00000) return vdp_read(a & 0x1f);
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a) * 0x101;
     if ((a & 0xffff00) == 0xa11100) return bus_r8(a) << 8 | 0x71;
@@ -152,8 +155,9 @@ __attribute__((noinline, cold)) void sram_show(int on) {
 }
 void bus_w8(u32 a, u32 v) {
     a &= 0xffffff;
-    if (a >= 0xe00000) { md.ram[a & 0xffff] = v; return; }
-    if (a < 0x400000) { if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19]) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a); md.ram[a] = v; return; }
+    if (spy && a >= 0x400000) { spy_on(1, a, v); return; }
+    if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19]) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
     if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v * 0x101); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v); return; }
@@ -167,9 +171,10 @@ void bus_w8(u32 a, u32 v) {
 }
 void bus_w16(u32 a, u32 v) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) { a &= 0xffff; md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a), spy_ram(a + 1); md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
+    if (spy && a >= 0x400000) { spy_on(3, a, v); return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v); return; }
-    if (a < 0x400000 && !md.sram_on && a >= 0x200000) { mdcart_w(a, v, 2); return; }
+    if (a < 0x400000 && !md.sram_on && a >= 0x200000) { spy_bad = 1; mdcart_w(a, v, 2); return; }
     if (a < 0x400000) { bus_w8(a, v >> 8); bus_w8(a + 1, v & 0xff); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v >> 8); return; }
     if ((a & 0xffff00) == 0xa10000) { io_w(a, v & 0xff); return; }
@@ -244,10 +249,18 @@ __attribute__((weak)) void md_lines(int h, u32 vb) {
         run_to(to);
     }
 }
+u8 md_look; __attribute__((weak)) void md_looks(void) {}
+static __attribute__((noinline, cold)) void look(int h, u32 vb) {
+    md_look = 0; md_lines(h, vb - 5000); u32 at = pos68(), end = vb;
+    if (vdp.reg[0] & 0x10 && vdp.hc_line + vdp.hc <= h) { u32 t = AT68((vdp.hc_line + vdp.hc) * MCLK_LINE - (MCLK_LINE - X_COUNT)); if (t < end) end = t; }
+    if (at >= end || md.irq_late) return;
+    md.held = 0; md.slice_end = end; cpu68k.cycles = end - at; cpu68k.irq = vdp_irq(); md_looks();
+}
 void md_frame(void) {
     vdp_frame_start();
     int h = frame->height; u32 vb = AT68(h * MCLK_LINE + X_VINT);
     md.slice_end = carry; md.held = 0; cpu68k.cycles = 0;
+    if (md_look) look(h, vb);
     md_lines(h, vb);
     vdp_frame_end();
     z80_sync(h * MCLK_LINE);
