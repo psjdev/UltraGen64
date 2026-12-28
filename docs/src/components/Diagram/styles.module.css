@@ -1,0 +1,100 @@
+.figure {
+  margin: 1.75rem 0;
+  border: 1px solid var(--ug-rule);
+  border-radius: 6px;
+  background: var(--ug-panel);
+}
+
+.wide,
+.narrow {
+  padding: 1.25rem 1rem;
+  overflow-x: auto;
+}
+
+.wide svg,
+.narrow svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.narrow {
+  display: none;
+}
+
+.narrow svg {
+  max-width: none !important;
+}
+
+.caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 1rem;
+  border-top: 1px solid var(--ug-rule);
+  font-size: 0.875rem;
+  color: var(--ug-quiet);
+}
+
+.enlarge {
+  flex: none;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--ug-rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ifm-color-content);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.enlarge:hover {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+
+.dialog {
+  width: min(96vw, 1500px);
+  max-width: none;
+  max-height: 94vh;
+  padding: 0;
+  border: 1px solid var(--ug-rule);
+  border-radius: 6px;
+  background: var(--ug-panel);
+  color: var(--ifm-color-content);
+}
+
+.dialog::backdrop {
+  background: rgb(10 12 28 / 65%);
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--ug-rule);
+  background: var(--ug-panel);
+}
+
+.large {
+  padding: 1.5rem;
+}
+
+.large svg {
+  display: block;
+  width: 100% !important;
+  max-height: 78vh;
+}
+
+@media (max-width: 720px) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: block;
+  }
+}

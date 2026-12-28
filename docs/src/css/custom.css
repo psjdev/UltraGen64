@@ -1,0 +1,183 @@
+/* Colours come from the test game's own picture: its sky, bricks, grass and coins. In every diagram a colour stands for
+   one chip, see the end of this file. */
+:root {
+  --ug-sky: #2347d5;
+  --ug-brick: #c2441c;
+  --ug-grass: #1d7f45;
+  --ug-coin: #946200;
+  --ug-panel: #ffffff;
+  --ug-rule: #d5d9ea;
+  --ug-quiet: #5a6080;
+
+  --ifm-color-primary: #2347d5;
+  --ifm-color-primary-dark: #1f40c0;
+  --ifm-color-primary-darker: #1e3cb5;
+  --ifm-color-primary-darkest: #183195;
+  --ifm-color-primary-light: #375adf;
+  --ifm-color-primary-lighter: #4364e1;
+  --ifm-color-primary-lightest: #6580e7;
+  --ifm-background-color: #f8f9fd;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-color-content: #1b1f38;
+  --ifm-heading-color: #12152b;
+  --ifm-font-family-base: 'IBM Plex Sans', system-ui, sans-serif;
+  --ifm-font-family-monospace: 'IBM Plex Mono', ui-monospace, monospace;
+  --ifm-heading-font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
+  --ifm-heading-font-weight: 700;
+  --ifm-line-height-base: 1.65;
+  --ifm-code-font-size: 88%;
+  --ifm-global-radius: 5px;
+  --ifm-navbar-shadow: none;
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-border-color: var(--ug-rule);
+  --ifm-toc-border-color: var(--ug-rule);
+  --docusaurus-highlighted-code-line-bg: rgb(35 71 213 / 10%);
+}
+
+[data-theme='dark'] {
+  --ug-sky: #93aaff;
+  --ug-brick: #ff9268;
+  --ug-grass: #6fd396;
+  --ug-coin: #f0c04e;
+  --ug-panel: #1a1e38;
+  --ug-rule: #343a60;
+  --ug-quiet: #a5abca;
+
+  --ifm-color-primary: #93aaff;
+  --ifm-color-primary-dark: #6c8bff;
+  --ifm-color-primary-darker: #587bff;
+  --ifm-color-primary-darkest: #1d4cff;
+  --ifm-color-primary-light: #bac9ff;
+  --ifm-color-primary-lighter: #ced9ff;
+  --ifm-color-primary-lightest: #ffffff;
+  --ifm-background-color: #12152b;
+  --ifm-background-surface-color: #171b33;
+  --ifm-color-content: #e4e7f6;
+  --ifm-heading-color: #ffffff;
+  --docusaurus-highlighted-code-line-bg: rgb(147 170 255 / 15%);
+}
+
+.navbar {
+  border-bottom: 1px solid var(--ug-rule);
+}
+
+.navbar__title {
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.25rem;
+}
+
+.theme-doc-markdown {
+  max-width: 50rem;
+}
+
+.markdown h1:first-child {
+  --ifm-h1-font-size: 2.6rem;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.markdown table {
+  display: table;
+  width: 100%;
+  font-size: 0.94rem;
+}
+
+.markdown table thead tr {
+  border-bottom: 2px solid var(--ug-rule);
+}
+
+.markdown table th,
+.markdown table td {
+  border-width: 0 0 1px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th[style*='right'],
+.markdown td[style*='right'] {
+  font-variant-numeric: tabular-nums;
+  text-align: right !important;
+}
+
+@media (max-width: 720px) {
+  .markdown table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* ---- diagrams (Pele) ---- */
+.pele {
+  --pele-font: 'IBM Plex Sans', system-ui, sans-serif;
+  --pele-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --pele-bg: var(--ug-panel);
+  --pele-fg: var(--ifm-color-content);
+  --pele-muted: var(--ug-quiet);
+  --pele-line: var(--ug-quiet);
+  --pele-surface: var(--ifm-background-color);
+  --pele-surface-alt: var(--ifm-background-color);
+  --pele-border: var(--ug-quiet);
+  --pele-accent: var(--ug-sky);
+  --pele-bold-weight: 600;
+  --pele-radius: 3px;
+}
+
+/* md: a Genesis chip or what the game sees; cpu, rsp, rdp: the N64's; mem: something kept in memory */
+.pele .md { --chip: var(--ug-quiet); }
+.pele .cpu { --chip: var(--ug-sky); }
+.pele .rsp { --chip: var(--ug-brick); }
+.pele .rdp { --chip: var(--ug-grass); }
+.pele .mem { --chip: var(--ug-coin); }
+
+.pele :is(.md, .cpu, .rsp, .rdp, .mem) > :is(rect, path, polygon, circle, ellipse) {
+  fill: color-mix(in srgb, var(--chip) 12%, var(--ug-panel));
+  stroke: var(--chip);
+  stroke-width: 1.5;
+}
+
+.pele .cpu > path + path,
+.pele .mem > path + path {
+  fill: none;
+}
+
+/* the same colours in running text */
+.chip {
+  display: inline-block;
+  padding: 0 0.45em;
+  border: 1.5px solid var(--chip);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--chip) 12%, var(--ug-panel));
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.chip--md { --chip: var(--ug-quiet); }
+.chip--cpu { --chip: var(--ug-sky); }
+.chip--rsp { --chip: var(--ug-brick); }
+.chip--rdp { --chip: var(--ug-grass); }
+.chip--mem { --chip: var(--ug-coin); }
+
+/* pictures of the test game: 320 x 224, sharp when enlarged */
+.shot {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.shots figure {
+  margin: 0;
+}
+
+.shots figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--ug-quiet);
+}

@@ -1,0 +1,75 @@
+import {themes as prismThemes} from 'prism-react-renderer';
+import type {Config} from '@docusaurus/types';
+import type * as Preset from '@docusaurus/preset-classic';
+import diagrams from './src/plugins/diagrams.mjs';
+
+const REPO = 'https://github.com/psjdev/ultragen64';
+// Links to the repository lead nowhere for visitors as long as it is private. Set this once it is public.
+const REPO_IS_PUBLIC = false;
+
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;     // set by Vercel
+
+const config: Config = {
+  title: 'UltraGen64',
+  tagline: "A Genesis emulator written for the Nintendo 64's own chips",
+  favicon: 'img/logo.svg',
+  url: host ? `https://${host}` : 'http://localhost:3000',
+  baseUrl: '/',
+  future: {v4: true, faster: false},
+  onBrokenLinks: 'throw',
+  onBrokenAnchors: 'throw',
+  markdown: {hooks: {onBrokenMarkdownLinks: 'throw', onBrokenMarkdownImages: 'throw'}},
+  i18n: {defaultLocale: 'en', locales: ['en']},
+
+  presets: [
+    [
+      'classic',
+      {
+        docs: {
+          path: 'content',
+          routeBasePath: 'docs',
+          sidebarPath: './sidebars.ts',
+          beforeDefaultRemarkPlugins: [diagrams],
+          editUrl: REPO_IS_PUBLIC ? `${REPO}/edit/main/docs/` : undefined,
+        },
+        blog: false,
+        theme: {
+          customCss: [
+            '@fontsource/ibm-plex-sans/latin-400.css',
+            '@fontsource/ibm-plex-sans/latin-400-italic.css',
+            '@fontsource/ibm-plex-sans/latin-600.css',
+            '@fontsource/ibm-plex-sans-condensed/latin-700.css',
+            '@fontsource/ibm-plex-mono/latin-400.css',
+            './src/css/custom.css',
+          ].map((file) => (file.startsWith('@') ? require.resolve(file) : file)),
+        },
+      } satisfies Preset.Options,
+    ],
+  ],
+
+  themeConfig: {
+    colorMode: {respectPrefersColorScheme: true},
+    docs: {sidebar: {hideable: true}},
+    navbar: {
+      title: 'UltraGen64',
+      logo: {alt: '', src: 'img/logo.svg'},
+      items: [
+        {type: 'docSidebar', sidebarId: 'docs', label: 'Documentation', position: 'left'},
+        {to: '/docs/architecture/overview', label: 'Architecture', position: 'left'},
+        {to: '/docs/results', label: 'Results', position: 'left'},
+        ...(REPO_IS_PUBLIC ? [{href: REPO, label: 'GitHub', position: 'right' as const}] : []),
+      ],
+    },
+    footer: {
+      copyright:
+        'UltraGen64 is free software under the GPL-3.0. No games are included. Genesis, Mega Drive and Nintendo 64 are trademarks of their owners, who have no part in this project.',
+    },
+    prism: {
+      theme: prismThemes.github,
+      darkTheme: prismThemes.dracula,
+      additionalLanguages: ['bash', 'c', 'armasm'],
+    },
+  } satisfies Preset.ThemeConfig,
+};
+
+export default config;
