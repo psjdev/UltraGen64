@@ -27,9 +27,9 @@ class Model:
         c=np.asarray(c,float)
         def f(p): q=(p-c)@R; return np.maximum(np.hypot(np.hypot(q[...,0],q[...,1])-r,q[...,2]/flat)*min(1,flat)-t,q[...,0]-upto)
         return s.add(f,mat,c,r+t*max(1,flat),paint and (lambda p: paint((p-c)@R)))
-    def ear(s,c,h,w,t,mat,R=ID):      # a pointed leaf: h high along the local y axis, w wide to each side of its foot, t thick
+    def ear(s,c,h,w,t,mat,R=ID,b=1.9,t1=1.):      # a leaf: h high along the local y axis, w wide to each side of its foot, t thick, its sides curved (b) towards a tip t1 wide
         c=np.asarray(c,float)
-        def f(p): q=(p-c)@R/(t/w,1,1); u=np.clip(q[...,1]/h,0,1); return (np.sqrt(q[...,0]**2+(q[...,1]-u*h)**2+q[...,2]**2)-(w+(.8-w)*u))*t/w
+        def f(p): q=(p-c)@R/(t/w,1,1); u=np.clip(q[...,1]/h,0,1); return (np.sqrt(q[...,0]**2+(q[...,1]-u*h)**2+q[...,2]**2)-(t1+(w-t1)*(1-u**b)))*t/w*.85
         return s.add(f,mat,c+R@V(0,h/2,0),h/2+w)
     def turn(s,R,at=(0,0,0)):       # the whole model
         at=np.asarray(at,float); old=s.parts; s.parts=[]
@@ -38,7 +38,7 @@ class Model:
     def dist(s,p,which=False):
         best=np.full(len(p),1e9); w=np.zeros(len(p),int); last=None
         for i,(f,m,pt,c,r,k) in enumerate(s.parts):
-            d=np.linalg.norm(p-c,axis=-1)-r; near=d<np.minimum(best,4.+k)
+            d=np.linalg.norm(p-c,axis=-1)-r; near=d<np.minimum(best+k,4.+k)
             if near.any(): d[near]=f(p[near])
             if k: h=np.clip(.5+.5*(best-d)/k,0,1); n=d<best; best=np.where(np.abs(best-d)<k,best+(d-best)*h-k*h*(1-h),np.minimum(best,d)); w[n]=i
             else: n=d<best; best=np.where(n,d,best); w[n]=i
