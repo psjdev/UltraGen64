@@ -15,6 +15,12 @@ void md_run68k(s32 cycles) { jit_run(cycles); }
 static int quiet;
 void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
 static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
+static void play(int i) {           // the same as tests/host.c with ROBOT set
+#ifdef ROBOT
+    u32 n = i + 1, k = n & 127; md.pad[0] = n < 1500 ? k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0
+        : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
+#endif
+}
 int main(void) {
     debug_init_isviewer();
     // all of it: many a header tells less than there is
@@ -29,10 +35,10 @@ int main(void) {
     memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
     // once without looking: the first time through, a few places cost some clocks more or less until the
     // translator knows them
-    quiet = 1; for (int i = 0; i < FRAMES; i++) { md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
+    quiet = 1; for (int i = 0; i < FRAMES; i++) { play(i); md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
     u32 tot = 0;
     for (int i = 0; i < FRAMES; i++) {
-        u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
+        play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
         int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
 
         debugf("F %d %08lx %08lx %d\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000));
