@@ -341,7 +341,7 @@ static APART void p_arms(void) {
 }
 // 14: a searchlight, drawn by the processor into RAM in every picture and sent whole; each of its lines is shown twice, and
 // upright stripes become a see-through pattern because every other line is moved by a dot
-enum { LC = 20, LR = 64 };
+enum { LC = 18, LR = 64 };
 static u8 lit[LR][2];       // first and last column in use on each line
 static inline void rowfill(u32 *d, s16 n, u32 v) { __asm__ volatile("1: move.l %2, (%0)\n lea 256(%0), %0\n dbf %1, 1b" : "+a"(d), "+d"(n) : "d"(v) : "memory", "cc"); }     // 256: a column of tiles
 static u16 colat[LC * 8 + 8]; static u8 width[32];      // where the column of a dot is
@@ -372,15 +372,17 @@ static APART void beam(s16 cx, s16 cy, s16 r, s16 foot) {
     disc(row, old, cx, 1 - half, half, l, dl, rr, dr); ray(buf.l + cy + half, lit[cy + half], l + dl * half, dl, rr + dr * half, dr, n - half);
 }
 static APART void p_light(void) {
-    clear(13); load(city, T_BG, N_CITY); map(PA, 0, 16, 32, 12, citymap, T_BG); map(PA, 32, 16, 32, 12, citymap, T_BG); CTRL = 0x8f02; for (int y = 0; y < LR / 8; y++) { CTRLL = VW(PB + (y * 64 + 10) * 2); for (int x = 0; x < LC; x++) DATA = P1 | (T_CUBE + x * (LR / 8) + y); }
-    for (int k = 0; k < 2; k++) { sky(rast[k], 0, 0, NIGHT); u16 *d = rast[k]; for (int y = 2; y < 226; y += 2) { *d++ = skies[NIGHT * 261 + y]; *d++ = (y >= 26 && y < 26 + LR * 2 ? (y - 26) >> 1 : 200) - y; } }
+    clear(13); load(city, T_BG, N_CITY); map(PA, 0, 16, 32, 12, citymap, T_BG); map(PA, 32, 16, 32, 12, citymap, T_BG); CTRL = 0x8f02; for (int y = 0; y < LR / 8; y++) { CTRLL = VW(PB + (y * 64 + 11) * 2); for (int x = 0; x < LC; x++) DATA = P1 | (T_CUBE + x * (LR / 8) + y); }
+    for (int k = 0; k < 2; k++) { sky(rast[k], 0, 0, NIGHT); u16 *d = rast[k]; for (int y = 2; y < 226; y += 2) { *d++ = skies[NIGHT * 261 + (y < 224 ? y : 0)]; *d++ = (y >= 26 && y < 26 + LR * 2 ? (y - 26) >> 1 : 200) - y; } }
     for (int y = 0; y < 224; y++) { hs[y * 2] = 0; hs[y * 2 + 1] = y & 1; } dma(hs, VW(HS), 448); for (int i = 0; i < LC * LR; i++) buf.l[i] = 0; static s16 star[16][2]; for (int i = 0; i < 16; i++) { star[i][0] = i * 83 + 20 & 319; star[i][1] = 20 + (i * 37 & 95); } for (int y = 0; y < LR; y++) lit[y][0] = LC; for (int k = 0; k < LC * 8 + 8; k++) colat[k] = (k >> 3) * LR * 4;
-    reg(11, 3); begin(13, "SEARCHLIGHT"); reg(7, 0); reg(10, 1); reg(0, 0x14);
+    dma(hero + IDLE * 1152ul, VW(T_HERO * 32), 576); posed = IDLE; reg(11, 3); begin(13, "SEARCHLIGHT"); reg(7, 0); reg(10, 1); reg(0, 0x14);
     for (int f = 0; f < FRAMES; f++) {
-        dma(buf.l, VW(T_CUBE * 32), LC * LR * 2); s16 cx = LC * 4 + (sine[(f + (f >> 1)) & 255] * 13 >> 5), cy = 26 + (sine[(f * 3 + 50) & 255] >> 3), r = 20 + (sine[f * 2 & 255] >> 5);
-        beam(cx, cy, r, LC * 4 - 2); hero_(136, 124, IDLE + (f + 4 >> 3 & 7), 0);     // a new pose in another picture than the numbers above: both do not fit into one blank
+        // a new pose every 8 pictures, sent to a place of its own in eight pieces: whole, it would not fit into the blank next to the light.
+        dma(hero + (IDLE + ((f >> 3) + 1 & 7)) * 1152ul + (f & 7) * 144, VW((f & 8 ? T_HERO : T_CUBE + LC * (LR / 8)) * 32 + (f & 7) * 144), 72);
+        dma(buf.l, VW(T_CUBE * 32), LC * LR * 2); s16 cx = LC * 4 + (sine[(f + (f >> 1)) & 255] * 11 >> 5), cy = 26 + (sine[(f * 3 + 50) & 255] >> 3), r = 20 + (sine[f * 2 & 255] >> 5);
+        beam(cx, cy, r, LC * 4 - 2); hero_(136, 124, posed, f & 8 ? T_CUBE + LC * (LR / 8) - T_HERO : 0);
         for (int i = 0; i < 5; i++) { s16 a = f * (i & 1 ? 2 : -2) + i * 110, x = (a & 511) - 80; spr_(x, 30 + i * 13 + (sine[(f * 3 + i * 50) & 255] >> 4), 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (i & 1 ? 0 : 0x800)); }
-        spr_(80 + cx - 12, 26 + cy * 2 - 16, 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (sine[(f + (f >> 1) + 64) & 255] < 0 ? 0x800 : 0));
+        spr_(88 + cx - 12, 26 + cy * 2 - 16, 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (sine[(f + (f >> 1) + 64) & 255] < 0 ? 0x800 : 0));
         for (int i = 0; i < 16; i++) spr_(star[i][0], star[i][1], 0, P2 | (T_SPR + S_STAR + 1 + ((f >> 3) + i & 3 ? 1 : 0)));
         next();
     }
@@ -393,10 +395,10 @@ static APART void p_chase(void) {
     clear(14); load(bg, T_CUBE, N_BGTOP); load(chase, T_BG, N_CHASE); load(roadspr + 30 * 32, T_SPR + 229, 20); load(roadspr + 50 * 32, T_CUBE + N_BGTOP, 36); map(PA, 0, 0, 64, 16, bgmap, P1 | T_CUBE); map(PB, 0, 0, 40, 12, chasemap, P3 | T_BG); map(PB, 0, 12, 40, 12, chasemap, P1 | T_BG);
     begin(14, "CHASE"); reg(7, 0); SR(0x2700); handler(hint2); SR(0x2300); reg(10, 0); static const s8 hop[16] = { 0, 1, 3, 4, 5, 5, 4, 3, 1, 0, 1, 2, 2, 1, 0, 0 };
     for (int f = 0; f < FRAMES; f++) {
-        hskip = 54; if (f == 1) reg(0, 0x14); dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; CTRLL = 0x40020010; DATA = 200; if (!(f & 1)) dma(rock + (f >> 1 & 7) * 2048ul, VW((T_SPR + S_MORE) * 32), 1024);
+        hskip = 54; if (f == 1) reg(0, 0x14); dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; CTRLL = 0x40020010; DATA = 198; if (f < 2) reg(1, f ? 0x74 : 0x34); if (!(f & 1)) dma(rock + (f >> 1 & 7) * 2048ul, VW((T_SPR + S_MORE) * 32), 1024);
         // entry n is for the blank after line 126 + n: it shows row n - 1 of the floor and fills the colours of row n
-        // the plane has 64 blank rows for the sky: they are moved down twice on the way
-        const u16 *z = chasez; u32 *l = clist[f & 1]; *l++ = 137ul << 16 | 63; *l++ = 0xc0620000; *l++ = (u32)floor; *l++ = 73ul << 16 | 7; *l++ = 0xc0620000; *l++ = (u32)floor; u16 pos = f * 15 >> 2, v = 73;
+        // the plane has 64 blank rows for the sky: they are moved down twice on the way, with a few rows to spare on both sides
+        const u16 *z = chasez; u32 *l = clist[f & 1]; *l++ = 140ul << 16 | 55; *l++ = 0xc0620000; *l++ = (u32)floor; *l++ = 85ul << 16 | 15; *l++ = 0xc0620000; *l++ = (u32)floor; u16 pos = f * 15 >> 2, v = 85;
         for (int s = 0; s < 96; s++) { *l++ = (u32)v << 16; *l++ = s & 1 ? 0xc0220000 : 0xc0620000; *l++ = (u32)(floor + (*z++ - pos & 63) * 16); v = s & 1 ? 96 - 128 : -128; }
         for (int i = 0; i < 3; i++) { *l++ = (u32)v << 16; *l++ = 0xc0220000; *l++ = (u32)floor; }
         hero_(136 + (sine[f * 2 & 255] >> 3), 174, FRONT + (f >> 2 & 7), 0); spr_(144 + (sine[f * 2 & 255] >> 3), 217, 12, P0 | (T_SPR + S_BLOB));

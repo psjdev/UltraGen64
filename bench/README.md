@@ -21,7 +21,7 @@ still needed for the work (average and highest; a picture has 262 lines) and how
 | 11 3D hall | floor and ceiling in perspective, by interrupts and line scroll, with pillars in front | 174 | 197 |
 | 12 tilting | a ship tilted by line and column scroll together, the hero walks its deck | 77 | 86 |
 | 13 fire and arms | two arms of ten balls each in 3D, in front of fire | 199 | 237 |
-| 14 searchlight | a beam drawn by the processor, dot by dot, and sent whole in every picture | 197 | 247 |
+| 14 searchlight | a beam drawn by the processor, dot by dot, and sent whole in every picture | 196 | 243 |
 | 15 chase | towards the eye; the floor is a still picture and all that moves is 15 new colours on every line | 82 | 91 |
 | 16 rotation | the whole ground turns: its map is made anew in every picture, 1,120 places | 172 | 245 |
 | 17 more colours | a layer of light and shadow sprites on a still picture: 138 colours at once, the palette has 64 | 24 | 31 |
