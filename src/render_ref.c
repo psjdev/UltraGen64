@@ -16,6 +16,11 @@ static u8 plane(const planes_t *p, u32 nt, u32 x, u32 y) {
 void frame_palettes(const frame_t *f, u16 (*out)[64]) {
     int k = 0; for (int p = 0; p < f->npals; p++) { memcpy(out[p], p ? out[p - 1] : f->pal0, 128); for (; k < f->nchanges && f->change[k].pal <= p; k++) out[p][f->change[k].i] = f->change[k].v; }
 }
+// a number for all colours of a picture, to compare builds with
+u32 frame_colours(const frame_t *f) {
+    u32 h = 2166136261u; for (int k = 0; k < 64; k++) h = (h ^ f->pal0[k]) * 16777619u; for (int k = 0; k < f->nchanges; k++) h = (h ^ (f->change[k].pal << 24 | f->change[k].i << 16 | f->change[k].v)) * 16777619u;
+    for (int l = 0; l < f->height; l++) h = (h ^ (f->line[l].pal << 8 | f->line[l].bg)) * 16777619u; return h;
+}
 // Columns begin where a pair of cells does; what is left of the first one has a height of its own.
 static u32 col_scroll(const frame_t *f, const line_t *t, int x, u32 hs, int b) {
     const u16 *v = f->cols[t->cols]; x -= -hs & 15; return x < 0 ? (t->flags & LF_H40 ? v[38] & v[39] : 0) : v[(x >> 4) * 2 + b];

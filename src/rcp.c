@@ -66,55 +66,66 @@ void rcp_fm_queue(s16 *out, int n) {
 void rcp_draw_start(void) { disable_interrupts(); if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
 
 // ---- the picture ----
-// Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower
-// half holds 2 KB), the palette lies in the upper half.
-static u64 lists[2][1200] __attribute__((aligned(16))); static u16 tluts[2][32 * 1024] __attribute__((aligned(16))); static int which;
+// Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower half holds 2 KB), the
+// palette lies in the upper half; between lines only what has changed of it is loaded.
+#define LIST 3300
+static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][32 * 1024] __attribute__((aligned(16))); static int which;
 u16 md_rgb[3][512];                     // colours for the screen by the Mega Drive's 9 bits: normal, shadow, highlight
 void rcp_colors(void) { for (int s = 0; s < 3; s++) for (int i = 0; i < 512; i++) md_rgb[s][i] = vdp_rgb555((i & 7) << 1 | (i & 0x38) << 2 | (i & 0x1c0) << 3, s); }
 #define IDX(c) (((c) >> 1 & 7) | ((c) >> 2 & 0x38) | ((c) >> 3 & 0x1c0))
-static u32 color_at(const frame_t *f, const line_t *t) {        // a line's backdrop
-    u32 c = f->pal0[t->bg]; for (int k = 0; k < f->nchanges && f->change[k].pal <= t->pal; k++) if (f->change[k].i == t->bg) c = f->change[k].v; return c;
-}
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
-    u16 cram[64]; memcpy(cram, f->pal0, 128); int k = 0;
-    which ^= 1; u64 *q = lists[which]; u16 *tl = tluts[which]; int W = f->h40 ? 320 : 256, y0 = (240 - f->height) / 2, tused = 0;
+    u16 rgb[3][64]; int k = 0, sh = f->any_sh ? 3 : 1, n = f->nchanges;
+    which ^= 1; u64 *q = lists[which], *end = q + LIST - 40; u16 *tl = tluts[which], *tl_end = tl + sizeof tluts[0] / 2 - 200;
+    int H = f->height, W = f->h40 ? 320 : 256, y0 = (240 - H) / 2, pal = -1, bg = 0; u32 back = ~0u, top = 0;
     #define C(x) (*q++ = (x))
-    C(0x27ull << 56);
+    #define SYNC() C(0x27ull << 56)
+    for (int s = 0; s < sh; s++) for (int i = 0; i < 64; i++) rgb[s][i] = md_rgb[s][IDX(f->pal0[i])];
+    SYNC();
     C(0x3full << 56 | 2ull << 51 | (u64)(fbw - 1) << 32 | PhysicalAddr(fb));
     C(0x2dull << 56 | (u64)(W << 2) << 12 | (240 << 2));
-    // the borders have the backdrop's colour
-    if (y0) {
-        const line_t *t = &f->line[0]; u32 c = md_rgb[0][IDX(color_at(f, t))]; C(0x2full << 56 | 3ull << 52); C(0x37ull << 56 | c << 16 | c); C(0x36ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)((y0 - 1) << 2) << 32);
-        t = &f->line[f->height - 1]; c = md_rgb[0][IDX(color_at(f, t))]; C(0x27ull << 56); C(0x37ull << 56 | c << 16 | c); C(0x36ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)(239 << 2) << 32 | (239 - y0 + 1) << 2);
-        C(0x27ull << 56);
-    }
     C(0x2full << 56 | 2ull << 52 | 1ull << 47);     // copy, through the palette
     C(0x35ull << 56 | 2ull << 53 | 1ull << 51 | 40ull << 41);                   // tile 0: the pixels
-    C(0x35ull << 56 | 256ull << 32 | 7ull << 24);                              // tile 7: the palette
-    for (int l = 0; l < f->height;) {
-        const line_t *t = &f->line[l]; int e = l + 1, sh = f->any_sh ? 3 : 1; while (e < f->height && f->line[e].pal == t->pal && f->line[e].bg == t->bg) e++;
-        if (tused + sh * 64 <= (int)(sizeof tluts[0] / 2)) {
-            // the palette before with what has changed since
-            u16 *o = tl + tused;
-            if (!l) for (int s = 0; s < sh; s++) { const u16 *m = md_rgb[s]; for (int i = 0; i < 64; i++) o[s * 64 + i] = m[IDX(cram[i])]; }
-            else for (u64 *d = (u64 *)o, *e = d + sh * 16, *p = d - sh * 16; d < e; d += 4, p += 4) { u64 a = p[0], b = p[1], c = p[2], g = p[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = g; }
-            for (; k < f->nchanges && f->change[k].pal <= t->pal; k++) { int i = f->change[k].i; u32 c = f->change[k].v; cram[i] = c; for (int s = 0; s < sh; s++) o[s * 64 + i] = md_rgb[s][IDX(c)]; }
-            for (int s = 0; s < sh; s++) o[s * 64] = o[s * 64 + 16] = md_rgb[s][IDX(cram[t->bg])];   // 16: empty with priority, see draw.c
-            C(0x3dull << 56 | 2ull << 51 | PhysicalAddr(tl + tused));
-            C(0x30ull << 56 | 7ull << 24 | (u64)((sh * 64 - 1) << 2) << 12); tused += sh * 64;
-        }
+    u16 cram[64]; memcpy(cram, f->pal0, 128);
+    for (int l = 0; l < H && q < end;) {
+        int stop = l + 6 < H ? l + 6 : H; SYNC();
         C(0x3dull << 56 | 2ull << 53 | 1ull << 51 | 319ull << 32 | PhysicalAddr(pix));
-        while (l < e) {
-            int n = e - l; if (n > 6) n = 6;
-            C(0x34ull << 56 | (u64)(l << 2) << 32 | (u64)((W - 1) << 2) << 12 | (l + n - 1) << 2);
-            C(0x24ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)((y0 + l + n - 1) << 2) << 32 | (y0 + l) << 2);
-            C(0ull << 48 | (u64)(l << 5) << 32 | (4 << 10) << 16 | 1 << 10);
-            C(0x27ull << 56);
-            l += n;
+        C(0x34ull << 56 | (u64)(l << 2) << 32 | (u64)((W - 1) << 2) << 12 | (stop - 1) << 2);
+        for (int first = 1; l < stop; first = 0) {
+            const line_t *t = &f->line[l]; int from = l++;
+            if (t->pal != pal || t->bg != bg) {
+                int lo = pal < 0 ? 0 : 64, hi = pal < 0 ? 63 : -1; pal = t->pal; bg = t->bg;
+                for (; k < n && f->change[k].pal <= pal; k++) {
+                    int i = f->change[k].i; u32 c = f->change[k].v, x = IDX(c); cram[i] = c;
+                    if (!(i & 47)) continue;                                // 0 and 16 show the backdrop's colour
+                    for (int s = 0; s < sh; s++) rgb[s][i] = md_rgb[s][x];
+                    if (i < lo) lo = i; if (i > hi) hi = i;
+                }
+                if (cram[bg] != back) {
+                    back = cram[bg]; for (int s = 0; s < sh; s++) rgb[s][0] = rgb[s][16] = md_rgb[s][IDX(back)];     // 16: empty with priority, see draw.c
+                    lo = 0; if (hi < 16) hi = 16; if (from == 0) top = rgb[0][0];
+                }
+                if (hi >= lo && tl < tl_end) {
+                    if (!first) SYNC();
+                    for (int s = 0; s < sh; s++) {
+                        C(0x3dull << 56 | 2ull << 51 | PhysicalAddr(tl));
+                        C(0x35ull << 56 | (u64)(256 + s * 64 + lo) << 32 | 7ull << 24);     // tile 7: this part of the palette
+                        C(0x30ull << 56 | 7ull << 24 | (u64)((hi - lo) << 2) << 12);
+                        for (int i = lo; i <= hi; i++) *tl++ = rgb[s][i];
+                        tl = (u16 *)(((u32)tl + 7) & ~7);
+                    }
+                }
+            }
+            while (l < stop && f->line[l].pal == pal && f->line[l].bg == bg) l++;
+            C(0x24ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)((y0 + l - 1) << 2) << 32 | (y0 + from) << 2);
+            C((u64)(from << 5) << 32 | (4 << 10) << 16 | 1 << 10);
         }
-        if (q - lists[which] > 1180) break;
+    }
+    // the borders have the backdrop's colour
+    if (y0) {
+        u32 c = top; SYNC(); C(0x2full << 56 | 3ull << 52); C(0x37ull << 56 | c << 16 | c); C(0x36ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)((y0 - 1) << 2) << 32);
+        c = rgb[0][0]; SYNC(); C(0x37ull << 56 | c << 16 | c); C(0x36ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)(239 << 2) << 32 | (239 - y0 + 1) << 2);
     }
     C(0x29ull << 56);
-    data_cache_hit_writeback(lists[which], (u8 *)q - (u8 *)lists[which]); data_cache_hit_writeback(tl, tused * 2);
+    data_cache_hit_writeback(lists[which], (u8 *)q - (u8 *)lists[which]); data_cache_hit_writeback(tluts[which], (u8 *)tl - (u8 *)tluts[which]);
     rdp_end = q; MEMORY_BARRIER(); rdp_list = lists[which];
 }

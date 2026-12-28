@@ -442,9 +442,18 @@ jit_rte:
 
 # after a turn of a loop that writes to the video chip: at = what it does (bulk.c)
     .globl jit_bulk
-    .weak jit_bulk_c
+    .weak jit_bulk_c, in_display, vdp
 jit_bulk:
-    sw ra, X_RET(sp)
+    sw v0, X_V0(sp)                 # not while the picture is shown: each write has to wait for its place then
+    lui v0, %hi(in_display)
+    lw v0, %lo(in_display)(v0)
+    beqz v0, 1f
+    lui v0, %hi(vdp+1)
+    lbu v0, %lo(vdp+1)(v0)
+    andi v0, v0, 0x40
+    bnez v0, 2f
+1:  sw ra, X_RET(sp)
+    lw v0, X_V0(sp)
     SAVE68
     SAVET
     jal jit_bulk_c
@@ -454,6 +463,8 @@ jit_bulk:
     LOADT
     jr ra
     nop
+2:  jr ra
+    lw v0, X_V0(sp)
 
 # the end of a turn of a loop that waits for a chip: at = the chip's address, v0 = clocks a turn, v1 = bits it looks at
     .globl jit_idle

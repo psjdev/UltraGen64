@@ -1,12 +1,17 @@
 jit_entry
 z80_entry
 now_mclk
+word
+colors
 fast_w
+fast_l
 fast_cmd
 jit_c_sh
 jit_c_sw
 md_lines
 vdp_write
+vdp_catch_up
+color
 zc_rd
 fm_status
 fm_write
@@ -18,7 +23,6 @@ timers_step
 vdp_read
 zc_wr
 z80_write_ext
-fast_l
 fast_zlb
 fast_zlbu
 fast_zsb
@@ -37,7 +41,6 @@ bus_irq_ack
 vdp_irq
 z80_run
 z80_sync
-vdp_catch_up
 vdp_wait
 md_frame
 z80_area_w
@@ -50,7 +53,6 @@ jit_interp_c
 m68k_quick
 code16
 jit_idle_c
-color
 ctrl_w
 reg_w
 sat_write
