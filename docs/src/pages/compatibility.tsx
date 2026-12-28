@@ -5,16 +5,16 @@ import clsx from 'clsx';
 import data from '../data/games.json';
 import styles from './compatibility.module.css';
 
-type Status = 'full' | 'drops' | 'pc' | 'faults' | 'fails' | 'no' | 'untested';
+type Status = 'full' | 'near' | 'drops' | 'pc' | 'fails' | 'no' | 'untested';
 type Game = {title: string; region: string; status: Status; tested: string; note: string; key: string};
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
-  full: {label: 'Full speed', means: 'no picture dropped on the N64 build, and nothing wrong seen'},
-  drops: {label: 'Drops pictures', means: 'runs, but some pictures come too late to be shown'},
+  full: {label: 'Full speed', means: 'no picture was dropped on the N64 build after the first second'},
+  near: {label: 'Near full speed', means: 'fewer than 1 in 100 pictures were dropped'},
+  drops: {label: 'Drops pictures', means: '1 in 100 pictures or more were dropped'},
   pc: {label: 'Runs, speed unknown', means: 'only the PC build was tested, which says nothing about speed on the N64'},
-  faults: {label: 'Shows faults', means: 'runs, but the picture differs from another Genesis emulator'},
-  fails: {label: "Doesn't run", means: "doesn't start, or stops"},
+  fails: {label: "Doesn't run", means: "stops, or the screen stays empty"},
   no: {label: 'Not supported', means: "needs an add-on or a chip that UltraGen64 doesn't have"},
   untested: {label: 'Untested', means: 'nobody has tried it, or only with a faulty copy'},
 };
@@ -74,6 +74,12 @@ export default function Compatibility(): ReactNode {
           <strong>No game has been tried on a real console yet.</strong> The N64 build ran in{' '}
           <Link to="https://ares-emu.net/">ares</Link>, an emulator of the N64, and a real one will be slower. What is
           missing for all games is under <Link to="/docs/known-gaps">known gaps</Link>.
+        </p>
+
+        <p className={styles.intro}>
+          The status is about speed. Pictures were also compared with those of Genesis Plus GX, another Genesis emulator.
+          Where more than 5% of them differ, the notes say so. That can be a fault in either emulator, or only a game that
+          played out differently.
         </p>
 
         <div className={styles.filters} role="group" aria-label="Filter by status">

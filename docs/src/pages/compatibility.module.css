@@ -110,9 +110,9 @@
 
 /* one colour for each status; the label always says it too */
 .full { --dot: #1f9d4d; }
+.near { --dot: #a5cf3a; }
 .drops { --dot: #ffc21a; }
 .pc { --dot: #2b57f5; }
-.faults { --dot: #f07a1c; }
 .fails { --dot: #e8202a; }
 .no { --dot: #6e6e7a; }
 .untested { --dot: transparent; --ring: #8a8a98; }
