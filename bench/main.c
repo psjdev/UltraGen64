@@ -214,8 +214,13 @@ static void column(s16 c) {     // of 8 dots
     CTRL = 0x8f80; CTRLL = VW(PA + (c & 63) * 2); for (int i = 0; i < 28; i++) DATA = b[i]; CTRL = 0x8f02;
 }
 static void burst(s16 x, s16 y) { for (int i = 0; i < 6; i++) { int k = spn++ % 24; sp[k].x = x << 4; sp[k].y = y << 4; sp[k].dx = (rnd() & 63) - 32; sp[k].dy = -(s16)(rnd() & 63); sp[k].n = 24; } }
-static void reborn(void) { px = 40l << 8; if (cam > 40) px = (s32)(cam + 60) << 8; py = 0; vx = vy = 0; }
 #define HH 40       // the hero's height; the picture around the 24 x 40 dots that count is 48 x 48
+// back on firm ground, close to it: one who falls in from above while running ends in the same gap again
+static void reborn(void) {
+    s16 x = cam > 40 ? cam + 60 : 40, y = 184; for (int i = 0; i < 12 && !(solid(x, 216) && solid(x + 23, 216)); i++) x += 8;
+    while (y > 0 && (solid(x + 4, y + HH - 1) || solid(x + 19, y + HH - 1))) y -= 8;
+    px = (s32)x << 8; py = (s32)y << 8; vx = vy = 0;
+}
 static u16 play(int demo, int frames) {
     clear(7); far_(); load(lv, T_CUBE, N_LV < 224 ? N_LV : 224); if (N_LV > 224) load(lv + 224 * 32, T_FG, N_LV - 224); reg(11, 3); cam = 0; coins = 0; px = 40l << 8; py = 100l << 8; vx = vy = 0; spn = 0; for (int i = 0; i < 256; i++) got[i] = 0; for (int i = 0; i < 24; i++) sp[i].n = 0;
     for (int i = 0; i < 10; i++) { en[i].x = 200 + i * 150; en[i].y = 0; en[i].dx = -1; en[i].live = 1; } for (int c = 0; c < 42; c++) column(c); lastcol = 41; sky8(DAY);
@@ -226,12 +231,13 @@ static u16 play(int demo, int frames) {
         s16 X = px >> 8, Y = py >> 8;
         if (demo) { b = 8; if (ground && (!solid(X + 20, Y + HH + 2) || solid(X + 22, Y + HH - 6) || at(X + 26, Y + HH - 8) == 6 || (rnd() & 127) == 0)) b |= 0x20; else if (!ground && vy < 0) b |= 0x20; }
         // runner
-        if (b & 8) vx += 24; else if (b & 4) vx -= 24; else vx -= vx >> 3; if (vx > 0x280) vx = 0x280; if (vx < -0x280) vx = -0x280;
+        if (b & 8) vx += 24; else if (b & 4) vx -= 24; else vx -= vx >> 3; if (vx > 0x300) vx = 0x300; if (vx < -0x300) vx = -0x300;     // whole dots a picture, or the ground would shake
         if (ground && b & 0x70 && (demo || !(padold & 0x70))) { vy = -0x680; ground = 0; turned = 0; } if (vy < -0x200 && !(b & 0x70)) vy = -0x200; vy += 0x40; if (vy > 0x700) vy = 0x700;
         px += vx; if (px < (s32)cam << 8) px = (s32)cam << 8; X = px >> 8; if (vx > 0 && (solid(X + 19, Y + 8) || solid(X + 19, Y + HH - 6))) { px = (s32)(((X + 19) & ~15) - 20) << 8; vx = 0; } if (vx < 0 && (solid(X + 4, Y + 8) || solid(X + 4, Y + HH - 6))) { px = (s32)(((X + 4) & ~15) + 12) << 8; vx = 0; }
         X = px >> 8; py += vy; Y = py >> 8; ground = 0; if (vy >= 0 && (solid(X + 8, Y + HH) || solid(X + 15, Y + HH))) { py = (s32)(((Y + HH) & ~15) - HH) << 8; vy = 0; ground = 1; } if (vy < 0 && (solid(X + 8, Y) || solid(X + 15, Y))) vy = 0;
         Y = py >> 8; if (Y > 230) reborn(); if (at(X + 12, Y + HH - 4) == 6) { burst(X, Y + 20); vy = -0x500; hurt = 24; }
         if (b & 8) flip = 0; else if (b & 4) flip = 0x800; if (hurt) hurt--; turned++; still = ground && vx > -64 && vx < 64 ? still + 1 : 0;
+        if (X - cam > 130) { cam = X - 130; if (cam > 3700) cam = 3700; }     // before anything is drawn: sprites and ground have to agree
         hero_(X - cam - 12, Y - 8, hurt ? HURT : !ground ? (vy < -0x380 ? RISE + (turned >> 2 & 1) : vy < 0x280 ? FLIP + (turned >> 1 & 7) : FALL + (turned >> 3 & 1)) : still ? (still < 300 ? IDLE + (f >> 3 & 7) : WAVE + modu(f >> 3, 6)) : (vx > 0 && b & 4) || (vx < 0 && b & 8) ? SKID : RUN + modu((u16)X >> 3, 12), flip);
         // bugs on foot, drones in the air
         for (int i = 0; i < 10; i++) if (en[i].live) {
@@ -245,9 +251,8 @@ static u16 play(int demo, int frames) {
         for (s16 k = cam >> 4; k <= (cam >> 4) + 20; k++) if (coinrow[k & 255] && !got[k & 255]) { s16 x = k << 4, y = coinrow[k & 255]; if (X + 18 > x && X + 5 < x + 16 && Y + HH > y && Y < y + 16) { got[k & 255] = 1; coins++; burst(x + 4, y + 4); } else spr_(x - cam, y, 5, P2 | (T_SPR + S_COIN + ((f >> 3) + k & 3) * 4)); }
         if (demo && !(f & 31)) burst(X + 8, Y + 30);
         for (int i = 0; i < 24; i++) if (sp[i].n) { u16 n = sp[i].n--; sp[i].x += sp[i].dx; sp[i].y += sp[i].dy; sp[i].dy += 4; spr_((sp[i].x >> 4) - cam, sp[i].y >> 4, 0, PRIO | P2 | (T_SPR + S_STAR + (n > 16 ? 0 : n > 8 ? 1 : 2))); }
-        if (X - cam > 130) { cam = X - 130; if (cam > 3700) cam = 3700; }
-        // clouds, mountains, wood, lake
-        u16 *d = hs; s32 lake = (s32)cam << 6; for (int y = 0; y < 224; y++) { *d++ = -cam; if (y < 72) *d++ = -(cam >> 4) - (f >> 3); else if (y < 136) *d++ = -(cam >> 3); else if (y < 168) *d++ = -(cam >> 2); else { *d++ = -(lake >> 8); lake += cam; } }
+        // clouds, mountains, wood, lake: at full speed 1/4, 1/2 and 1 dot a picture, so that every layer moves in even steps
+        u16 third = divu(cam, 3), *d = hs; s32 lake = (s32)cam << 6; for (int y = 0; y < 224; y++) { *d++ = -cam; if (y < 72) *d++ = -((third + f) >> 3); else if (y < 136) *d++ = -(third >> 1); else if (y < 168) *d++ = -third; else { *d++ = -(lake >> 8); lake += cam; } }
         next(); if (!demo && !(f & 15)) text(WIN, 15, 1, num(coins, 3), PRIO);
     }
     reg(0, 4); return coins;
