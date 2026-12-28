@@ -245,7 +245,7 @@ int main(void) {
     // battery memory: how often it has been started
     volatile u8 *sv = (volatile u8 *)0x200001; *(volatile u8 *)0xa130f1 = 1; u16 runs = sv[0] == 'B' && sv[2] == '6' ? sv[4] << 8 | sv[6] : 0; runs++; sv[0] = 'B'; sv[2] = '6'; sv[4] = runs >> 8; sv[6] = runs; runs = sv[4] << 8 | sv[6]; *(volatile u8 *)0xa130f1 = 0;
     for (;;) {
-        clear(); far_(); reg(7, 16); text(PA, 16, 8, "BENCH 60", P0); text(PA, 13, 25, "SAVED RUNS", P0); text(PA, 24, 25, num(runs, 3), P0); text(PA, 7, 11, "A TEST OF SPEED AND PICTURE", P0); text(PA, 9, 20, "START: PLAY THE GAME", P0); text(PA, 6, 22, "WAIT: NINE TESTS, 40 SECONDS", P0);
+        clear(); far_(); reg(7, 16); text(PA, 15, 8, "GENBENCH60", P0); text(PA, 13, 25, "SAVED RUNS", P0); text(PA, 24, 25, num(runs, 3), P0); text(PA, 7, 11, "A TEST OF SPEED AND PICTURE", P0); text(PA, 9, 20, "START: PLAY THE GAME", P0); text(PA, 6, 22, "WAIT: NINE TESTS, 40 SECONDS", P0);
         begin(0, "TITLE"); int go = 0; for (int f = 0; f < TITLE && !go; f++) { spr_(144, 110, 11, P2 | (T_SPR + 48 + (f >> 2 & 3) * 12)); next(); go = pad & 0x80; }
         if (go) { while (pad & 0x80) next(); play(0, 0); continue; }
 #ifdef ONLY      // one part again and again, to measure it

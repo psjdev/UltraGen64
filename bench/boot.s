@@ -10,8 +10,8 @@
     .endr
     .ascii "SEGA MEGA DRIVE "
     .ascii "(C)TEST 2026.DEC"
-    .ascii "BENCH 60 - SPEED AND PICTURE TEST               "
-    .ascii "BENCH 60 - SPEED AND PICTURE TEST               "
+    .ascii "GENBENCH60 - SPEED AND PICTURE TEST             "
+    .ascii "GENBENCH60 - SPEED AND PICTURE TEST             "
     .ascii "GM 00000000-00"
     .word 0
     .ascii "J               "
