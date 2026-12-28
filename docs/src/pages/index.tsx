@@ -37,7 +37,7 @@ export default function Home(): ReactNode {
               </Link>
             </div>
           </div>
-          <img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller and a grey Nintendo 64 controller in front of four coloured stripes" />
+          <img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller with three buttons and a grey Nintendo 64 controller, in front of stripes in blue, green, yellow and red" />
         </header>
 
         <section className={styles.section}>
