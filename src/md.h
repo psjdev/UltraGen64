@@ -30,7 +30,9 @@ typedef struct {
 } line_t;
 enum { LF_ON = 1, LF_H40 = 2, LF_SH = 4, LF_COLS = 8, LF_LEFT = 16 };
 typedef struct { u16 nt_a, nt_b, nt_w; u8 wsh, hsh; u16 wmask, hmask; } planes_t;  // sizes in cells
-typedef struct { s16 y, x; u8 w, h; u16 attr; } spr_t;       // size in cells, screen coordinates
+typedef struct { s16 y, x; u8 w, h; u16 attr; u8 group; } spr_t;      // size in cells, screen coordinates
+#define MAXSPR 240
+#define MAXGROUP 8
 
 typedef struct {
     line_t line[MAXH];
@@ -38,8 +40,15 @@ typedef struct {
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
     u16 pal0[64]; int npals, nchanges; struct { u8 pal, i; u16 v; } change[MAXCHANGE];
     u16 cols[MAXH][40]; int ncols;
-    spr_t spr[80]; int nspr;
-    int height, h40, any_sh, interlace;
+    spr_t spr[MAXSPR + 80]; int nspr;
+    // the sprite list changes in the middle of some pictures: from which line to which each of them holds
+    struct { s16 from, to; } group[MAXGROUP]; int ngroups;
+    int height, h40, any_sh;
+    // Double height: patterns have 16 lines, of which a picture shows every second one. Everything is noted as if
+    // there were 2048 patterns of 8 lines, the lower lines of each pair being the second 1024: a plane's line has
+    // that in bit 15, a sprite in bit 10 of its attributes. 2 more if it is the lower lines' picture.
+    int interlace;
+    int field;          // which half of an interlaced picture: 0 not interlaced, 1 the upper lines, 2 the lower
 } frame_t;
 
 typedef struct {
@@ -52,6 +61,7 @@ typedef struct {
     u8  fill;                               // waits for the fill's data
     int line_done;                          // lines already noted in the frame
     u8  pal_dirty, set_dirty, line_dirty;
+    int spr_done;                           // and to where with their sprites
     u32 satcache[80];                       // y, size and link as the chip keeps them
 } vdp_t;
 extern vdp_t vdp;

@@ -11,7 +11,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
 | Folder | What it is |
 |---|---|
 | `src/`, `rsp/` | the emulator |
-| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis |
+| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis; its parts are described in `bench/README.md` |
 | `tests/` | the tests, see `CONTRIBUTING.md` |
 | `docs/` | the documentation site: how the emulator works, with diagrams (`pnpm install && pnpm start` in there) |
 | `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
@@ -35,6 +35,8 @@ Controllers 1 and 2 work, as six-button pads.
   the FM sound, six channels at the original 53,267 samples a second. The RDP puts the picture together with its colours.
 - Cartridges above 2 MB stay where they are; 4 KB pieces are fetched when the game reads them, so that there is memory left
   for translated code.
+- Double-height pictures (Sonic 2's two player mode) go to the TV interlaced, as from a Genesis: 480 lines, every second one
+  in each picture.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
 
@@ -45,21 +47,30 @@ Controllers 1 and 2 work, as six-button pads.
 
 | Test game | Processor, average | RSP, average | Pictures dropped |
 |---|---|---|---|
-| 1 processor | 32% | 40% | 0 of 364 |
-| 2 copying | 49% | 37% | 0 of 246 |
-| 3 80 sprites | 31% | 73% | 0 of 243 |
-| 4 line scroll | 30% | 35% | 0 of 242 |
-| 5 column scroll | 36% | 68% | 0 of 241 |
-| 6 line interrupts, one on every line | 68% | 34% | 0 of 250 |
-| 7 shadow and light | 28% | 70% | 0 of 242 |
-| 8 game | 39% | 39% | 0 of 482 |
-| 9 all at once | 37% | 52% | 0 of 685 |
+| 1 processor | 33% | 40% | 0 of 368 |
+| 2 copying | 48% | 37% | 0 of 245 |
+| 3 80 sprites | 32% | 72% | 0 of 245 |
+| 4 line scroll | 31% | 34% | 0 of 244 |
+| 5 column scroll | 36% | 67% | 0 of 242 |
+| 6 line interrupts, one on every line | 77% | 34% | 0 of 250 |
+| 7 shadow and light | 29% | 70% | 0 of 242 |
+| 8 game | 41% | 42% | 0 of 484 |
+| 9 all at once | 59% | 85% | 0 of 244 |
+| 10 3D road | 90% | 42% | 10 of 241 |
+| 11 3D hall | 69% | 41% | 0 of 242 |
+| 12 tilting | 41% | 73% | 0 of 242 |
+| 13 fire and arms | 46% | 51% | 0 of 242 |
+| 14 searchlight | 75% | 45% | 0 of 243 |
+| 15 chase | 95% | 46% | 20 of 259 |
+| 16 rotation | 50% | 53% | 0 of 243 |
+| 17 more colours | 30% | 83% | 0 of 242 |
 
-(Part 9 is averaged with the results page.)
+Parts 10 to 17 are new. A real Genesis drops nothing in any part; the road and the chase are still too
+much for this emulator.
 
-Real games, played by a robot that presses buttons for about half a minute: 20 of 38 demanding games drop nothing, among
-them Comix Zone and Thunder Force IV; 14 drop 1 to 6 pictures. Not good enough yet: Alien Soldier about 25 as its first stage
-starts, and Duke Nukem 3D about 20.
+Real games, played by a robot that presses buttons for about half a minute: 22 of 38 demanding games drop nothing, among
+them Comix Zone and Thunder Force IV; 12 drop 1 to 5 pictures. Not good enough yet: Alien Soldier about 30 as its first stage
+starts, Mortal Kombat 3 and F-15 Strike Eagle II about 10. A match in Sonic 2's two player mode drops nothing.
 
 The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
 found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
@@ -69,7 +80,7 @@ don't stutter.
 
 **Correctness.** Compared with Nuked-MD, a PC emulator rebuilt from photos of Sega's chips: same measured times within a
 few lines, same results of the work, and settled pictures equal pixel for pixel except the left edge of lines where a
-colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the nine parts.
+colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the 17 parts.
 
 When interrupts, blanking, scroll, colours and registers take effect along a line was measured on Nuked-MD and is the same
 here, for whole lines: a change in the middle of a line shows from the next one. That made Double Dragon 1 and 2, Killing
@@ -77,9 +88,9 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 
 ## What isn't there
 
-- double-height interlace (Sonic 2's two player mode), SSG-EG envelopes (rare)
+- SSG-EG envelopes (rare)
 - written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
-- patterns or sprite lists rewritten in the middle of the picture
+- patterns rewritten in the middle of the picture
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
 - PAL timing
 
