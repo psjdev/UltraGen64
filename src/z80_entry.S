@@ -1,0 +1,220 @@
+# Entry, exit and slow paths of translated Z80 code (z80jit.c).
+#   s0 = A  s1 = F  s2 = BC  s3 = DE  s4 = HL  s5 = IX  s6 = IY  s7 = SP
+#   fp = cycles left  t8 = R  t9 = z80_ram   the rest is scratch
+    .section .text.z80_entry, "ax", @progbits
+    .set noreorder
+    .set noat
+#define Z_AF 0
+#define Z_BC 2
+#define Z_DE 4
+#define Z_HL 6
+#define Z_IX 8
+#define Z_IY 10
+#define Z_SP 12
+#define Z_PC 14
+#define Z_R  25
+#define Z_CYC 36
+    .macro OUT                  # v1 = &z80 after
+    la $3, z80
+    sb $16, Z_AF($3); sb $17, Z_AF+1($3); sh $18, Z_BC($3); sh $19, Z_DE($3); sh $20, Z_HL($3)
+    sh $21, Z_IX($3); sh $22, Z_IY($3); sh $23, Z_SP($3); sb $24, Z_R($3); sw $30, Z_CYC($3)
+    .endm
+    .macro IN
+    la $3, z80
+    lbu $16, Z_AF($3); lbu $17, Z_AF+1($3); lhu $18, Z_BC($3); lhu $19, Z_DE($3); lhu $20, Z_HL($3)
+    lhu $21, Z_IX($3); lhu $22, Z_IY($3); lhu $23, Z_SP($3); lbu $24, Z_R($3); lw $30, Z_CYC($3)
+    la $25, z80_ram
+    .endm
+# int z_enter(void *code): 0 = go on at z80.pc, 1 = too few cycles left for the next block
+    .globl z_enter
+z_enter:
+    addiu $29, $29, -112
+    sd $16, 32($29); sd $17, 40($29); sd $18, 48($29); sd $19, 56($29); sd $20, 64($29); sd $21, 72($29)
+    sd $22, 80($29); sd $23, 88($29); sd $30, 96($29); sd $31, 104($29)
+    IN
+    jr $4
+    nop
+    .globl z_short, z_leave, z_leave_pc
+z_short:                        # pc in v0
+    b 1f
+    li $4, 1
+z_leave:
+    li $4, 0
+1:  OUT
+    sh $2, Z_PC($3)
+z_out:
+    move $2, $4
+    ld $16, 32($29); ld $17, 40($29); ld $18, 48($29); ld $19, 56($29); ld $20, 64($29); ld $21, 72($29)
+    ld $22, 80($29); ld $23, 88($29); ld $30, 96($29); ld $31, 104($29)
+    jr $31
+    addiu $29, $29, 112
+z_leave_pc:                     # z80.pc is right already
+    OUT
+    b z_out
+    li $4, 0
+    .section .text.jit_cold, "ax", @progbits
+# an exit that isn't linked yet: target in v0
+    .globl z_link
+z_link:
+    OUT
+    addiu $4, $31, -8
+    jal z_do_link
+    move $5, $2
+    move $4, $2
+    IN
+    jr $4
+    nop
+    .section .text.z80_entry, "ax", @progbits
+# jump to v0
+    .globl z_jump
+z_jump:
+    blez $30, z_leave
+    sltiu $1, $2, 0x2000
+    beqz $1, z_leave
+    sll $3, $2, 2
+    lui $1, %hi(z_table)
+    addu $1, $1, $3
+    lw $3, %lo(z_table)($1)
+    jr $3
+    nop
+    .section .text.jit_cold, "ax", @progbits
+# not translated: entered with the address in v0
+    .globl z_new
+z_new:
+    OUT
+    jal z_translate
+    move $4, $2
+    move $4, $2
+    IN
+    jr $4
+    nop
+# a byte of code was written (a0): leave at v0
+    .globl z_smc
+z_smc:
+    OUT
+    jal z_code_written
+    sh $2, Z_PC($3)
+    b z_out
+    li $4, 0
+    .section .text.z80_entry, "ax", @progbits
+# memory that isn't the Z80's own: a0 = address (kept), a1 = value (kept), a2 = cycles to add for the time; result v0
+    .globl z_rd
+z_rd:
+    srl $1, $4, 15
+    beqz $1, 1f
+    lui $3, %hi(z_bankp)
+    lw $3, %lo(z_bankp)($3)
+    beqz $3, 1f
+    addu $3, $3, $4
+    lui $2, %hi(z80_lim)
+    lw $2, %lo(z80_lim)($2)
+    addu $1, $30, $6
+    subu $1, $1, $2             # the bus is taken: wait
+    bgtzl $1, 5f
+    subu $30, $30, $1
+5:  lui $1, %hi(z80_rom_reads)
+    lw $2, %lo(z80_rom_reads)($1)
+    addiu $30, $30, -3
+    addiu $2, $2, 1
+    sw $2, %lo(z80_rom_reads)($1)
+    jr $31
+    lbu $2, 0($3)
+1:  la $3, zc_rd
+9:  sw $31, 16($29); sw $4, 20($29); sw $5, 24($29); sw $24, 28($29)
+    la $1, z80
+    addu $2, $30, $6
+    sw $2, Z_CYC($1)
+    lui $1, %hi(z80_pen)
+    jalr $3
+    sw $0, %lo(z80_pen)($1)
+    lui $3, %hi(z80_pen)
+    lw $3, %lo(z80_pen)($3)
+    subu $30, $30, $3
+    la $25, z80_ram
+    lw $31, 16($29); lw $4, 20($29); lw $5, 24($29)
+    jr $31
+    lw $24, 28($29)
+#define MD_BANK 100          // md.z80_bank, checked in md.c
+    .globl z_rd16, z_wr, z_wr16
+z_rd16:
+    la $3, zc_rd16
+    b 9b
+    nop
+z_wr:
+    srl $1, $4, 14
+    beqz $1, 3f                 # the RAM's mirror: as if at home
+    srl $1, $4, 8
+    li $3, 0x60
+    bne $1, $3, 1f
+    # the bank for reading the cartridge, a bit at a time: some games set it before every sample. Where it points is
+    # looked up at the next read (z80_read_ext).
+    lui $1, %hi(md + MD_BANK)
+    lw $3, %lo(md + MD_BANK)($1)
+    andi $2, $5, 1
+    sll $2, $2, 8
+    srl $3, $3, 16
+    or $3, $3, $2
+    sll $3, $3, 15
+    sw $3, %lo(md + MD_BANK)($1)
+    lui $1, %hi(z_bankp)
+    jr $31
+    sw $0, %lo(z_bankp)($1)
+1:  la $3, zc_wr
+    b 9b
+    nop
+z_wr16:
+    srl $1, $4, 14
+    beqz $1, 3f                 # the RAM's mirror: as if at home
+    nop
+    la $3, zc_wr16
+    b 9b
+    nop
+3:  la $3, zc_wr16
+    andi $2, $4, 0x1fff
+    xori $1, $2, 0x1fff
+    beqz $1, 9b                 # both ends at once: the long way
+    nop
+    move $4, $2
+    addiu $31, $31, 8
+    jr $31                      # returns two instructions further on
+    nop
+    .section .text.jit_cold, "ax", @progbits
+# one instruction by the interpreter: address in v0, a2 as above (its own cycles are part of the block's)
+    .globl z_step
+z_step:
+    sw $31, 16($29); sw $30, 24($29); sw $24, 28($29)
+    OUT
+    sh $2, Z_PC($3)
+    lui $1, %hi(z80_pen)
+    sw $0, %lo(z80_pen)($1)
+    jal zc_step
+    move $4, $6
+    IN
+    lw $31, 16($29); lw $30, 24($29); lw $24, 28($29)
+    lui $2, %hi(z80_pen)
+    lw $2, %lo(z80_pen)($2)
+    jr $31
+    subu $30, $30, $2
+    .section .text.z80_entry, "ax", @progbits
+# the same at a block's end, all counts up to date
+    .globl z_stepend
+z_stepend:
+    OUT
+    jal zc_stepend
+    sh $2, Z_PC($3)
+    beqz $2, z_out
+    li $4, 0
+    move $4, $2
+    IN
+    jr $4
+    nop
+    .section .text.jit_cold, "ax", @progbits
+# a loop that only waits: v0 = its address, a0 = cycles a turn, a1 = R a turn, a2 = 1: waits for the FM chip
+    .globl z_idle
+z_idle:
+    OUT
+    sh $2, Z_PC($3)
+    jal zc_idle
+    nop
+    b z_out
+    li $4, 0

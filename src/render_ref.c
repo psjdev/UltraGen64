@@ -1,0 +1,58 @@
+// Draws a noted frame in plain C, pixel by pixel: the yardstick for the RSP's drawing.
+#include <string.h>
+#include "md.h"
+#include "render.h"
+#define VR16(a) (vram[a] << 8 | vram[(a) + 1])
+static u8 pix(u32 cell, int x, int y) {      // cell: attribute word of a name table
+    if (cell & 0x800) x = 7 - x; if (cell & 0x1000) y = 7 - y;
+    u32 a = (cell & 0x7ff) * 32 + y * 4 + (x >> 1); int c = x & 1 ? vram[a] & 15 : vram[a] >> 4;
+    return (cell >> 8 & 0x80) | (c ? 0x40 | (cell >> 9 & 0x30) | c : 0);
+}
+static u8 plane(const planes_t *p, u32 nt, u32 x, u32 y) {
+    u32 cx = x >> 3 & p->wmask, cy = y >> 3 & p->hmask; return pix(VR16((nt + ((cy << p->wsh) + cx) * 2) & 0xfffe), x & 7, y & 7);
+}
+void frame_palettes(const frame_t *f, u16 (*out)[64]) {
+    int k = 0; for (int p = 0; p < f->npals; p++) { memcpy(out[p], p ? out[p - 1] : f->pal0, 128); for (; k < f->nchanges && f->change[k].pal <= p; k++) out[p][f->change[k].i] = f->change[k].v; }
+}
+// Columns begin where a pair of cells does; what is left of the first one has a height of its own.
+static u32 col_scroll(const frame_t *f, const line_t *t, int x, u32 hs, int b) {
+    const u16 *v = f->cols[t->cols]; x -= -hs & 15; return x < 0 ? (t->flags & LF_H40 ? v[38] & v[39] : 0) : v[(x >> 4) * 2 + b];
+}
+void render_ref(const frame_t *f, u8 *out, int stride) {
+    for (int l = 0; l < f->height; l++, out += stride) {
+        const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int w = t->flags & LF_H40 ? 320 : 256;
+        memset(out, 0, 320); if (!(t->flags & LF_ON)) continue;
+        u8 spr[320]; memset(spr, 0, sizeof spr);
+        int count = 0, dots = 0, seen = 0, maxn = w == 320 ? 20 : 16;
+        for (int i = 0; i < f->nspr; i++) {
+            const spr_t *s = &f->spr[i]; int y = l - s->y, h = s->h * 8; if (y < 0 || y >= h) continue;
+            if (count++ >= maxn) break;
+            if (s->x == -128) { if (seen) break; dots += s->w * 8; continue; }
+            seen = 1; if (s->attr & 0x1000) y = h - 1 - y;
+            for (int c = 0; c < s->w; c++) {
+                if (dots >= w) break; dots += 8;
+                u32 cell = ((s->attr + c * s->h + (y >> 3)) & 0x7ff) | (s->attr & 0xe800);
+                for (int k = 0; k < 8; k++) { int x = s->x + (s->attr & 0x800 ? s->w - 1 - c : c) * 8 + k; if (x >= 0 && x < w && !(spr[x] & 0x40)) spr[x] = pix(cell, k, y & 7); }
+            }
+            if (dots >= w) break;
+        }
+        for (int x = 0; x < w; x++) {
+            u32 ya = t->vs_a, yb = t->vs_b; if (t->flags & LF_COLS) { ya = col_scroll(f, t, x, t->hs_a, 0) + l; yb = col_scroll(f, t, x, t->hs_b, 1) + l; }
+            u8 b = plane(p, p->nt_b, x + t->hs_b, yb), a, s = spr[x], o;
+            if (x >> 3 >= t->win0 && x >> 3 < t->win1) a = pix(VR16((p->nt_w + ((l >> 3) * (w == 320 ? 64 : 32) + (x >> 3)) * 2) & 0xfffe), x & 7, l & 7);
+            else a = plane(p, p->nt_a, x + t->hs_a, ya);
+            #define TOP(v) ((v) & 0x40 ? (v) >> 6 : 0)
+            o = a & 0x40 && TOP(a) >= TOP(b) ? a : b & 0x40 ? b : 0;
+            if (t->flags & LF_SH) {
+                int dark = !((a | b) & 0x80); u8 r = o & 0x3f;
+                if (s & 0x40 && TOP(s) >= TOP(o)) {
+                    int c = s & 0x3f;
+                    if (c == 0x3e) dark = dark ? 0 : 2; else if (c == 0x3f) dark = 1;
+                    else { r = c; if (s & 0x80 || (c & 15) == 14) dark = 0; }
+                }
+                out[x] = r | (dark == 1 ? 0x40 : dark == 2 ? 0x80 : 0);
+            } else { if (s & 0x40 && TOP(s) >= TOP(o)) o = s; out[x] = o & 0x3f; }
+        }
+        if (t->flags & LF_LEFT) memset(out, 0, 8);
+    }
+}

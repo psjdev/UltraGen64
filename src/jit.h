@@ -1,0 +1,28 @@
+#ifndef JIT_H
+#define JIT_H
+#include "m68k.h"
+void jit_init(u32 code_bytes);     // 0: takes what memory is left
+void jit_map(const void *rom, u32 rom_size, void *ram);   // physical homes of ROM and work RAM
+void jit_window(int w, const void *at);                    // one of its eight 512 KB pieces changes
+void jit_flush(void);
+int jit_ahead(void);
+void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so long at most
+void jit_go(void);                 // runs until cpu68k.cycles is used up
+void jit_enter(void *code);
+extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];   // by the address' bits 1-14
+extern u8 jit_want_flush, jit_one_step; extern u8 *jit_ram; extern const u8 *jit_rom;
+void jit_run(s32 cycles);          // cpu68k.cycles counts down from here
+extern int jit_max_insns;          // block length limit (tests set 1)
+extern u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
+extern int jit_step_ops[16];
+u32 jit_code_used(void);
+// a cartridge that is only partly in memory (pages.c)
+#define ROM_VA 0x55800000        // as good as no game has something in the upper byte that looks like this
+#define ROM_MOST 0x800000
+const u8 *jit_pages(void *pool, u32 bytes, u32 cart_addr);
+int jit_paged(void); void jit_page_window(int w, const void *at);
+extern u32 jit_page_loads;
+#endif
+
+const u8 *jit_window_at(u32 a);            // the cartridge's byte there, up to the end of its 512 KB; 0: none
+extern u8 *jit_ram;

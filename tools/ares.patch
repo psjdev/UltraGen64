@@ -1,0 +1,208 @@
+diff --git a/ares/n64/ai/ai.cpp b/ares/n64/ai/ai.cpp
+index a3e60bc..2dcedbe 100644
+--- a/ares/n64/ai/ai.cpp
++++ b/ares/n64/ai/ai.cpp
+@@ -27,7 +27,7 @@ auto AI::unload() -> void {
+ auto AI::main() -> void {
+   while(Thread::clock < 0) {
+     sample();
+-    stream->frame(dac.left, dac.right);
++    { static FILE* wf = getenv("N64_WAV") ? fopen(getenv("N64_WAV"), "wb") : nullptr; if(wf) { float q[2] = {float(dac.left), float(dac.right)}; fwrite(q, 4, 2, wf); } } stream->frame(dac.left, dac.right);
+     step(dac.period);
+   }
+ }
+diff --git a/ares/n64/cartridge/isviewer.cpp b/ares/n64/cartridge/isviewer.cpp
+index 39d6ee2..34be42a 100644
+--- a/ares/n64/cartridge/isviewer.cpp
++++ b/ares/n64/cartridge/isviewer.cpp
+@@ -22,7 +22,11 @@ auto Cartridge::ISViewer::readHalf(u32 address) -> u16 {
+   return ram.read<Half>(address);
+ }
+ 
++#include <unistd.h>
++extern bool profOn; auto profSwitch(bool on) -> void;
+ auto Cartridge::ISViewer::messageChar(char c) -> void {
++  if(c == 3) { static int n = 0, from = getenv("N64_PROF_FROM") ? atoi(getenv("N64_PROF_FROM")) : -1, to = getenv("N64_PROF_TO") ? atoi(getenv("N64_PROF_TO")) : -1; n++; if(n == from) profSwitch(true); if(n == to) { profSwitch(false); fflush(stdout); _exit(0); } return; }  //3: a frame is over
++  if(c == 1 || c == 2) return profSwitch(c == 1);
+   if(!tracer->enabled()) return;
+   tracer->notify(c);
+ }
+diff --git a/ares/n64/controller/gamepad/gamepad.cpp b/ares/n64/controller/gamepad/gamepad.cpp
+index 2da6bde..f5afec9 100644
+--- a/ares/n64/controller/gamepad/gamepad.cpp
++++ b/ares/n64/controller/gamepad/gamepad.cpp
+@@ -1,3 +1,5 @@
++#include <vector>
++extern "C" { int n64TestFrame = 0; }
+ #include "transfer-pak.cpp"
+ #include "bio-sensor.cpp"
+ 
+@@ -352,6 +354,22 @@ write_pak_data_crc:
+ }
+ 
+ auto Gamepad::read() -> n32 {
++  if(auto k = getenv("N64_KEYS")) {  //test-only: A at the frames listed in a file
++    static std::vector<int> at; static bool read = false;
++    if(!read) { read = true; if(FILE* f = fopen(k, "r")) { int v; while(fscanf(f, "%d", &v) == 1) at.push_back(v); fclose(f); } }
++    n32 d = 0; for(int v : at) if(n64TestFrame >= v && n64TestFrame < v + 8) d = 0x80000000;
++    return d;
++  }
++  if(auto k = getenv("N64_PADS")) {  //test-only: lines of a frame and the buttons held from then on
++    static std::vector<std::pair<int, unsigned>> at; static bool read = false;
++    if(!read) { read = true; if(FILE* f = fopen(k, "r")) { int v; unsigned b; while(fscanf(f, "%d %x", &v, &b) == 2) at.push_back({v, b}); fclose(f); } }
++    unsigned d = 0; for(auto& [v, b] : at) if(n64TestFrame >= v) d = b;
++    return n32(d);
++  }
++  if(auto p = getenv("N64_PAD")) {  //test-only: buttons as hex text in a file
++    unsigned v = 0; if(auto f = fopen(p, "r")) { (void)!fscanf(f, "%x", &v); fclose(f); }
++    return n32(v);
++  }
+   platform->input(x);
+   platform->input(y);
+   platform->input(up);
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 41964d4..abbf698 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -4,6 +4,18 @@
+ namespace ares::Nintendo64 {
+ 
+ CPU cpu;
++//test-only: time by code address. The program prints a character 1 to start and 2 to stop; N64_PROF names the file.
++bool profOn = false; static u32* profHist = nullptr; static u64 profLast = 0; static u32 profPc = 0; static u32 *profI = nullptr, *profD = nullptr; static u32 profSetI[512], profSetD[512];
++auto profMiss(u32 paddr, u32 line, bool data) -> void { if(!profOn) return; if(data) profD[profPc]++, profSetD[line]++;  }
++auto profSwitch(bool on) -> void {
++  if(!profHist) profHist = new u32[2 << 20](), profI = new u32[2 << 20](), profD = new u32[2 << 20]();
++  if(on) { profLast = cpu.effectiveCount(); profPc = 0; profOn = true; return; }
++  if(!profOn) return; profOn = false;
++  if(auto f = fopen(getenv("N64_PROF") ? getenv("N64_PROF") : "/dev/null", "wb")) { for(u32 i = 0; i < (2 << 20); i++) if(profHist[i]) fprintf(f, "%x %u\n", 0x80000000u + i * 4, profHist[i]); fclose(f); }
++  string name{getenv("N64_PROF") ? getenv("N64_PROF") : "/dev/null", ".m"};
++  if(auto f = fopen(name, "wb")) { for(u32 i = 0; i < (2 << 20); i++) if(profI[i] | profD[i]) fprintf(f, "%x %u %u\n", 0x80000000u + i * 4, profI[i], profD[i]); for(u32 i = 0; i < 512; i++) fprintf(f, "S %u %u %u\n", i, profSetI[i], profSetD[i]); fclose(f); }
++  memset(profHist, 0, (2 << 20) * 4);
++}
+ #include "context.cpp"
+ #include "dcache.cpp"
+ #include "tlb.cpp"
+@@ -169,6 +181,7 @@ auto CPU::instruction() -> bool {
+         s64 capBudget = min<s64>(Accuracy::CPU::JitInterleaving, min(timerDelta, queueDelta));
+         jitClockTarget = Thread::clock + capBudget;
+       }
++      if(profOn) { static u64 im = 0; profI[profPc] += u32(profile.icacheMisses - im); im = profile.icacheMisses; u64 n = effectiveCount(); profHist[profPc] += u32(n - profLast); profLast = n; profPc = (access.paddr & 0x7fffff) >> 2; }
+       block->execute(*this);
+       return Thread::clock >= jitClockTarget;
+     }
+diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
+index b51000d..e9fe9fd 100644
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -206,7 +206,7 @@ struct CPU : Thread {
+       }
+ 
+       auto fill(u32 paddr, CPU& cpu) -> void {
+-        cpu.step(48 * 2);
++        cpu.step(48 * 2); { extern bool profOn; extern auto profMiss(u32, u32, bool) -> void; if(profOn) profMiss(paddr, index >> 5, 0); }
+         const u32 tag = paddr & ~0x0000'0fffu;
+         tagKey = tag;
+         setValid(true);
+@@ -410,6 +410,20 @@ struct CPU : Thread {
+     auto nmi() -> void;
+   } exception{*this};
+ 
++  //test-only: the VR4300 raises exception 23 on a WatchLo hit (N64_NOWATCH=1 behaves like cores that don't)
++  int watchHits = 0;
++  auto watchArmed() -> bool {
++    static const bool off = getenv("N64_NOWATCH") != nullptr;
++    return !off && (scc.watchLo.trapOnRead || scc.watchLo.trapOnWrite);
++  }
++  auto watchHit(u32 paddr, bool write) -> bool {
++    if(!(write ? scc.watchLo.trapOnWrite : scc.watchLo.trapOnRead)) return false;
++    if((paddr & ~7u) != ((u32)scc.watchLo.physicalAddress & ~7u)) return false;
++    if(scc.status.exceptionLevel || scc.status.errorLevel) return false;
++    if(!watchArmed()) return false;
++    watchHits++; return true;
++  }
++
+   enum Interrupt : u32 {
+     Software0 = 0,
+     Software1 = 1,
+diff --git a/ares/n64/cpu/dcache.cpp b/ares/n64/cpu/dcache.cpp
+index 4de28e0..3d4c783 100644
+--- a/ares/n64/cpu/dcache.cpp
++++ b/ares/n64/cpu/dcache.cpp
+@@ -4,7 +4,7 @@ auto CPU::DataCache::Line::hit(u32 paddr) const -> bool {
+ }
+ 
+ auto CPU::DataCache::Line::fill(u32 paddr) -> void {
+-  cpu.step(40 * 2);
++  cpu.step(40 * 2); if(profOn) profMiss(0, index >> 4, 1);
+   const u32 tag = paddr & ~0x0000'0fffu;
+   dirty  = 0;
+   tagKey = tag;
+@@ -13,7 +13,7 @@ auto CPU::DataCache::Line::fill(u32 paddr) -> void {
+ }
+ 
+ auto CPU::DataCache::Line::writeBack() -> void {
+-  cpu.step(40 * 2);
++  cpu.step(40 * 2); if(profOn) profMiss(0, index >> 4, 1);
+   const u32 tag = tagKey & ~0x0000'0fffu;
+   cpu.busWriteBurst<DCache>(tag | index, words);
+ }
+diff --git a/ares/n64/cpu/memory.cpp b/ares/n64/cpu/memory.cpp
+index f362ef6..f00ded2 100644
+--- a/ares/n64/cpu/memory.cpp
++++ b/ares/n64/cpu/memory.cpp
+@@ -166,6 +166,7 @@ auto CPU::fetch(PhysAccess access) -> maybe<u32> {
+ template<u32 Size>
+ auto CPU::read(PhysAccess access) -> maybe<u64> {
+   if(!access) return nothing;
++  if(watchHit(access.paddr, false)) { step(2); exception.watchAddress(); return nothing; }  //test-only: WatchLo works
+   GDB::server.reportMemRead(access.vaddr, Size);
+   u32 paddr = access.paddr;
+   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
+@@ -186,6 +187,7 @@ auto CPU::readDebug(u64 vaddr) -> u64 {
+ template<u32 Size>
+ auto CPU::write(PhysAccess access, u64 data) -> bool {
+   if(!access) return false;
++  if(watchHit(access.paddr, true)) { step(2); exception.watchAddress(); return false; }  //test-only: WatchLo works
+   GDB::server.reportMemWrite(access.vaddr, Size);
+   u32 paddr = access.paddr;
+   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
+diff --git a/ares/n64/cpu/recompiler.cpp b/ares/n64/cpu/recompiler.cpp
+index 8158048..050cea6 100644
+--- a/ares/n64/cpu/recompiler.cpp
++++ b/ares/n64/cpu/recompiler.cpp
+@@ -257,7 +257,7 @@ auto CPU::Recompiler::computeStateKey() const -> u64 {
+   stateKey.setGpAligned8((gp & 7) == 0);
+   stateKey.setSpAligned4((sp & 3) == 0);
+   stateKey.setSpAligned8((sp & 7) == 0);
+-  stateKey.setWatchpointsActive(GDB::server.hasWatchpoints());
++  stateKey.setWatchpointsActive(GDB::server.hasWatchpoints() || self.watchArmed());
+   stateKey.setRdramMapIdentity(rdram.mapIdentity);
+   return stateKey;
+ }
+@@ -822,8 +822,8 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+         const sljit_sw ramDataField = sdram ? (sljit_sw)(uintptr_t)&aleck64.sdram.data
+                                              : (sljit_sw)(uintptr_t)&rdram.ram.data;
+         const u32 ramByteOff = sdram ? (burst & 0xffffffu) : burst;
++        add64(ProfileIcacheMissesMem, ProfileIcacheMissesMem, imm(1));
+         if(system.homebrewMode) {
+-          add64(ProfileIcacheMissesMem, ProfileIcacheMissesMem, imm(1));
+           if(!sdram) add64(mem0(RdramRbusIcacheReadsAddr), mem0(RdramRbusIcacheReadsAddr), imm(ICache));
+         }
+         emitCpuStep(96);
+diff --git a/ares/n64/vulkan/vulkan.cpp b/ares/n64/vulkan/vulkan.cpp
+index 3f463a9..4a76fea 100644
+--- a/ares/n64/vulkan/vulkan.cpp
++++ b/ares/n64/vulkan/vulkan.cpp
+@@ -162,9 +162,8 @@ auto Vulkan::scanoutAsync(bool field) -> bool {
+ 
+   { //wait until we're done reading in thread before we clobber the readback buffer
+     std::unique_lock<std::mutex> lock{implementation->lock};
+-    implementation->condition.wait(lock, [this]() {
+-      return implementation->scanoutCount == implementation->endCount;
+-    });
++    for(int i = 0; i < 40 && implementation->scanoutCount != implementation->endCount; i++) { lock.unlock(); usleep(1000); lock.lock(); }  //test-only: a lost frame must not stop the console
++    implementation->endCount = implementation->scanoutCount;
+   }
+ 
+   implementation->processor->set_vi_register(::RDP::VIRegister::VCurrentLine, field);

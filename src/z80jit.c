@@ -1,0 +1,585 @@
+// Translates Z80 code into VR4300 code, a stretch at a time, and does exactly what z80.c does,
+// to the clock. Code in the Z80's RAM only; the rest, and rare instructions, go to z80.c.
+//
+// Drivers change their own code. Every byte of RAM has a mark that says whether translated code
+// came from it; writing a marked byte throws those stretches away. Bytes that keep changing
+// are then read when the code runs (operands), or compared (whole instructions): where one isn't what it was, the next
+// version of the stretch takes over.
+#include <string.h>
+#include <malloc.h>
+#include <libdragon.h>
+#include "md.h"
+#include "z80.h"
+
+enum { T0 = 8, T1, T2, T3, T4, T5, A1 = 5, A2 = 6, RA_ = 31, A = 16, F = 17, BC, DE, HL, IX, IY, SP, R = 24, BASE = 25, CYC = 30 };
+static u32 *cp, *base, *end;
+#include "mips.h"
+
+// The Z80's RAM, its marks and the flag tables, all within reach of one register
+struct { u8 ram[0x2000], mark[0x2000], sz[256], szp[256]; } z_mem __attribute__((aligned(16)));
+extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
+#define MARK 0x2000
+#define SZT  0x4000
+#define SZPT 0x4100
+void *z_table[0x2000]; const u8 *z_bankp;
+extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_idle(void);
+extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
+typedef struct { u16 lo, hi; u32 *code, *other; } zblock_t;     // other: where it goes if the first instruction is another now
+#define MAXB 1500
+#define CODE_BYTES (192 * 1024)
+#define LONGEST 20
+static zblock_t blk[MAXB]; static int nblk; static u8 changed[0x2000], cold[0x2000]; u8 *z_changed = changed;
+int z_cold = 128;       // how often a place is met before it is worth a stretch
+u32 z_blocks, z_flushes, z_changes; int z_exact;    // z_exact: all flags after every instruction (tests; else they can be wrong where a program changes the very code it runs)
+
+enum { fC = 1, fN = 2, fP = 4, fX = 8, fH = 16, fY = 32, fZ = 64, fS = 128, fXY = 40, fALL = 255 };
+enum { K_OP, K_COND, K_END, K_STEP, K_STEPEND };
+typedef struct { u16 pc; u8 pre, op, op2, len, cyc, kind, uses, sets, r, x, check; } zi_t;     // check: its bytes to compare; pre: 0, dd, fd; op: 0xcb.., x: HL's stand-in
+
+static u32 rb(u32 a) { return a < 0x4000 ? z80_ram[a & 0x1fff] : 0; }
+static u32 rw(u32 a) { return rb(a) | rb(a + 1) << 8; }
+static const u8 cyc[256] = {
+ 4,10,7,6,4,4,7,4,4,11,7,6,4,4,7,4, 8,10,7,6,4,4,7,4,12,11,7,6,4,4,7,4, 7,10,16,6,4,4,7,4,7,11,16,6,4,4,7,4, 7,10,13,6,11,11,10,4,7,11,13,6,4,4,7,4,
+ 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 7,7,7,7,7,7,4,7,4,4,4,4,4,4,7,4,
+ 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4, 4,4,4,4,4,4,7,4,4,4,4,4,4,4,7,4,
+ 5,10,10,10,10,11,7,11,5,10,10,0,10,17,7,11, 5,10,10,11,10,11,7,11,5,4,10,11,10,0,7,11, 5,10,10,19,10,11,7,11,5,4,10,4,10,0,7,11, 5,10,10,4,10,11,7,11,5,6,10,4,10,0,7,11 };
+static const u8 ccf[4] = { fZ, fC, fP, fS };
+
+static void look(u32 pc, zi_t *i) {
+    pc &= 0xffff; u32 op = rb(pc); i->pc = pc; i->pre = 0; i->op2 = 0; i->x = HL; i->len = 1; i->uses = i->sets = 0; i->kind = K_OP; i->r = 1;
+    if (op == 0xdd || op == 0xfd) {
+        u32 o = rb(pc + 1); int mem = 0, uses = 1;
+        if (o >= 0x40 && o < 0xc0) { mem = o != 0x76 && ((o & 7) == 6 || (o & 0xf8) == 0x70); int s = o & 7, d = o >> 3 & 7; uses = o != 0x76 && (mem || s == 4 || s == 5 || (o < 0x80 && (d == 4 || d == 5)) || 1); }
+        else switch (o) {
+            case 0x34: case 0x35: case 0x36: case 0xcb: mem = 1; break;
+            case 0x09: case 0x19: case 0x29: case 0x39: case 0x21: case 0x22: case 0x2a: case 0x23: case 0x2b: case 0x24: case 0x25: case 0x26: case 0x2c: case 0x2d: case 0x2e: case 0xe1: case 0xe5: case 0xe3: case 0xe9: case 0xf9: break;
+            default: uses = 0;
+        }
+        if (!uses) { i->op = 0; i->cyc = 4; return; }           // has no effect
+        i->pre = op; i->x = op == 0xdd ? IX : IY; i->r = 2; pc++; op = o; i->len = 2; i->cyc = cyc[o] + 4;
+        if (o == 0xcb) {
+            i->op = 0xcb; i->op2 = rb(pc + 2); i->len = 4; int g = i->op2 >> 6; i->cyc = g == 1 ? 20 : 23;
+            if (g == 0) { i->sets = fALL; int y = i->op2 >> 3 & 7; if (y == 2 || y == 3) i->uses = fC; } else if (g == 1) i->sets = fALL & ~fC;
+            return;
+        }
+        if (mem) { i->len = 3; i->cyc = o == 0x34 || o == 0x35 ? 23 : 19; if (o == 0x36) { i->op = o; i->len = 4; return; } }
+    } else i->cyc = cyc[op];
+    i->op = op;
+    if (op >= 0x40 && op < 0x80) { if (op == 0x76) { i->kind = K_STEPEND; i->uses = fALL; } return; }
+    if (op >= 0x80 && op < 0xc0) { int k = op >> 3 & 7; i->sets = fALL; if (k == 1 || k == 3) i->uses = fC; return; }
+    if (op >= 0xc0) {
+        int y = op >> 3 & 7;
+        switch (op & 7) {
+        case 0: i->kind = K_COND; i->uses = ccf[y >> 1]; return;
+        case 2: i->kind = K_COND; i->uses = ccf[y >> 1]; i->len += 2; return;
+        case 4: i->kind = K_COND; i->uses = ccf[y >> 1]; i->len += 2; return;
+        case 6: i->len++; i->sets = fALL; if (y == 1 || y == 3) i->uses = fC; return;
+        case 7: i->kind = K_END; return;
+        case 1:
+            if (op == 0xf1) i->sets = fALL;
+            if (op == 0xc9 || op == 0xe9) i->kind = K_END;
+            return;
+        case 5:
+            if (op == 0xf5) i->uses = fALL;
+            if (op == 0xcd) { i->kind = K_END; i->len += 2; }
+            if (op == 0xed) {
+                u32 o = rb(pc + 1); i->op = 0xed; i->op2 = o; i->len = 2; i->r = 2; i->cyc = 8;
+                if (o >= 0x40 && o < 0x80) switch (o & 7) {
+                    case 2: i->cyc = 15; i->uses = fC; i->sets = fALL; return;
+                    case 3: i->cyc = 20; i->len = 4; return;
+                    case 4: i->sets = fALL; return;
+                    case 6: i->kind = K_STEP; return;
+                    case 7: { static const u8 t[8] = { 9, 9, 9, 9, 18, 18, 8, 8 }; i->cyc = t[o >> 3 & 7]; i->uses = fALL; i->kind = (o >> 3 & 7) < 6 ? K_STEPEND : K_STEP; return; }
+                    default: i->uses = fALL; i->kind = K_STEPEND; return;
+                }
+                if ((o & 0xf7) == 0xa0) { i->cyc = 16; i->sets = fP | fH | fN | fXY; return; }     // LDI, LDD
+                if (o >= 0xa0 && o < 0xc0 && (o & 7) < 4) { i->uses = fALL; i->kind = K_STEPEND; return; }
+                i->kind = K_STEP;
+            }
+            return;
+        case 3:
+            if (op == 0xc3) { i->kind = K_END; i->len += 2; }
+            if (op == 0xcb) {
+                u32 o = rb(pc + 1); i->op2 = o; i->len = 2; i->r = 2; int g = o >> 6; i->cyc = (o & 7) != 6 ? 8 : g == 1 ? 12 : 15;
+                if (g == 0) { i->sets = fALL; int k = o >> 3 & 7; if (k == 2 || k == 3) i->uses = fC; } else if (g == 1) i->sets = fALL & ~fC;
+            }
+            if (op == 0xd3 || op == 0xdb) i->len = 2;
+            return;
+        }
+    }
+    int y = op >> 3 & 7;
+    switch (op & 7) {
+    case 0: if (op == 0x08) i->uses = i->sets = fALL; if (op >= 0x10) { i->len = 2; i->kind = op == 0x18 ? K_END : K_COND; if (op >= 0x20) i->uses = y < 6 ? fZ : fC; } return;
+    case 1: if (op & 8) i->sets = fC | fN | fH | fXY; else i->len += 2; return;
+    case 2: if (op >= 0x20) i->len += 2; return;
+    case 4: case 5: i->sets = fALL & ~fC; return;
+    case 6: i->len++; return;
+    case 7: i->sets = fC | fN | fH | fXY; if (y == 2 || y == 3 || y == 7) i->uses = fC; if (op == 0x27) { i->kind = K_STEP; i->uses = i->sets = fALL; } if (op == 0x2f) i->sets = fN | fH | fXY; return;
+    }
+}
+static u32 target(const zi_t *i) {
+    u32 o = i->op; if (o < 0x40) return (i->pc + 2 + (s8)rb(i->pc + 1)) & 0xffff;
+    if ((o & 7) == 7) return o & 0x38;
+    return rw(i->pc + 1);
+}
+static int bytes_change(const zi_t *i, int from, int to) { for (int k = from; k < to; k++) if (changed[(i->pc + k) & 0x1fff] >= 3) return 1; return 0; }
+static int live_at(u32 pc, int depth) {
+    int live = 0, dead = 0; if (z_exact) return fALL;
+    for (int k = 0; k < 6; k++) {
+        if (pc >= 0x2000) break;
+        zi_t i; look(pc, &i); if (bytes_change(&i, 0, i.len)) break;
+        live |= i.uses & ~dead; if (i.kind != K_COND) dead |= i.sets;
+        if ((live | dead) == fALL || i.kind == K_STEPEND) break;
+        if (i.kind == K_END) { if (i.op == 0xc9 || i.op == 0xe9) break; pc = target(&i); continue; }
+        if (i.kind == K_COND) {
+            if (!depth || (i.op & 0xc7) == 0xc0) break;
+            return live | (live_at(target(&i), depth - 1) & ~dead) | (live_at(pc + i.len, depth - 1) & ~dead);
+        }
+        pc += i.len;
+    }
+    return live | (fALL & ~dead);
+}
+
+// ---- emitting ----
+static struct { u32 *at, *back; u8 kind; u16 pc; s16 cyc, r; u8 a, val; } later[LONGEST * 9]; static int nlater; static u8 toomany[0x2000];
+enum { L_NEXT = 9, L_STEP = 10, L_RD = 0, L_RD16, L_WR, L_WR16, L_SMC, L_EXIT, L_JUMP };
+static int total, before, after, count, next_pc;        // clocks of the stretch, and up to this instruction
+static void defer(int kind, int pc, int cy, int r) { later[nlater].at = cp; later[nlater].kind = kind; later[nlater].pc = pc; later[nlater].cyc = cy; later[nlater].r = r; nlater++; }
+static int hl;      // HL, IX or IY: what 4 and 5 are halves of
+
+static int get8(int n, int tmp) {       // register n's value, in tmp or where it lives
+    switch (n) {
+    case 0: srl(tmp, BC, 8); return tmp;    case 1: andi(tmp, BC, 0xff); return tmp;
+    case 2: srl(tmp, DE, 8); return tmp;    case 3: andi(tmp, DE, 0xff); return tmp;
+    case 4: srl(tmp, hl, 8); return tmp;    case 5: andi(tmp, hl, 0xff); return tmp;
+    default: return A;
+    }
+}
+static void put8(int n, int s) {        // s: 0 to 255
+    if (n == 7) { move(A, s); return; }
+    int p = n < 2 ? BC : n < 4 ? DE : hl;
+    if (n & 1) { andi(p, p, 0xff00); or_(p, p, s); } else { andi(p, p, 0xff); sll(AT, s, 8); or_(p, p, AT); }
+}
+// memory: the address is in A0 (a clean 16 bits) and survives, as does A1
+static void rd(int d) {
+    sltiu(AT, A0, 0x2000); defer(L_RD, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0); IT(LBU, V0, AT, 0); later[nlater - 1].back = cp; move(d, V0);
+}
+static void wr_check(int cy) {          // AT = where in the RAM; V0 = the mark
+    defer(L_SMC, next_pc, total - cy, count); w(BNE(V0, ZR)); nop();
+}
+static void wr(int s) {
+    move(A1, s); sltiu(AT, A0, 0x2000); int k = nlater; defer(L_WR, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
+    IT(SB, A1, AT, 0); IT(LBU, V0, AT, MARK); wr_check(after); later[k].back = cp;
+}
+static void rd16(int d) {
+    sltiu(AT, A0, 0x1fff); defer(L_RD16, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
+    IT(LBU, V1, AT, 1); IT(LBU, V0, AT, 0); sll(V1, V1, 8); or_(V0, V0, V1); later[nlater - 1].back = cp; move(d, V0);
+}
+static void wr16(int s, int check) {
+    move(A1, s); sltiu(AT, A0, 0x1fff); int k = nlater; defer(L_WR16, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
+    srl(V0, A1, 8); IT(SB, A1, AT, 0); IT(SB, V0, AT, 1);
+    if (check) { IT(LBU, V0, AT, MARK); IT(LBU, V1, AT, MARK + 1); or_(V0, V0, V1); wr_check(after); }
+    later[k].back = cp;
+}
+static void push(int s) { addiu(SP, SP, -2); andi(SP, SP, 0xffff); move(A0, SP); wr16(s, 0); }
+static void pop(int d) { move(A0, SP); rd16(d); addiu(SP, SP, 2); andi(SP, SP, 0xffff); }
+// operands: constants, or read as the code runs where they keep changing
+static zi_t *cur;
+static void imm8(int d, int at) { if (bytes_change(cur, at, at + 1)) IT(LBU, d, BASE, cur->pc + at); else li(d, rb(cur->pc + at)); }
+static void imm16(int d, int at) {
+    if (bytes_change(cur, at, at + 2)) { IT(LBU, AT, BASE, cur->pc + at + 1); IT(LBU, d, BASE, cur->pc + at); sll(AT, AT, 8); or_(d, d, AT); } else li(d, rw(cur->pc + at));
+}
+static void disp(void) {                // A0 = IX + d
+    if (bytes_change(cur, 2, 3)) { IT(LB, AT, BASE, cur->pc + 2); addu(A0, cur->x, AT); } else addiu(A0, cur->x, (s8)rb(cur->pc + 2));
+    andi(A0, A0, 0xffff);
+}
+
+// ---- flags: pieces go to T4, then into F with what stays ----
+static int fl_first;
+static void fl_begin(void) { fl_first = 1; }
+static void fl_or(int t) { if (fl_first) move(T4, t); else or_(T4, T4, t); fl_first = 0; }
+static void fl_const(int c) { if (fl_first) li(T4, c); else ori(T4, T4, c); fl_first = 0; }
+static void fl_end(int need_after, int sets) {  // need_after: flags alive behind the instruction
+    int keep = need_after & ~sets;
+    if (fl_first && !(need_after & sets)) return;
+    if (fl_first) li(T4, 0);
+    if (keep) { andi(F, F, fALL & ~sets); or_(F, F, T4); } else move(F, T4);
+}
+static void fl_table(int r, int need, int tab) {
+    if (!(need & (fS | fZ | fXY | (tab == SZPT ? fP : 0)))) return;
+    if (!(need & (fS | fXY | (tab == SZPT ? fP : 0)))) { sltiu(AT, r, 1); sll(AT, AT, 6); fl_or(AT); return; }
+    addu(AT, BASE, r); IT(LBU, AT, AT, tab); fl_or(AT);
+}
+static void alu(int k, int x, int need) {       // A op= x (a clean byte in a register other than T0 to T4)
+    fl_begin();
+    if (k >= 4 && k < 7) {
+        if (k == 4) and_(A, A, x); else if (k == 5) xor_(A, A, x); else or_(A, A, x);
+        fl_table(A, need, SZPT); if (k == 4 && need & fH) fl_const(fH);
+        fl_end(need, fALL); return;
+    }
+    int sub = k >= 2; if (k == 1 || k == 3) andi(T3, F, 1);
+    if (sub) subu(T1, A, x); else addu(T1, A, x);
+    if (k == 1) addu(T1, T1, T3); if (k == 3) subu(T1, T1, T3);
+    andi(T0, T1, 0xff);
+    fl_table(T0, k == 7 ? need & ~fXY : need, SZT);
+    if (k == 7 && need & fXY) { andi(AT, T4, fS | fZ); if (fl_first) li(AT, 0); andi(T2, x, fXY); or_(T4, AT, T2); fl_first = 0; }
+    if (need & fC) { if (sub) srl(AT, T1, 31); else srl(AT, T1, 8); fl_or(AT); }
+    if (need & fH) { xor_(AT, A, x); xor_(AT, AT, T1); andi(AT, AT, fH); fl_or(AT); }
+    if (need & fP) { xor_(AT, A, T1); xor_(T2, sub ? A : T1, x); and_(AT, AT, T2); srl(AT, AT, 5); andi(AT, AT, fP); fl_or(AT); }
+    if (sub && need & fN) fl_const(fN);
+    if (k != 7) move(A, T0);
+    fl_end(need, fALL);
+}
+static void incdec(int r, int dec, int need) {  // r: a clean byte, changed in place
+    addiu(r, r, dec ? -1 : 1); andi(r, r, 0xff); fl_begin(); fl_table(r, need, SZT);
+    if (need & fP) { xori(AT, r, dec ? 0x7f : 0x80); sltiu(AT, AT, 1); sll(AT, AT, 2); fl_or(AT); }
+    if (need & fH) { if (dec) { addiu(AT, r, 1); andi(AT, AT, 15); } else andi(AT, r, 15); sltiu(AT, AT, 1); sll(AT, AT, 4); fl_or(AT); }
+    if (dec && need & fN) fl_const(fN);
+    fl_end(need, fALL & ~fC);
+}
+static void add16(int d, int b, int need) {
+    int sets = fC | fN | fH | fXY; addu(T0, d, b); fl_begin();
+    if (need & fC) { srl(AT, T0, 16); fl_or(AT); }
+    if (need & fH) { xor_(AT, d, b); xor_(AT, AT, T0); srl(AT, AT, 8); andi(AT, AT, fH); fl_or(AT); }
+    if (need & fXY) { srl(AT, T0, 8); andi(AT, AT, fXY); fl_or(AT); }
+    andi(d, T0, 0xffff); fl_end(need, sets);
+}
+static void adcsbc16(int b, int add, int need) {
+    andi(T3, F, 1); if (add) { addu(T1, HL, b); addu(T1, T1, T3); } else { subu(T1, HL, b); subu(T1, T1, T3); }
+    fl_begin();
+    if (need & fC) { srl(AT, T1, 16); andi(AT, AT, 1); fl_or(AT); }
+    if (need & fH) { xor_(AT, HL, b); xor_(AT, AT, T1); srl(AT, AT, 8); andi(AT, AT, fH); fl_or(AT); }
+    if (need & fP) { xor_(AT, HL, T1); xor_(T2, add ? T1 : HL, b); and_(AT, AT, T2); srl(AT, AT, 13); andi(AT, AT, fP); fl_or(AT); }
+    if (!add && need & fN) fl_const(fN);
+    andi(HL, T1, 0xffff);
+    if (need & (fS | fXY)) { srl(AT, HL, 8); andi(AT, AT, fS | fXY); fl_or(AT); }
+    if (need & fZ) { sltiu(AT, HL, 1); sll(AT, AT, 6); fl_or(AT); }
+    fl_end(need, fALL);
+}
+static void rot(int k, int r, int need) {       // r: a clean byte, changed in place; T3 = the bit that fell out
+    int c = need & fC;
+    switch (k) {
+    case 0: srl(T3, r, 7); sll(r, r, 1); or_(r, r, T3); break;
+    case 1: andi(T3, r, 1); srl(r, r, 1); sll(AT, T3, 7); or_(r, r, AT); break;
+    case 2: andi(T2, F, 1); if (c) srl(T3, r, 7); sll(r, r, 1); or_(r, r, T2); break;
+    case 3: andi(T2, F, 1); if (c) andi(T3, r, 1); srl(r, r, 1); sll(T2, T2, 7); or_(r, r, T2); break;
+    case 4: if (c) srl(T3, r, 7); sll(r, r, 1); break;
+    case 5: if (c) andi(T3, r, 1); srl(AT, r, 1); andi(r, r, 0x80); or_(r, r, AT); break;
+    case 6: if (c) srl(T3, r, 7); sll(r, r, 1); ori(r, r, 1); break;
+    default: if (c) andi(T3, r, 1); srl(r, r, 1); break;
+    }
+    andi(r, r, 0xff); fl_begin(); fl_table(r, need, SZPT); if (c) fl_or(T3); fl_end(need, fALL);
+}
+static void cb(int o, int r, int need, int xyfrom) {      // on r in place; bit takes 3 and 5 from another register, or nowhere (0)
+    int y = o >> 3 & 7;
+    switch (o >> 6) {
+    case 0: rot(y, r, need); return;
+    case 1: {
+        fl_begin();
+        if (need & (fZ | fP | fS)) { andi(T0, r, 1 << y); if (y == 7 && need & fS) fl_or(T0); if (need & (fZ | fP)) { sltiu(AT, T0, 1); sll(T1, AT, 6); if (need & fZ) fl_or(T1); if (need & fP) { sll(T1, AT, 2); fl_or(T1); } } }
+        if (need & fXY && xyfrom) { andi(AT, xyfrom, fXY); fl_or(AT); }
+        if (need & fH) fl_const(fH);
+        fl_end(need, fALL & ~fC); return;
+    }
+    case 2: andi(r, r, 0xff & ~(1 << y)); return;
+    default: ori(r, r, 1 << y); return;
+    }
+}
+static u32 cc_branch(int c) { andi(AT, F, ccf[c >> 1]); return c & 1 ? BNE(AT, ZR) : BEQ(AT, ZR); }
+
+static void one(zi_t *i, int need) {            // everything without a jump
+    int op = i->op, y = op >> 3 & 7, z = op & 7; static const u8 rp[4] = { BC, DE, HL, SP };
+    cur = i; hl = i->x; int ia = i->pre ? 2 : 1;            // where immediates start
+    if (op == 0xcb) {
+        int o = i->op2, zz = o & 7;
+        if (i->pre) { disp(); rd(T5); if (o >> 6 == 1) { srl(V1, A0, 8); cb(o, T5, need, V1); return; } hl = HL; cb(o, T5, need, 0); if (zz != 6) put8(zz, T5); wr(T5); return; }
+        if (zz == 6) { move(A0, HL); rd(T5); cb(o, T5, need, 0); if (o >> 6 != 1) wr(T5); return; }
+        if (zz == 7) { cb(o, A, need, A); return; }
+        int r = get8(zz, T5); cb(o, r, need, r); if (o >> 6 != 1) put8(zz, r); return;
+    }
+    if (op == 0xed) {
+        int o = i->op2, p = rp[o >> 4 & 3];
+        if (o >= 0xa0) {
+            int d = o & 8 ? -1 : 1; move(A0, HL); rd(T5); move(A0, DE);
+            addiu(HL, HL, d); andi(HL, HL, 0xffff); addiu(DE, DE, d); andi(DE, DE, 0xffff); addiu(BC, BC, -1); andi(BC, BC, 0xffff);
+            fl_begin();
+            if (need & fP) { sltu(AT, ZR, BC); sll(AT, AT, 2); fl_or(AT); }
+            if (need & fXY) { addu(T0, T5, A); andi(AT, T0, 8); fl_or(AT); sll(AT, T0, 4); andi(AT, AT, 32); fl_or(AT); }
+            fl_end(need, fP | fH | fN | fXY); wr(T5); return;
+        }
+        switch (o & 7) {
+        case 2: adcsbc16(p, o & 8, need); return;
+        case 3: imm16(A0, 2); if (o & 8) rd16(p); else wr16(p, 1); return;
+        case 4: move(A1, A); li(A, 0); alu(2, A1, need); return;
+        }
+        return;
+    }
+    if (op >= 0x40 && op < 0x80) {
+        if (z == 6 || y == 6) { if (i->pre) disp(); else move(A0, hl); hl = HL; if (z == 6) { rd(V0); put8(y, V0); } else wr(get8(z, A1)); return; }
+        if (z != y) put8(y, get8(z, T5)); return;
+    }
+    if (op >= 0x80 && op < 0xc0) {
+        if (z == 6) { if (i->pre) disp(); else move(A0, hl); rd(V0); alu(y, V0, need); return; }
+        if (z == 7) { move(A1, A); alu(y, A1, need); return; }
+        alu(y, get8(z, T5), need); return;
+    }
+    if (op >= 0xc0) {
+        int p = op >> 4 & 3; static const u8 pp[4] = { BC, DE, 0, 0 };
+        switch (op) {
+        case 0xc6: case 0xce: case 0xd6: case 0xde: case 0xe6: case 0xee: case 0xf6: case 0xfe: imm8(T5, 1); alu(y, T5, need); return;
+        case 0xc1: case 0xd1: pop(pp[p]); return;     case 0xe1: pop(hl); return;
+        case 0xf1: pop(V0); srl(A, V0, 8); andi(F, V0, 0xff); return;
+        case 0xc5: case 0xd5: push(pp[p]); return;    case 0xe5: push(hl); return;
+        case 0xf5: sll(A1, A, 8); or_(A1, A1, F); push(A1); return;
+        case 0xe3: move(A1, hl); move(A0, SP); rd16(hl); wr16(A1, 0); return;
+        case 0xeb: move(AT, DE); move(DE, HL); move(HL, AT); return;
+        case 0xf9: move(SP, hl); return;
+        case 0xf3: case 0xfb: lui(V1, ((u32)&z80 + 0x8000) >> 16);
+            if (op & 8) { IT(LBU, AT, V1, (u32)&z80.irq); defer(L_STEP, i->pc, total - before, count - i->r); w(BNE(AT, ZR)); nop(); }     // an interrupt that has waited for this comes one instruction later
+            if (op & 8) li(V0, 1); IT(SB, op & 8 ? V0 : ZR, V1, (u32)&z80.iff1); IT(SB, op & 8 ? V0 : ZR, V1, (u32)&z80.iff2); return;
+        case 0xd9: {
+            lui(V1, ((u32)&z80 + 0x8000) >> 16);
+            IT(LHU, T0, V1, (u32)&z80.bc2); IT(LHU, T1, V1, (u32)&z80.de2); IT(LHU, T2, V1, (u32)&z80.hl2);
+            IT(SH_, BC, V1, (u32)&z80.bc2); IT(SH_, DE, V1, (u32)&z80.de2); IT(SH_, HL, V1, (u32)&z80.hl2);
+            move(BC, T0); move(DE, T1); move(HL, T2); return; }
+        case 0xdb: li(A, 0xff); return;
+        }
+        return;     // d3: nothing listens
+    }
+    int p = op >> 4 & 3, rr = p == 2 ? hl : rp[p], keep = fC | fN | fH | fXY;
+    switch (z) {
+    case 0: if (op == 8) { lui(V1, ((u32)&z80 + 0x8000) >> 16); IT(LBU, T0, V1, (u32)&z80.af2.b.h); IT(LBU, T1, V1, (u32)&z80.af2.b.l); IT(SB, A, V1, (u32)&z80.af2.b.h); IT(SB, F, V1, (u32)&z80.af2.b.l); move(A, T0); move(F, T1); } return;
+    case 1: if (op & 8) add16(hl, rr, need); else imm16(rr, ia); return;
+    case 2:
+        if (op < 0x20) { move(A0, rr); if (op & 8) { rd(A); } else wr(A); return; }
+        imm16(A0, ia);
+        switch (op) { case 0x22: wr16(hl, 1); return; case 0x2a: rd16(hl); return; case 0x32: wr(A); return; default: rd(A); return; }
+    case 3: addiu(rr, rr, op & 8 ? -1 : 1); andi(rr, rr, 0xffff); return;
+    case 4: case 5:
+        if (y == 6) { if (i->pre) disp(); else move(A0, hl); rd(T5); incdec(T5, z & 1, need); wr(T5); return; }
+        if (y == 7) { incdec(A, z & 1, need); return; }
+        get8(y, T5); incdec(T5, z & 1, need); put8(y, T5); return;
+    case 6:
+        if (y == 6) { if (i->pre) { disp(); imm8(A1, 3); } else { move(A0, hl); imm8(A1, 1); } wr(A1); return; }
+        if (y == 7) { imm8(A, ia); return; }
+        imm8(T5, ia); put8(y, T5); return;
+    case 7:
+        fl_begin();
+        switch (y) {
+        case 0: srl(T3, A, 7); sll(A, A, 1); or_(A, A, T3); andi(A, A, 0xff); break;
+        case 1: andi(T3, A, 1); srl(A, A, 1); sll(AT, T3, 7); or_(A, A, AT); break;
+        case 2: andi(T2, F, 1); srl(T3, A, 7); sll(A, A, 1); or_(A, A, T2); andi(A, A, 0xff); break;
+        case 3: andi(T2, F, 1); andi(T3, A, 1); srl(A, A, 1); sll(T2, T2, 7); or_(A, A, T2); break;
+        case 5: xori(A, A, 0xff); if (need & (fH | fN)) fl_const(fH | fN); if (need & fXY) { andi(AT, A, fXY); fl_or(AT); } fl_end(need, fH | fN | fXY); return;
+        case 6: li(T3, 1); break;
+        case 7: andi(AT, F, 1); if (need & fH) { sll(T2, AT, 4); fl_or(T2); } xori(T3, AT, 1); break;
+        }
+        if (need & fC) fl_or(T3);
+        if (need & fXY) { andi(AT, A, fXY); fl_or(AT); }
+        fl_end(need, keep); return;
+    }
+}
+
+// ---- loops that only wait ----
+// 1: nothing a turn does can change what the next one does; 2: except the FM chip's status
+static int waits(const zi_t *t, int n) {
+    int rd_ = 0, wr_ = 0, kind = 1;     // bits: B C D E H L - A F
+    for (int k = 0; k < n; k++) {
+        const zi_t *i = &t[k]; int op = i->op, r = 0, wm = 0, z = op & 7, y = op >> 3 & 7; if (i->pre || bytes_change(i, 0, i->len)) return 0;
+        #define RB(n) (1 << (n))
+        if (op == 0) ;
+        else if (op == 0x3a) { u32 a = rw(i->pc + 1); if (a >= 0x4000 && a < 0x6000) kind = 2; else if (a >= 0x2000) return 0; wm = RB(7); }
+        else if (op >= 0x40 && op < 0x80 && z != 6 && y != 6) { r = RB(z); wm = RB(y); }
+        else if (op >= 0x80 && op < 0xc0 && z != 6) { r = RB(z) | RB(7) | (i->uses ? 256 : 0); wm = 256 | (y == 7 ? 0 : RB(7)); }
+        else if (op >= 0xc0 && z == 6) { r = RB(7) | (i->uses ? 256 : 0); wm = 256 | (y == 7 ? 0 : RB(7)); }
+        else if (op < 0x40 && z == 6 && y != 6) wm = RB(y);
+        else if (op == 0xcb && (i->op2 & 7) != 6 && i->op2 >> 6 == 1) { r = RB(i->op2 & 7); wm = 256; }
+        else if (op == 0x07 || op == 0x0f) { r = RB(7); wm = RB(7) | 256; }
+        else if (op == 0x17 || op == 0x1f) { r = RB(7) | 256; wm = RB(7) | 256; }
+        else if ((op & 0xe7) == 0x20 || (op & 0xc7) == 0xc2) r = 256;
+        else if (op == 0x18 || op == 0xc3) ;
+        else return 0;
+        rd_ |= r & ~wr_; wr_ |= wm;
+    }
+    return rd_ & wr_ & ~256 ? 0 : kind;
+}
+
+// ---- making a stretch ----
+static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); inst_cache_hit_invalidate(a, len); }
+void z80_flush(void) {
+    // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
+    if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
+    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++;
+}
+static void forget(u32 pc) {           // all stretches from here: their old code sends everybody to the table from now on
+    for (int i = 0; i < nblk; i++) if (blk[i].lo == pc) {
+        u32 *save = cp; cp = blk[i].code; jmp(z_jump); li(V0, pc); cp = save; flush_icache(blk[i].code, 8); blk[i] = blk[--nblk]; i--;
+    }
+    z_table[pc] = z_new;
+}
+static void compare(u32 pc, int b, int kind, int to, int cy, int r) { IT(LBU, AT, BASE, pc + b); xori(AT, AT, rb(pc + b)); defer(kind, to, cy, r); w(BNE(AT, ZR)); nop(); }
+static void go(u32 pc) { li(V0, pc); jmp(z_jump); nop(); }
+static void exit_to(u32 pc) { if (pc < 0x2000) { jal(z_link); li(V0, pc); } else { jmp(z_leave); ori(V0, ZR, pc); } }
+#ifdef SPIKE
+u32 z_t; void *z_translate2(u32 pc);
+void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_t += TICKS_READ() - t; return b; }
+#define z_translate z_translate2
+#endif
+void *z_translate(u32 pc) {
+    static zi_t t[LONGEST]; static u8 need[LONGEST];
+    if (nblk >= MAXB || end - cp < 4000) z80_flush();
+    int n = 0; u32 p = pc; total = 0;
+    while (n < LONGEST) {
+        zi_t *i = &t[n]; look(p, i); if (p + i->len > 0x2000) break;
+        // code that keeps changing goes to the interpreter, unless it's only an operand
+        int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
+        i->check = 0; int lone = i->op == 0 && i->len == 1 && rb(p) != 0;      // a prefix that does nothing: because of what comes behind it
+        for (int b = 0; b < i->len + lone; b++) if (changed[i->pc + b] >= 3 && (b <= same + lone || (i->pre && i->op == 0xcb && b == 3) || i->kind == K_COND || (i->kind == K_END && i->op != 0xc3 && i->op != 0xcd))) i->check |= 1 << b;
+        if (i->check && toomany[i->pc] >= 32) { i->check = 0; i->kind = K_STEPEND; i->uses = fALL; }
+        n++; if (i->kind == K_STEPEND) { p += i->len; break; }
+        total += i->cyc; p += i->len;
+        if (i->kind == K_END || total > 170) break;
+        if (i->kind == K_COND && (i->op & 0xc7) != 0xc0 && target(i) == pc) break;
+    }
+    if (!n) { li(V0, pc); jmp(z_short); nop(); void *c = cp - 3; flush_icache(c, 16); return c; }
+    zi_t *l = &t[n - 1]; int live = fALL;
+    if (l->kind == K_OP || l->kind == K_STEP || l->kind == K_COND) live = live_at(p, 2); else if (l->kind == K_END && l->op != 0xc9 && l->op != 0xe9 && !bytes_change(l, 0, l->len)) live = live_at(target(l), 2);
+    for (int k = n - 1; k >= 0; k--) {
+        if (t[k].kind == K_COND) live |= (t[k].op & 0xc7) == 0xc0 ? fALL : live_at(target(&t[k]), 2);
+        need[k] = z_exact ? fALL : live; live = (t[k].kind == K_COND ? live : live & ~t[k].sets) | t[k].uses;
+        if (t[k].check) live = fALL;
+    }
+    u32 *start = cp; int idle = l->kind == K_COND || l->kind == K_END ? waits(t, n) : 0; nlater = 0;
+    int first = total - (l->kind == K_STEPEND ? 0 : l->cyc);     // the last one has to start with clocks left
+    u32 *last = 0, *miss = 0;
+    if (t[0].check) {
+        int have = 0; for (int k = 0; k < nblk; k++) if (blk[k].lo == pc && blk[k].other) { have++; if (blk[k].other > last) last = blk[k].other; }
+        if (have >= 6) { toomany[pc]++; forget(pc); last = 0; }
+        for (int b = 0; b < 4; b++) if (t[0].check >> b & 1) compare(pc, b, L_NEXT, pc, 0, 0);
+    }
+    slti(AT, CYC, first + 1); u32 *sh = cp; w(BNE(AT, ZR)); addiu(CYC, CYC, -total);
+    before = after = count = 0; int open = 1;
+    for (int k = 0; k < n; k++) {
+        zi_t *i = &t[k]; before = after; after += i->cyc; count += i->r; next_pc = i->pc + i->len; cur = i; hl = i->x; int op = i->op;
+        if (k) for (int b = 0; b < 4; b++) if (i->check >> b & 1) compare(i->pc, b, L_EXIT, i->pc, total - before, count - i->r);
+        switch (i->kind) {
+        case K_OP: one(i, need[k]); break;
+        case K_STEP: li(A2, total - before); jal(z_step); li(V0, i->pc); break;
+        case K_STEPEND: if (count - i->r) addiu(R, R, count - i->r); jmp(z_stepend); li(V0, i->pc); open = 0; break;
+        case K_COND:
+            if (op == 0x10) { addiu(BC, BC, -0x100); andi(BC, BC, 0xffff); srl(AT, BC, 8); defer(L_EXIT, target(i), total - after - 5, count); w(BNE(AT, ZR)); nop(); }
+            else if (op < 0x40) { u32 b = cc_branch((op >> 3 & 7) - 4); defer(L_EXIT, target(i), total - after - 5, count); w(b); nop(); }
+            else if ((op & 7) == 2) { u32 b = cc_branch(op >> 3 & 7); defer(L_EXIT, target(i), total - after, count); w(b); nop(); }
+            else {      // calls and returns: over it when the condition fails
+                u32 b = inv(cc_branch(op >> 3 & 7)); u32 *skip = cp; w(b); nop();
+                int extra = (op & 7) == 4 ? 7 : 6;
+                if ((op & 7) == 4) { li(A1, next_pc); push(A1); } else { pop(V0); }
+                if (total - after - extra) addiu(CYC, CYC, total - after - extra);
+                if ((op & 7) == 4) { addiu(R, R, count); exit_to(target(i)); } else { jmp(z_jump); addiu(R, R, count); }
+                patch(skip, cp);
+            }
+            break;
+        case K_END:
+            open = 0;
+            if (op == 0xc9) { pop(V0); jmp(z_jump); addiu(R, R, count); break; }
+            if (op == 0xe9) { move(V0, hl); jmp(z_jump); addiu(R, R, count); break; }
+            if (op == 0xc3 || op == 0xcd) if (bytes_change(i, 1, 3)) { if (op == 0xcd) { li(A1, next_pc); push(A1); } imm16(V0, 1); jmp(z_jump); addiu(R, R, count); break; }
+            if (op == 0xcd || (op & 0xc7) == 0xc7) { li(A1, next_pc); push(A1); }
+            addiu(R, R, count);
+            if (idle && target(i) == pc) { li(A0, total); li(A1, count); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
+            else exit_to(target(i));
+            break;
+        }
+    }
+    if (open) { addiu(R, R, count); exit_to(p); }
+    // what was put off. Waits for the cartridge's bus must not make the last one start too late
+    int wait = 0; for (int k = 0; k < nlater; k++) wait += later[k].kind <= L_WR16 ? later[k].kind & 1 ? 6 : 3 : 0; for (int k = 0; k < n; k++) if (t[k].kind == K_STEP) wait += 6;
+    sh[-1] += wait; patch(sh, cp); addiu(CYC, CYC, total); jmp(z_short); li(V0, pc);
+    for (int k = 0; k < nlater; k++) {
+        typeof(later[0]) *x = &later[k]; patch(x->at, cp);
+        switch (x->kind) {
+        case L_RD: jal(z_rd); li(A2, x->cyc); jmp(x->back); nop(); break;
+        case L_RD16: jal(z_rd16); li(A2, x->cyc); jmp(x->back); nop(); break;
+        case L_WR: jal(z_wr); li(A2, x->cyc); jmp(x->back); nop(); jmp(x->at + 2); addu(AT, BASE, A0); break;
+        case L_WR16: jal(z_wr16); li(A2, x->cyc); jmp(x->back); nop(); jmp(x->at + 2); addu(AT, BASE, A0); break;
+        case L_SMC: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_smc); li(V0, x->pc); break;
+        case L_NEXT: if (!miss) { miss = cp; jmp(z_new); li(V0, pc); } else { jmp(miss); nop(); } break;
+        case L_STEP: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_stepend); li(V0, x->pc); break;
+        case L_EXIT:
+            if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r);
+            if (idle && x->pc == pc) { li(A0, total - x->cyc); li(A1, x->r); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
+            else exit_to(x->pc);
+            break;
+        }
+    }
+    flush_icache(start, (u8 *)cp - (u8 *)start);
+    for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[t[k].pc + b] < 3) z_mem.mark[t[k].pc + b] = 1;
+    if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < 0x2000 && changed[p] < 3) z_mem.mark[p] = 1; p++; }
+    blk[nblk++] = (zblock_t){ pc, p, start, miss }; z_blocks++;
+    if (last) { *last = 2u << 26 | ((u32)start >> 2 & 0x3ffffff); flush_icache(last, 4); } else z_table[pc] = start;
+    return start;
+}
+#undef z_translate
+// from z_link: the exit whose jal is at site
+void *z_do_link(u32 *site, u32 pc) {
+    u32 f = z_flushes; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc];
+    if (f == z_flushes) { *site = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(site, 4); }
+    return c;
+}
+// marked bytes from a on were written, one or two
+static void drop(u32 a) {
+    z_changes++; if (changed[a] < 255) changed[a]++;
+    for (int i = 0; i < nblk; i++) if (a >= blk[i].lo && a < blk[i].hi) { forget(blk[i].lo); i = -1; }
+    z_mem.mark[a] = 0;
+    // marks left behind without a stretch cost a look here later, nothing else
+}
+void z_code_written(u32 a) { if (z_mem.mark[a & 0x1fff]) drop(a & 0x1fff); if (z_mem.mark[(a + 1) & 0x1fff]) drop((a + 1) & 0x1fff); }
+// the 68000 wrote here
+void z80_poked(u32 a) { if (z_mem.mark[a]) drop(a); }
+
+// ---- for z80_entry.S ----
+u32 zc_rd(u32 a) { return (a & 0xffff) < 0x4000 ? z80_ram[a & 0x1fff] : z80_read_ext(a & 0xffff); }
+void zc_wr(u32 a, u32 v) { a &= 0xffff; if (a < 0x4000) { a &= 0x1fff; if (z80_ram[a] != (u8)v) { z80_ram[a] = v; z80_poked(a); } } else z80_write_ext(a, v & 0xff); }
+u32 zc_rd16(u32 a) { u32 l = zc_rd(a); return l | zc_rd(a + 1) << 8; }
+void zc_wr16(u32 a, u32 v) { zc_wr(a, v & 0xff); zc_wr(a + 1, v >> 8 & 0xff); }
+void zc_step(s32 left) { z80.cycles += left; z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
+void *zc_stepend(void) {     // block copies go on until they are done
+    u32 pc = z80.pc.w;
+    // LDIR into work memory: all but the last byte here (the last one sets the flags)
+    if (pc < 0x1fff && z80_ram[pc] == 0xed && z80_ram[pc + 1] == 0xb0)
+        while (z80.bc.w > 1 && z80.cycles > 24 && (z80.hl.w < 0x8000 || z80.cycles <= z80_lim) && z80.de.w < 0x4000) {
+            u32 from = z80.hl.w, to = z80.de.w & 0x1fff; if (to == pc || to == pc + 1) break;
+            u32 v = from < 0x4000 ? z80_ram[from & 0x1fff] : z80_read_ext(from); if (z80_ram[to] != v) { z80_ram[to] = v; if (z_mem.mark[to]) drop(to); }
+            z80.hl.w++; z80.de.w++; z80.bc.w--; z80.r += 2; z80.cycles -= 21;
+        }
+    do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.pc.w == pc && z80.cycles > 0 && !z80.halted);
+    z80_stop = 0; pc = z80.pc.w;
+    return z80.cycles > 0 && !z80.halted && !z80.irq && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
+}
+u32 fm_wait(u32 t);
+void zc_idle(s32 c, u32 r, int fm) {
+    s32 n = z80.cycles; if (n <= 0) return;
+    if (fm) { u32 now = md.z80_t - z80.cycles * 15, w_ = fm_wait(now) / 15; if (w_ < (u32)n) n = w_; if (n <= c * 2) return; n -= c * 2; }
+    n /= c; z80.cycles -= n * c; z80.r += n * r;
+}
+void z80_run(s32 n) {
+    z80.cycles = n;
+    while (z80.cycles > 0) {
+        u32 pc = z80.pc.w;
+        if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x2000) {
+            if (pc >= 0x2000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
+            else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
+            continue;
+        }
+        z80.ei_wait = 0;
+        // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
+        // stretch the interpreter goes on, unless it is a place that comes up again and again.
+        if (z_table[pc] == z_new && cold[pc] < z_cold) {
+            cold[pc]++; u32 q;
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !z80.irq && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
+            z80_stop = 0; if (z80.cycles <= 0) return;
+            pc = z80.pc.w; if (z80.halted || z80.ei_wait || z80.irq || pc >= 0x2000) continue;
+        }
+        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z80_interp(); return; }
+    }
+}
