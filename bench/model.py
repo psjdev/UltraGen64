@@ -27,6 +27,10 @@ class Model:
         c=np.asarray(c,float)
         def f(p): q=(p-c)@R; return np.maximum(np.hypot(np.hypot(q[...,0],q[...,1])-r,q[...,2]/flat)*min(1,flat)-t,q[...,0]-upto)
         return s.add(f,mat,c,r+t*max(1,flat),paint and (lambda p: paint((p-c)@R)))
+    def ear(s,c,h,w,t,mat,R=ID):      # a pointed leaf: h high along the local y axis, w wide to each side of its foot, t thick
+        c=np.asarray(c,float)
+        def f(p): q=(p-c)@R/(t/w,1,1); u=np.clip(q[...,1]/h,0,1); return (np.sqrt(q[...,0]**2+(q[...,1]-u*h)**2+q[...,2]**2)-(w+(.8-w)*u))*t/w
+        return s.add(f,mat,c+R@V(0,h/2,0),h/2+w)
     def turn(s,R,at=(0,0,0)):       # the whole model
         at=np.asarray(at,float); old=s.parts; s.parts=[]
         for f,m,pt,c,r,k in old: s.parts.append((lambda p,f=f: f((p-at)@R+at),m,pt and (lambda p,pt=pt: pt((p-at)@R+at)),(c-at)@R.T+at,r,k))
