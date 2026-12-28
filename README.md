@@ -11,7 +11,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
 | Folder | What it is |
 |---|---|
 | `src/`, `rsp/` | the emulator |
-| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis |
+| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis; its parts are described in `bench/README.md` |
 | `tests/` | the tests, see `CONTRIBUTING.md` |
 | `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
 
@@ -68,7 +68,7 @@ don't stutter.
 
 **Correctness.** Compared with Nuked-MD, a PC emulator rebuilt from photos of Sega's chips: same measured times within a
 few lines, same results of the work, and settled pictures equal pixel for pixel except the left edge of lines where a
-colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the nine parts.
+colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the 17 parts.
 
 When interrupts, blanking, scroll, colours and registers take effect along a line was measured on Nuked-MD and is the same
 here, for whole lines: a change in the middle of a line shows from the next one. That made Double Dragon 1 and 2, Killing

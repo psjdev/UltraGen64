@@ -1,99 +1,109 @@
-# Pictures, palettes, level and tables of the test game, all drawn here.
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-O='build/'
+# Everything the test game shows, as the chip wants it: tiles, maps, palettes, tables. Drawn from the models and painters
+# next to this file; build/art.h tells main.c how much there is of it.
+import numpy as np, os
+from multiprocessing import Pool
+import hero, cast, far, places, portrait
+from model import render
+O='build/'; H=['// made by art.py']
 def w(n,b): open(O+n+'.bin','wb').write(bytes(b))
+def be(a): return np.asarray(a,'>u2').tobytes()
 def tiles(im):      # HxW of 0..15 -> list of 32 byte tiles, row by row
-    h,wd=im.shape
-    return [bytes((im[y+r,x+c]<<4|im[y+r,x+c+1]) for r in range(8) for c in range(0,8,2)) for y in range(0,h,8) for x in range(0,wd,8)]
+    h,wd=im.shape; a=im.astype('u1'); a=a[:,::2]<<4|a[:,1::2]; return [a[y:y+8,x:x+4].tobytes() for y in range(0,h,8) for x in range(0,wd//2,4)]
 def sprite(im):     # column by column, as sprites want it
-    h,wd=im.shape; t=tiles(im); W=wd//8; H=h//8
-    return b''.join(t[y*W+x] for x in range(W) for y in range(H))
+    h,wd=im.shape; t=tiles(im); W=wd//8; return b''.join(t[y*W+x] for x in range(W) for y in range(h//8))
+def cut(im,parts): return b''.join(sprite(im[y:y+h,x:x+wd]) for x,y,wd,h in parts)
+class Bank:         # tiles that may be used more than once, turned over too
+    def __init__(s,start=()): s.n={}; s.t=[]; [s.map(a) for a in start]
+    def map(s,im):
+        h,wd=im.shape; m=np.zeros((h//8,wd//8),int)
+        for y in range(h//8):
+            for x in range(wd//8):
+                a=im[y*8:y*8+8,x*8:x*8+8]
+                for b,fl in((a,0),(a[:,::-1],0x800),(a[::-1],0x1000),(a[::-1,::-1],0x1800)):
+                    k=tiles(b)[0]
+                    if k in s.n: m[y,x]=s.n[k]|fl; break
+                else: s.n[tiles(a)[0]]=len(s.t); m[y,x]=len(s.t); s.t.append(tiles(a)[0])
+        return m
+    def save(s,name,most): print(f'{name}: {len(s.t)} tiles of {most}'); assert len(s.t)<=most; w(name,b''.join(s.t)); H.append(f'#define N_{name.upper()} {len(s.t)}')
+EMPTY=np.zeros((8,8),int)
 def rgb(r,g,b): return (b>>5<<9)|(g>>5<<5)|(r>>5<<1)
-bayer=np.array([[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]])/16
-rng=np.random.default_rng(7)
-# font
-f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',8); out=b''
-for c in range(32,128):
-    im=Image.new('L',(8,8),0); ImageDraw.Draw(im).text((1,-1),chr(c),font=f,fill=255); a=(np.array(im)>110)
-    s=np.zeros_like(a); s[1:,1:]=a[:-1,:-1]; g=np.where(a,15,np.where(s,1,0)).astype(int); out+=b''.join(tiles(g))
-w('font',out)
-# far picture, 256 x 224, repeated: hills, trees; colour 0 is the sky (backdrop)
-H,W=224,256; g=np.zeros((H,W),int); x=np.arange(W); t=2*np.pi*x/W
-def hill(base,amps): return base+sum(a*np.sin(k*t+p) for k,a,p in amps)
-Y=np.arange(H)[:,None]; D=np.tile(bayer,(H//4,W//4))
-def shade(mask,cols,v): 
-    i=np.clip(np.floor(v*(len(cols)-1)+D),0,len(cols)-1).astype(int); g[mask]=np.array(cols)[i][mask]
-for cx,cy,r in((40,60,13),(58,54,17),(78,61,12),(170,84,10),(186,78,15),(204,85,11)):
-    X=np.arange(W)[None]; m=((X-cx)**2+((Y-cy)*1.6)**2<r*r)&(Y<cy+5); shade(m,[2,1,1],np.clip((cy+6-Y)/14,0,1)*np.ones((1,W)))
-m1=hill(118,((1,14,0.4),(3,9,1),(7,4,2),(13,2,0))); shade(Y>=m1[None],[3,4,5],np.clip((Y-m1)/60,0,1))
-m2=hill(150,((2,9,2),(5,6,0.5),(11,2,1))); shade(Y>=m2[None],[6,7,8],np.clip((Y-m2)/40,0,1))
-m3=hill(178,((1,4,3),(16,5,0),(32,3,1))); shade(Y>=m3[None],[9,10,11],np.clip((Y-m3)/30,0,1))
-sh=Y>=200; shade(np.broadcast_to(sh,g.shape),[12,13,14],((Y*3+8*np.sin(4*t)[None]*np.ones((H,1)))%16)/16)
-uniq={}; bm=[]; tl=[]
-def flips(a): return ((a,0),(a[:,::-1],0x800),(a[::-1],0x1000),(a[::-1,::-1],0x1800))
-for y in range(28):
-    for xx in range(32):
-        a=g[y*8:y*8+8,xx*8:xx*8+8]
-        for b,fl in flips(a):
-            k=b.tobytes()
-            if k in uniq: bm.append(uniq[k]|fl); break
-        else: uniq[a.tobytes()]=len(tl); bm.append(len(tl)); tl.append(tiles(a)[0])
-print('far tiles',len(tl)); assert len(tl)<=512
-w('bg',b''.join(tl)); w('bgmap',np.array(bm,'>u2').tobytes())
-# near blocks, 16 x 16 each: 0 empty 1 grass 2 earth 3 brick 4 stone top 5 pillar 6 spikes 7 see-through grid
-bl=np.zeros((8,16,16),int); yy,xx=np.mgrid[0:16,0:16]
-n=rng.random((16,16)); earth=np.where(n<.12,5,np.where(n<.75,3,4)); bl[2]=earth
-bl[1]=earth; edge=4+np.array([1,2,1,0,1,3,2,1,0,1,2,3,1,0,2,1]); bl[1][yy<edge[None]]=7; bl[1][yy<edge[None]-2]=8; bl[1][yy<1]=9
-br=np.where((yy%8==7)|((xx+(yy//8)*4*2)%16==15)|((xx+(yy//8)*8)%8==7)&(yy%8==7),2,11); br=np.where((yy%8==0)&(br==11),12,br); bl[3]=br
-bl[4]=np.where(yy<2,14,np.where(yy>13,2,13)); bl[5]=np.array([0,0,2,13,14,14,13,13,13,12,12,2,2,2,0,0])[None]
-bl[6]=np.where(abs((xx%8)-3.5)*2<yy-1,np.where(xx%8<4,14,13),0); bl[7]=np.where((xx%8==0)|(yy%8==0),6,0)
-w('fg',b''.join(b''.join(tiles(b)) for b in bl))
-# sprites: 0 ball 32x32, 16 disc of light 32x32, 32 disc of shadow, 48 runner 4 x 24x32 (12 tiles each), 96 beetle 2 x 16x16, 104 coin 4 x 16x16, 120 spark 8x8, 121 point 8x8
-S=b''; yy,xx=np.mgrid[0:32,0:32]; X=(xx-15.5)/15.5; Yy=(yy-15.5)/15.5; r2=X*X+Yy*Yy; z=np.sqrt(np.clip(1-r2,0,1)); l=np.clip(-.45*X-.55*Yy+.7*z,0,1); d=np.tile(bayer,(8,8))
-b=np.where(r2<1,1+np.clip(np.floor(l*6+d),0,6),0).astype(int); b[(((np.arctan2(X,z+1e-9)*4/np.pi+4).astype(int)+(np.arcsin(np.clip(Yy,-1,1))*4/np.pi+4).astype(int))%2==0)&(r2<1)]+=0
-S+=sprite(b); S+=sprite(np.where(r2<1,14,0)); S+=sprite(np.where(r2<1,15,0))
-def runner(k):
-    im=Image.new('P',(24,32),0); d=ImageDraw.Draw(im); sw=[7,2,-7,-2][k]; bob=[0,1,0,1][k]
-    d.line((12,20+bob,12-sw,30),fill=9,width=4); d.line((12,20+bob,12+sw,30),fill=10,width=4)
-    d.line((12-sw,30,15-sw,30),fill=13,width=2); d.line((12+sw,30,15+sw,30),fill=13,width=2)
-    d.ellipse((6,10+bob,17,22+bob),fill=11); d.ellipse((8,11+bob,15,18+bob),fill=12); d.line((11,14+bob,11+sw,19+bob),fill=8,width=3)
-    d.ellipse((5,0+bob,19,12+bob),fill=8); d.pieslice((4,-1+bob,19,10+bob),180,360,fill=11); d.rectangle((12,5+bob,21,6+bob),fill=11); d.rectangle((15,7+bob,16,9+bob),fill=1)
-    return np.array(im)
-for k in range(4): S+=sprite(runner(k))
-def beetle(k):
-    im=Image.new('P',(16,16),0); d=ImageDraw.Draw(im)
-    for i in(3,7,11): d.line((i,11,i+(1 if k else -1),15),fill=1,width=1)
-    d.pieslice((0,3,15,20),180,360,fill=11); d.arc((1,4,14,19),200,300,fill=12); d.line((8,3,8,11),fill=1); d.rectangle((1,9,2,10),fill=7); return np.array(im)
-for k in(0,1): S+=sprite(beetle(k))
-for k in range(4):
-    im=Image.new('P',(16,16),0); d=ImageDraw.Draw(im); q=[7,5,1,5][k]; d.ellipse((8-q,1,7+q,14),fill=13); q > 1 and d.ellipse((9-q,2,6+q,13),outline=14); S+=sprite(np.array(im))
-s=np.zeros((8,8),int); s[3:5,:]=14; s[:,3:5]=14; s[2:6,2:6]=7; S+=sprite(s); s=np.zeros((8,8),int); s[2:6,2:6]=6; s[1:7,3:5]=6; s[3,3]=7; s[3:5,1:7]=6; s[2:4,3]=7; S+=sprite(s)
-w('spr',S)
-# picture copied anew every frame: 8 steps of a turning pattern, 128 x 112
-fr=b''
-for k in range(8):
-    a=k*np.pi/16; yy,xx=np.mgrid[0:112,0:128]; X=xx-63.5; Yy=yy-55.5; zoom=1+.0*k
-    u=(X*np.cos(a)-Yy*np.sin(a))*zoom; v=(X*np.sin(a)+Yy*np.cos(a))*zoom; r=np.hypot(X,Yy)
-    c=((np.floor(u/16)+np.floor(v/16))%2).astype(int); lum=np.clip(1.15-r/75,0,1); q=np.clip(np.floor(lum*6+np.tile(bayer,(28,32))),0,6).astype(int)
-    p=np.where(c==1,1+q,8+q); p[r>55]=0; fr+=b''.join(tiles(p))
-w('cube',fr)
-P=[[(0,0,0),(32,32,32),(64,32,32),(128,64,32),(160,96,32),(96,32,0),(64,96,128),(32,128,32),(64,192,64),(160,255,96),(255,255,0),(192,64,32),(224,128,64),(128,128,160),(192,192,224),(255,255,255)],
-   [(96,160,255),(255,255,255),(192,224,255),(128,128,224),(96,96,192),(64,96,160),(64,160,160),(32,128,128),(32,96,96),(64,192,64),(32,160,32),(0,96,32),(0,96,224),(32,128,255),(96,192,255),(255,0,0)],
-   [(0,0,0),(32,0,32),(64,0,64),(96,32,128),(128,64,192),(160,96,255),(192,160,255),(255,255,255),(255,192,128),(32,32,160),(64,64,224),(192,32,32),(255,96,64),(224,160,0),(255,224,64),(96,96,96)],
-   [(0,0,0),(32,0,0),(64,0,0),(128,32,0),(192,64,0),(224,128,0),(255,192,32),(255,255,128),(0,0,32),(0,0,96),(0,32,160),(0,96,192),(32,160,224),(96,224,255),(192,255,255),(255,255,255)]]
-w('pals',np.array([rgb(*c) for p in P for c in p],'>u2').tobytes())
-# level: 256 columns of 14 blocks, column by column
-L=np.zeros((256,14),int); h=12; gap=0
-for x in range(256):
-    if gap: gap-=1
-    elif x>12 and x%17==0: gap=2
-    elif x%9==0: h=int(np.clip(h+rng.integers(-1,2),10,12))
-    if not gap or x<12: L[x,h]=1; L[x,h+1:]=2
-    if x%23 in(5,6,7,8): L[x,7]=3
-    if x%31 in(14,15,16): L[x,5]=4
-    if x%31==20 and not gap: L[x,h-3:h]=5; 
-    if x%41==30 and not gap: L[x,h-1]=6
-    if x%23==6: L[x,3]=7
-L[:12,:]=0; L[:12,12]=1; L[:12,13]=2; w('level',L.astype('u1').tobytes())
-w('sine',np.round(127*np.sin(np.arange(256)*np.pi/128)).astype('i1').tobytes())
+def mix(p,c,k,keep=()): return [q if i in keep else tuple(min(255,int(a*(1-k)+b*k+16)//32*32) for a,b in zip(q,c)) for i,q in enumerate(p)]
+def picture(a): return render(a[0](*a[1]),*a[2],**a[3])
+def main():
+    os.makedirs('build',exist_ok=True); C=cast; G=C.GOLD; HM=hero.MATS; jobs=[]
+    def job(f,args,*a,**k): jobs.append((f,args,a,k)); return len(jobs)-1
+    F=hero.frames(); jh=[job(pose,(i,),48,48,HM,ox=-2,oy=-3) for i in range(len(F))]
+    jbig=[job(stride,(i,),128,112,HM,scale=2.55,ox=-2,oy=-1.6,ss=3) for i in range(16)]
+    jboss=[job(C.boss,(i/8,),128,64,C.M) for i in range(8)]; jship=job(C.ship,(),256,96,C.SHIP,ox=2,ss=3)
+    jbug=[job(C.bug,(k/4,),24,24,C.M,oy=-1) for k in range(4)]; jmini=[job(C.bug,(k/2,),16,16,C.M,oy=-1,scale=.66) for k in range(2)]; jdr=[job(C.drone,(k/4,),24,32,C.M,oy=-1.5) for k in range(4)]
+    jcoin=[job(C.coin,(k,),16,16,G,oy=-.5) for k in range(4)]; jball=job(C.ball,(15.5,('gold','rim')),32,32,G); jsc=[job(C.coin,(0,),z,z,G,oy=-.5,scale=z/16.) for z in(8,16,24,32)]
+    SZ=((8,8),(12,16),(16,16),(20,24),(24,24),(28,32),(32,32)); jsp=[[job(C.ball,(d/2-.6,(m,m)),c,c,M,oy=-(c-d)/2-.5) for d,c in SZ] for m,M in(('gold',G),('steel',C.M))]
+    jrock=[job(C.boulder,(k/8,),64,64,C.STONE,oy=-.5) for k in range(8)]; jhut=[job(C.house,(k*11.25,),32,32,C.HOUSE,oy=-16,light=C.UP) for k in range(8)]; jplane=[job(C.plane,(k/2,),48,48,HM,oy=-24,light=C.UP) for k in range(2)]
+    with Pool() as P: R=P.map(picture,jobs,chunksize=1)
+    # ---- letters, plates and pieces for the plain tests
+    w('font',b''.join(tiles(np.concatenate(places.font(),1))))
+    L,kind=places.level(); pic=places.level_picture(L,kind); yy,xx=np.mgrid[0:32,0:32]
+    strip=pic[184:224,16*20:16*24]; strip=next(pic[184:224,x*16:x*16+64] for x in range(20,240,4) if all(L[x+i,12]==1 and L[x+i,11]==0 for i in range(4))) 
+    wall=np.where((xx+yy)%32<16,np.where((xx+yy)%16<2,3,2),np.where((xx+yy)%16<2,5,4))
+    r=(np.arange(16)-7.5)/8; body=np.tile(places.ramp(np.clip(.6-.5*r-.4*(r<-.7),0,.99)[None],[1,10,11,12,12,15],dith=0),(8,1)); body[:,0]=body[:,15]=1; body[3,1:15]=10; cap=np.tile(body[:1],(16,1)); cap[0]=cap[15]=1; cap[1:3,1:15]=15; cap[5:11,4:12]=14; cap[5,4:12]=15; cap[10,4:12]=4; cap[12:15,1:15]=10
+    w('fg',b''.join(tiles(places.blocks())+tiles(strip)+tiles(wall)+tiles(cap)+tiles(body)+tiles(cap[::-1])))       # 0, 16, 56, 72, 76, 78
+    # ---- the landscape
+    b=Bank([EMPTY]); g=far.far(); m=b.map(g); w('bgmap',be(m)); b.save('bg',512); H.append(f'#define N_BGTOP {int((m[:21]&0x7ff).max())+1}')
+    # ---- sprites that are always there: 0 ball, 16 disc of light, 32 of shadow, 48 drones, 96 small bugs, 104 coins, 120 spark, 121 light, 122 bugs, 158 stars, 161 shadow on the ground
+    q=np.hypot(xx-15.5,yy-15.5)<15.5; S=sprite(R[jball])+sprite(np.where(q,14,0))+sprite(np.where(q,15,0)); S+=b''.join(sprite(R[i]) for i in jdr+jmini+jcoin)
+    dots=lambda *r: np.array([[{'.':0,'+':7,'o':15,'#':10,'*':6}[c] for c in l] for l in r])
+    st=[dots('...##...','...##...','..#oo#..','##oooo##','##oooo##','..#oo#..','...##...','...##...'),dots('........','...#....','...o....','.#o#o#..','...o....','...#....','........','........'),dots('........','........','...+....','..+#+...','...+....','........','........','........')]
+    lamp=dots('..****..','.*++++*.','*++oo++*','*+o##o+*','*+o##o+*','*++oo++*','.*++++*.','..****..'); S+=sprite(st[0])+sprite(lamp)+b''.join(sprite(R[i]) for i in jbug)+b''.join(map(sprite,st))
+    x8,y8=np.meshgrid(np.arange(32),np.arange(8)); S+=sprite(np.where((((x8-15.5)/15)**2+((y8-3.5)/3.6)**2<1)&((x8+y8)%2==0),1,0)); w('spr',S); assert len(S)==165*32
+    # things beside the road, small to large: coins 8 16 24 32, trees 16 24 32 dots high and 32 x 64
+    tree=pic[:, :]; tx=next(x for x in range(3,240) if tree_at(L,pic,x)); a=pic[80:192,tx*16-48+16:tx*16+48+16]; big=np.zeros((112,112),int); big[:,8:104]=a; t=[shrink(big,16,16),shrink(big,32,32),shrink(big,48,48),shrink(big,64,64)]
+    w('roadspr',b''.join(sprite(R[i]) for i in jsc)+sprite(t[0])+sprite(t[1])+cut(t[2],((0,0,32,32),(32,0,16,32),(0,32,32,16),(32,32,16,16)))+cut(t[3],((0,0,32,32),(32,0,32,32),(0,32,32,32),(32,32,32,32))))
+    w('spheres',b''.join(sprite(R[i]) for k in jsp for i in k))
+    # ---- the hero, in four sprites of 32x32 16x32 32x16 16x16, and large
+    w('hero',b''.join(cut(R[i],((0,0,32,32),(32,0,16,32),(0,32,32,16),(32,32,16,16))) for i in jh+jplane)); w('large',b''.join(b''.join(tiles(R[i])) for i in jbig))
+    w('boss',b''.join(cut(R[i],[(x,y,32,32) for y in(0,32) for x in(0,32,64,96)]) for i in jboss)); w('fire',b''.join(b''.join(tiles(f)) for f in places.fire()))
+    b=Bank([EMPTY]); w('shipmap',be(b.map(R[jship]))); b.save('ship',348)
+    b=Bank([EMPTY]); w('logomap',be(b.map(places.logo()))); b.save('logo',224)
+    # ---- the level: 256 x 14 places for the game, and the picture in blocks of 16 x 16
+    b=Bank([EMPTY]); m=b.map(pic); n={}; look=np.zeros((256,14),int); T=[]
+    m=np.where((m&0x7ff)<224,m+0x400,m-224+0x80); m[(m&0x7ff)==0x400]=0
+    for x in range(256):
+        for y in range(14): k=tuple(m[y*2:y*2+2,x*2:x*2+2].T.ravel()); look[x,y]=n.setdefault(k,len(n)); T.append(k) if len(T)<len(n) else 0
+    print('level:',len(T),'blocks'); b.save('lv',352); w('level',L.astype('u1').tobytes()); c=[0]*256
+    for x,(k,y) in kind.items(): c[x:x+(4 if k=='isle' else 3 if k=='slab' else 0)]=[y*16-20]*(4 if k=='isle' else 3 if k=='slab' else 0)
+    for x in range(16,250,27): c[x:x+3]=[max(0,min(int(np.argmax(L[i]>0))*16 for i in range(x,x+3))-44)]*3 if not any(c[x-1:x+4]) and (L[x:x+3,11:].any(1)).all() else c[x:x+3]
+    w('coinrow',bytes(c)); w('look',be(look*8)); w('blk',be(T))
+    # ---- road, hall, city
+    b=Bank([EMPTY]); w('roadmap',be(b.map(np.concatenate([places.road(0),places.road(1)])))); b.save('road',512); w('roadz',be([int(108/(s+7)*256)&0xffff for s in range(96)])); w('roadw',be([int((5+s*1.42)*16) for s in range(96)]))
+    b=Bank([EMPTY]); w('hallmap',be(np.concatenate([b.map(places.hall_floor()),np.tile(b.map(places.hall_wall()),(1,4))]))); b.save('hall',512); b=Bank([EMPTY]); w('pillarmap',be(b.map(places.pillar()))); b.save('pillar',224); w('period',be(places.PERIOD))
+    b=Bank([EMPTY]); w('citymap',be(b.map(places.city()))); b.save('city',512)
+    # ---- chase: the stripes twice, once for each of the two palettes that take turns; the floor's colours, 16 words a row
+    b=Bank([EMPTY]); w('chasemap',be(b.map(places.stripes()))); b.save('chase',512); w('floor',be([[rgb(*(int(v) for v in np.minimum(255,c+16))) for c in r]+[0] for r in places.floor_colours()])); w('chasez',be([int(9000/(s+10))&0xffff for s in range(96)]))
+    w('rock',b''.join(cut(R[i],((0,0,32,32),(32,0,32,32),(0,32,32,32),(32,32,32,32))) for i in jrock))
+    # ---- from above: ground, shore, then sprites: huts, crowns of 32 24 16 dots, shadow
+    q=np.hypot(xx-15.5,yy-15.5)<14; w('above',b''.join(b''.join(tiles(t)) for t in places.ground()+places.shore())+b''.join(sprite(R[i]) for i in jhut)+sprite(places.crown(16,1))+sprite(places.crown(12,2))+sprite(places.crown(8,3))+sprite(np.where(q&((xx+yy)%2==0),1,0)))
+    w('groundmap',be(places.ground_map())); w('shoredir',bytes(int(round(np.degrees(np.arctan2(y,max(x,1e-6)))/11.25)) for y in range(16) for x in range(16)))
+    # ---- the picture of many colours
+    P,A,ix,mode=portrait.reduce(portrait.scene()); w('picture',b''.join(tiles(ix))+b''.join(sprite(np.where(mode==1,15,np.where(mode==2,14,0))[y:y+32,x:x+32]) for y in range(0,160,32) for x in range(0,256,32))); w('pictile',be(A*0x2000)); print('picture:',len(np.unique(portrait.show(P,A,ix,mode).reshape(-1,3),axis=0)),'colours')
+    # ---- palettes: 20 sets of 4
+    day=far.PAL; W=places.WORLD; HP=hero.PAL; CP=cast.PAL; night=mix(day,(0,0,96),.68,()); night[0]=(0,0,64); dusk=mix(day,(224,64,96),.42); dusk[0]=(224,96,96); sea=mix(day,(0,96,160),.5); sea[0]=(32,96,192); red=mix(day,(96,0,32),.62); red[0]=(64,0,32); stormy=mix(day,(64,64,96),.4); stormy[0]=(64,64,128)
+    plain=[(0,0,0),(0,0,0),(32,96,192),(64,160,224),(32,64,160),(64,128,224)]+[(0,0,0)]*10; beam=[(0,0,32),(96,128,192),(255,255,192)]+[(255,255,255)]*13; dark=lambda p,k: mix(p,(0,0,32),k)
+    sets=[(W,night,HP,CP),(W,plain,HP,HP),(W,day,HP,CP),(W,sea,HP,CP),(W,stormy,HP,CP),(W,dusk,HP,CP),(W,day,HP,CP),(W,day,HP,CP),(W,red,HP,CP),(W,day,HP,places.ROAD),(W,places.HALL,HP,CP),(W,dusk,HP,cast.SHIPPAL),(places.FIREC,red,HP,CP),(places.CITY,beam,HP,CP),(W,day,HP,CP),(W,places.GROUND,HP,CP),None,(W,day,HP,CP),(W,dark(night,.4),HP,CP),(W,dusk,HP,CP)]
+    raw=[tuple(int(v)*32 for v in c) for p in P for c in [(0,0,0),*p]]; sets[16]=[raw[i*16:i*16+16] for i in range(4)]
+    w('pals',be([rgb(*c) for s in sets for p in s for c in p])); w('fade',be([rgb(*c) for k in range(8) for c in mix(HP,(32,0,32),.75*(1-k/7))]))
+    # skies: colour of the backdrop on each of 232 lines, then for each of 29 steps of 8 lines
+    themes=[[(0,64,192),(64,128,255),(128,192,255),(224,224,255)],[(64,32,128),(160,32,128),(255,96,96),(255,192,96),(255,224,160)],[(0,0,32),(0,0,96),(32,32,128),(96,64,160),(192,96,128)],[(32,0,32),(96,0,32),(160,32,0),(224,96,0)],[(64,32,128),(160,32,128),(255,96,96),(255,192,96),(255,96,96),(160,32,128),(64,32,128)]]; o=[]
+    for th in themes:
+        y=np.arange(232)/(223.99 if th[0]==th[-1] else 190); th=np.array(th,float); p=np.clip(y,0,.999)*(len(th)-1); i=p.astype(int); c=th[i]+(th[i+1]-th[i])*(p-i)[:,None]; v=c/36.43
+        dither=np.array([.125,.625,.375,.875]*58)[:,None]; q=np.minimum(7,np.floor(v+dither)).astype(int); z=np.minimum(7,np.floor(v[::8]+.5)).astype(int); o+=[int(b)<<9|int(g)<<5|int(r)<<1 for r,g,b in np.concatenate([q,z])]
+    w('skies',be(o)); w('sine',np.round(127*np.sin(np.arange(256)*np.pi/128)).astype('i1').tobytes()); w('arc',bytes(int(round(np.sqrt(max(0,1-(i/32)**2))*255)) for i in range(33))+b'\0')
+    open(O+'art.h','w').write('\n'.join(H)+'\n')
+def tree_at(L,pic,x): g=pic[80:192,x*16-32:x*16+64]; return L[x,12]==1 and (L[x-3:x+4,3:12]==0).all() and (g[100:110,46:50]>1).all() and (g[90,40:43]==0).all() and (g[90,53:56]==0).all() and (g[:14]==0).all()
+def shrink(a,w,h):  # the colour that most of a dot's area has
+    H,W=a.shape; o=np.zeros((h,w),int)
+    for y in range(h):
+        for x in range(w): c=a[y*H//h:max((y+1)*H//h,y*H//h+1),x*W//w:max((x+1)*W//w,x*W//w+1)].ravel(); n=np.bincount(c,minlength=16); n[1]=n[1]*.6; o[y,x]=n.argmax()
+    return o
+def pose(i): return hero.hero(**hero.frames()[i])
+def stride(i): return hero.hero(**hero.run(i/16))
+if __name__=='__main__': main()
