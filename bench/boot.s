@@ -122,7 +122,6 @@ z80_code_end:
     BIN road
     BIN roadmap
     BIN roadz
-    BIN roadw
     BIN roadspr
     BIN spheres
     BIN hallmap
@@ -141,6 +140,7 @@ z80_code_end:
     BIN fade
     BIN skies
     BIN sine
+    BIN fine
     BIN arc
 | what is sent to the picture chip while the game runs: a transfer can't cross a multiple of 128 KB
     .section .b, "a"

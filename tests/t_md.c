@@ -30,6 +30,8 @@ int main(void) {
     size = 0x400000; const u8 *rom = jit_pages(memalign(8192, PAGES * 1024), PAGES * 1024, 0x10200000);
 #else
     u8 *rom = memalign(0x80000, size); data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
+    // without what was filled up behind a small cartridge: the 68000 sees a small one again and again
+    for (int full = 0; size > 0x80000; size -= 0x80000) { for (u32 i = size - 0x80000; i < size; i += 4) if (*(u32 *)(rom + i)) { full = 1; break; } if (full) break; }
 #endif
     jit_init(768 * 1024); jit_map(rom, size, ram);
     memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();

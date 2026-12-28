@@ -27,7 +27,7 @@ typedef struct { u16 avg, max, lost, score; u32 check; } res_t;
 struct { u32 magic; u16 part, frame; res_t r[OLD]; u16 done, vram; res_t x[PARTS - OLD]; } out __attribute__((section(".data"))) = { 0 };
 volatile u16 vints; const u16 *hlist; u16 hnext;
 extern const u8 z80_code[], z80_code_end[], font[], fg[], bg[], spr[], hero[], large[], boss[], fire[], ship[], logo[], lv[], level[], coinrow[], road[], roadspr[], spheres[], hall[], pillar[], city[], chase[], rock[], above[], shoredir[], picture[], arc[], song[]; extern const s8 sine[];
-extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], roadw[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
+extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
 u16 hintram[3], hskip; static res_t *res; static s16 pose, posed; static union { u16 w[3600]; u32 l[1800]; } buf;      // buf: pictures and maps made by the processor
 static u16 satn, sat[80 * 4], hs[448], vs[40], rast[2][512], pad, padold; static u16 part, tick_, over; static u32 lines; static int hbuf;
 // 32 bit division, as the compiler calls it
@@ -39,6 +39,8 @@ static inline s16 divs(s32 a, s16 b) { __asm__("divs.w %1, %0" : "+d"(a) : "d"(b
 static inline u16 divu(u32 a, u16 b) { __asm__("divu.w %1, %0" : "+d"(a) : "d"(b) : "cc"); return a; }
 static inline u32 mulu(u16 a, u16 b) { u32 r; __asm__("mulu.w %2, %0" : "=d"(r) : "0"(a), "d"(b) : "cc"); return r; }
 static inline u16 modu(u32 a, u16 b) { __asm__("divu.w %1, %0\n swap %0" : "+d"(a) : "d"(b) : "cc"); return a; }
+extern const s16 fine[];      // a turn in 1024 steps, 8 times as exact as sine: what goes round slowly or far out would jump otherwise
+#define FINE(n) fine[(n) & 1023]
 static u32 seed; static u16 rnd(void) { seed = seed * 0x41c6u + 0x3039 + (seed >> 16); return seed >> 8; }
 
 static void reg(u16 r, u16 v) { CTRL = 0x8000 | r << 8 | v; }
@@ -115,14 +117,14 @@ static void block(u16 *d, const u16 *b) { d[0] = b[0]; d[1] = b[1]; }
 static s16 pts[48][3]; static u16 list[64];
 static void p_cpu(void) {
     clear(0); far_(); begin(0, "PROCESSOR"); reg(7, 16); u16 rounds = 0; u32 crc = 0;
-    for (int i = 0; i < 48; i++) { u16 a = i * 27, b = i * 5 + 4; pts[i][0] = sine[a & 255] * sine[b & 127] >> 8; pts[i][1] = sine[(a + 64) & 255] * sine[b & 127] >> 8; pts[i][2] = sine[(b + 64) & 255] >> 1; }
+    for (int i = 0; i < 48; i++) { u16 a = i * 27, b = i * 5 + 4; pts[i][0] = sine[a & 255] * sine[b & 127] >> 5; pts[i][1] = sine[(a + 64) & 255] * sine[b & 127] >> 5; pts[i][2] = sine[(b + 64) & 255] * 4; }     // in 8ths
     for (int f = 0; f < FRAMES; f++) {
         s16 c = sine[(f + 64) & 255], s = sine[f & 255], c2 = sine[(f * 2 + 64) & 255], s2 = sine[f * 2 & 255];
         for (int i = 0; i < 48; i++) {
             s16 x = ((s32)pts[i][0] * c - (s32)pts[i][2] * s) >> 7, z = ((s32)pts[i][0] * s + (s32)pts[i][2] * c) >> 7, y = ((s32)pts[i][1] * c2 - (s32)z * s2) >> 7; z = ((s32)pts[i][1] * s2 + (s32)z * c2) >> 7;
-            s16 d = 200 + z; spr_(156 + divs((s32)x * 280, d), 116 + divs((s32)y * 280, d), 0, (z < 0 ? PRIO | P2 : P3) | (T_SPR + S_LAMP));
+            s16 d = 1600 + z; spr_(156 + divs((s32)x * 280, d), 116 + divs((s32)y * 280, d), 0, (z < 0 ? PRIO | P2 : P3) | (T_SPR + S_LAMP));
         }
-        while (!vints && line() < 234) {
+        while (!vints && line() < 233) {
             for (int i = 0; i < 16; i++) list[i] = rnd();
             for (int i = 1; i < 12; i++) { u16 v = list[i]; int k = i; while (k && list[k - 1] > v) { list[k] = list[k - 1]; k--; } list[k] = v; }
             for (int i = 0; i < 16; i++) { crc ^= list[i]; for (int k = 0; k < 2; k++) crc = crc & 1 ? crc >> 1 ^ 0xedb88320ul : crc >> 1; }
@@ -151,7 +153,7 @@ static struct { s16 x, y, dx, dy; } o[80];
 static void p_spr(void) {
     clear(2); far_(); begin(2, "80 SPRITES"); reg(7, 16);
     static const u8 size[4] = { 15, 11, 5, 5 }, base[4] = { S_BALL, S_DRONE, S_COIN, S_MINI }, step[4] = { 0, 12, 4, 4 }, steps[4] = { 0, 3, 3, 1 }; static const u16 pal[4] = { P2, P3, P2, P3 };
-    for (int i = 0; i < 80; i++) { o[i].x = modu(rnd(), 288) << 4; o[i].y = (modu(rnd(), 170) + 16) << 4; o[i].dx = (rnd() & 63) - 32; o[i].dy = (rnd() & 63) - 32; }
+    for (int i = 0; i < 80; i++) { o[i].x = modu(rnd(), 288) << 4; o[i].y = (modu(rnd(), 170) + 16) << 4; u16 r = rnd(); o[i].dx = r & 1 ? 16 : -16; if (r & 2) o[i].dx *= 2; r = rnd(); o[i].dy = r & 1 ? 16 : -16; if (r & 2) o[i].dy *= 2; }      // whole dots a picture
     sync();
     for (int f = 0; f < FRAMES; f++) {
         u16 at[4]; for (u16 k = 0; k < 4; k++) { at[k] = pal[k] | (T_SPR + base[k]); for (u16 n = f >> 3 & steps[k]; n--; ) at[k] += step[k]; }
@@ -175,12 +177,13 @@ static void p_lines(void) {
     }
     dark(); end(0, sum(HS, 448));
 }
-// 5: both planes moved column by column
+// 5: a plane moved column by column. It stays where it is from left to right, or the edges of the columns would cut its pillars;
+// the plane behind has the same height in all columns and goes sideways
 static void p_cols(void) {
     clear(4); far_(); pistons(); reg(11, 4); begin(4, "COLUMN SCROLL"); reg(7, 16);
     for (int f = 0; f < FRAMES; f++) {
-        dma(vs, 0x40000010, 40); CTRL = 0x8f02; CTRLL = VW(HS); DATA = -f; DATA = f >> 1;
-        for (int i = 0; i < 20; i++) { vs[i * 2] = sine[(f * 3 + i * 9) & 255] >> 2; vs[i * 2 + 1] = sine[(f * 2 - i * 13) & 255] >> 4; }
+        dma(vs, 0x40000010, 40); CTRL = 0x8f02; CTRLL = VW(HS); DATA = 0; DATA = -f;
+        for (int i = 0; i < 20; i++) { vs[i * 2] = sine[(f * 3 + i * 9) & 255] >> 2; vs[i * 2 + 1] = 0; }
         next();
     }
     dark(); end(0, 0);
@@ -265,7 +268,7 @@ static void p_all(void) {
     for (int f = 0; f < FRAMES; f++) {
         dma(hs, VW(HS), 448); dma(boss + (f >> 1 & 7) * 4096ul, VW(T_CUBE * 32), 2048);
         u16 *d = hs; u16 a = f * 2; for (int y = 0; y < 224; y++) { *d++ = sine[a++ & 255] >> 3; *d++ = -f; }
-        for (int i = 0; i < 32; i++) { u16 a = f * 2 + i * 24; spr_(148 + (sine[a & 255]), 100 + (sine[(a + (f >> 1) + 64) & 255] >> 1), i & 3 ? 5 : 15, i & 3 ? P2 | (T_SPR + 104 + (i & 3) * 4) : i & 4 ? P3 | (T_SPR + 16) : P2 | T_SPR); }
+        for (int i = 0; i < 32; i++) { u16 a = f * 2 + i * 24; spr_(148 + (sine[a & 255]), 100 + (sine[(a + f + 64) & 255] >> 1), i & 3 ? 5 : 15, i & 3 ? P2 | (T_SPR + 104 + (i & 3) * 4) : i & 4 ? P3 | (T_SPR + 16) : P2 | T_SPR); }
         next();
     }
     reg(0, 4); dark(); end(0, sum(T_CUBE * 32, 0x800));
@@ -274,25 +277,34 @@ static void p_all(void) {
 // 10: a road. Its picture is in the chip twice, with the stripes swapped; for each line of the screen an interrupt picks the line
 // of the picture, which makes the hills and the speed, and the line scroll bends it
 static u8 rowof[96];      // where a line of the road is on the screen
+// the lines of the road from the near end up, each with its place in the picture; the steps get longer or shorter by hill/32 a line
+static APART s16 slope(u16 *d, u16 pos, s16 hill) {
+    s32 step = (128l << 16) + ((s32)hill << 13), less = (s32)((hill >> 1) - 95) << 8; s16 at = 95 << 7, y = 222; const u16 *zt = roadz; u8 *rows = rowof;
+    for (; at >= 0; y--) { s16 s = at >> 7; rows[s] = y; u16 v = zt[s] + pos; s -= y; if (v & 0x100) s += 96; *--d = s; d--; at -= (u16)((u32)step >> 16); step -= less; }
+    return y;
+}
+// and how far each one is moved to the side
+static APART u16 *bend(u16 *h, s16 n, s16 curve, s16 far) {
+    s32 x = -96l << 16, dx = 0, more = curve * 8l; for (; n; n--) { *--h = (u32)x >> 16; *--h = far; x += dx; dx += more; }
+    return h;
+}
 static APART void p_road(void) {
     clear(9); load(road, T_BG, N_ROAD); load(bg, T_CUBE, N_BGTOP); load(roadspr, T_BG + 160, 150); map(PB, 0, 0, 64, 24, roadmap, PRIO | P3 | T_BG); map(PA, 0, 0, 64, 21, bgmap, P1 | T_CUBE); s16 top[2] = { -1, -1 };
     reg(11, 3); sky(rast[0], 0, 0, DAY); sky(rast[1], 0, 0, DAY); begin(9, "3D ROAD"); reg(7, 0); reg(10, 0); reg(0, 0x14); u16 pos = 0; s16 shift = 0;
     for (int f = 0; f < FRAMES; f++) {
-        dma(hs, VW(HS), 448); CTRLL = 0x40020010; DATA = 200; hbuf ^= 1; pos += 40; s16 hill = sine[(f * 2 + 40) & 255] * 3 >> 4, curve = sine[(f + (f >> 1)) & 255] >> 1; shift += curve >> 4;
+        dma(hs, VW(HS), 448); CTRLL = 0x40020010; DATA = 200; hbuf ^= 1; pos += 40; s16 hill = FINE(f * 8 + 160) * 3 >> 4, curve = FINE(f * 6) * 7 >> 5; shift += curve;
         // from the near end to the horizon: step through the picture, faster or slower on a slope
-        s16 at = 95 << 7, step = 128 + hill, x = 0, dx = 0, far = -shift; hill >>= 5; curve >>= 3; u16 *d = rast[hbuf] + 448, *h = hs + 448; s16 y = 222; const u16 *zt = roadz;
-        for (; at >= 0; y--) { s16 s = at >> 7; rowof[s] = y; u16 v = zt[s]; v += pos; v &= 0x100; if (v) v = 96; v += s; v -= y; *--d = v; d--; at -= step; step -= hill; }
-        for (s16 n = 222 - y; n; n--) { s16 v = x >> 5; v -= 96; *--h = v; *--h = far; v = dx >> 3; x += v; dx += curve; }
+        s16 far = -(shift >> 6); u16 *d = rast[hbuf] + 448, *h = hs + 448; s16 y = slope(d, pos, hill); d -= (222 - y) * 2; h = bend(h, 222 - y, curve, far);
         s16 upto = top[hbuf]; top[hbuf] = y; for (s16 q = y; q >= upto; q--) { *--d = 200 - q; d--; } for (u32 *g = (u32 *)h, *e = (u32 *)hs, w = (u32)(u16)far << 16; g > e; ) *--g = w;
         for (int s = 1; s < 96; s++) if (rowof[s] < rowof[s - 1]) rowof[s] = rowof[s - 1];
         hero_(136, 168, BACK + (f >> 2 & 7), 0); spr_(144, 212, 12, P0 | (T_SPR + S_BLOB));
         // coins and trees, the near ones first
         u16 off = pos >> 2 & 127; static const u16 one[4] = { 0, 1, 5, 14 };
         for (int i = 0; i < 6; i++) {
-            u16 z = (i + 1) * 128 - off; if (z < 16) continue; s16 s = divu(5400, z + 8) - 7; if (s < 1 || s > 95) continue;
-            if (rowof[s] > 221) continue; s16 w = roadw[s] >> 4, gy = rowof[s] + 1, gx = 160 + 96 + (s16)hs[gy * 2 - 1]; u16 k = s > 62 ? 3 : s > 38 ? 2 : s > 16 ? 1 : 0, n = pos + z + 64 >> 7;
+            u16 z = (i + 1) * 128 - off; if (z < 16) continue; s16 e = divu(43200, z + 8) - 56, s = e >> 3; if (s < 1 || s > 94) continue;      // 8ths of a line, so that nothing hops
+            if (rowof[s] > 221) continue; s16 w = 5 + (e * 45u >> 8), gy = rowof[s] + ((rowof[s + 1] - rowof[s]) * (e & 7) >> 3) + 1, gx = 160 + 96 + (s16)hs[gy * 2 - 1]; u16 k = s > 62 ? 3 : s > 38 ? 2 : s > 16 ? 1 : 0, n = pos + z + 64 >> 7;
             { static const u8 sz[4] = { 0, 5, 10, 15 }; s16 x = gx + (n & 2 ? w >> 1 : -(w >> 1)) - 4 - k * 4; spr_(x, gy - 10 - k * 9, sz[k], P2 | (T_BG + 160 + one[k])); }
-            for (int side = -1; side < 2; side += 2) { s16 x = gx + side * (w + (w >> 1)); if (x < -40 || x > 360) continue;
+            for (int side = -1; side < 2; side += 2) { s16 x = side < 0 ? gx - 7 - (e * 17 >> 6) : gx + 7 + (e * 17 >> 6); if (x < -40 || x > 360) continue;
                 if (k == 0) spr_(x - 8, gy - 16, 5, P0 | PRIO | (T_BG + 160 + 30)); else if (k == 1) spr_(x - 16, gy - 32, 15, P0 | PRIO | (T_BG + 160 + 34));
                 else if (k == 3) for (int q = 0; q < 4; q++) spr_(x - 32 + (q & 1) * 32, gy - 64 + (q >> 1) * 32, 15, P0 | PRIO | (T_BG + 160 + 86 + q * 16));
                 else { u16 a = P0 | PRIO | (T_BG + 160 + 50); spr_(x - 24, gy - 48, 15, a); spr_(x + 8, gy - 48, 7, a + 16); spr_(x - 24, gy - 16, 13, a + 24); spr_(x + 8, gy - 16, 5, a + 32); } }
@@ -312,7 +324,7 @@ static APART void p_hall(void) {
         for (; y < high; y++) { u16 s = at >> 8; at -= step; *d++ = 0; *d++ = s - y - 1; *h++ = front; *h++ = -96 - (off[s] >> 8); }
         s16 w = -(s16)(wall >> 8 & 127), v = 63 - high; for (int i = 0; i < 64; i++, y++) { *d++ = 0; *d++ = v; *h++ = front; *h++ = w; }
         at = 0; step = divu(64 << 8, low); for (; y < 224; y++) { u16 s = at >> 8; at += step; *d++ = 0; *d++ = s - y - 1; *h++ = front; *h++ = -96 - (off[s] >> 8); }
-        s16 gy = high + 64 + (low >> 1) + (low >> 3); hero_(100, gy - 48, RUN + modu(f >> 1, 12), 0); 
+        s16 gy = 224 - (low * 3 >> 3); hero_(100, gy - 48, RUN + modu(f >> 1, 12), 0); 
         for (int i = 0; i < 5; i++) { s16 x = 340 - ((f * 5 + i * 80) & 511) ; if (x > -16) spr_(x + 40, gy - 34, 5, P2 | (T_SPR + S_COIN + ((f >> 2) + i & 3) * 4)); }
         for (int i = 0; i < 4; i++) { s16 x = ((f * -3 + i * 128) & 511) - 60; if (x < 320) spr_(x, high + 8 + (sine[(f * 4 + i * 60) & 255] >> 3), 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | 0x800); }
         spr_(108, gy - 4, 12, P0 | (T_SPR + S_BLOB)); next();
@@ -323,12 +335,13 @@ static APART void p_hall(void) {
 static APART void p_tilt(void) {
     clear(11); far_(); load(ship, T_CUBE, N_SHIP); map(PA, 4, 8, 32, 12, shipmap, P3 | T_CUBE); reg(11, 7); begin(11, "TILTING"); reg(7, 16);
     for (int f = 0; f < FRAMES; f++) {
-        dma(vs, 0x40000010, 40); dma(hs, VW(HS), 448); s16 a = sine[(f * 2) & 255] >> 1, b = -(a >> 1), up = sine[(f * 3) & 255] >> 4; s16 x = sine[(f + (f >> 1)) & 255] >> 1;
-        s16 p = -(a * 19 >> 1), q = -(b * 19 >> 1); for (int i = 0; i < 40; i += 2) { vs[i] = (p >> 4) + up; vs[i + 1] = q >> 4; p += a; q += b; }      // a, b: 256ths of a dot for each dot
-        s16 g = -(a * 112 >> 1), k = -(b * 112 >> 1); u16 *d = hs; a >>= 1; b >>= 1; for (int y = 0; y < 224; y++) { *d++ = (g >> 7); *d++ = (k >> 7) - f; g += a; k += b; } a <<= 1;
+        dma(vs, 0x40000010, 40); dma(hs, VW(HS), 448); s16 a = FINE(f * 8) >> 1, b = -(a >> 1), up = sine[(f * 3) & 255] >> 4; s16 x = FINE(f * 6) >> 4;
+        s16 p = -(a * 19 >> 1), q = -(b * 19 >> 1); for (int i = 0; i < 40; i += 2) { vs[i] = (p >> 7) + up; vs[i + 1] = q >> 7; p += a; q += b; }      // a, b: 2048ths of a dot for each dot
+        vs[38] = 0;      // the cut column at the left edge gets the last two values ANDed, and would show the sky under the water
+        a >>= 1; b >>= 1; s16 g = -(a * 112), k = -(b * 112); u16 *d = hs; for (int y = 0; y < 224; y++) { *d++ = (g >> 10); *d++ = (k >> 10) - f; g += a; k += b; }
         // the hero runs to and fro on deck; his place follows the tilt
-        s16 dir = sine[(f + (f >> 1) + 64) & 255] < 0 ? 0x800 : 0, deck = -6 - (x * x >> 11), sx = 160 + x + ((s32)a * deck >> 8), sy = 112 + deck - ((s32)a * x >> 8) - up; hero_(sx - 24, sy - 47, RUN + modu(f >> 1, 12), dir);
-        for (int i = 0; i < 6; i++) { s16 cx = -90 + i * 36, cy = -44; spr_(152 + cx + ((s32)a * cy >> 8), 104 + cy - ((s32)a * cx >> 8) - up, 5, P2 | (T_SPR + S_COIN + ((f >> 2) + i & 3) * 4)); }
+        s16 dir = FINE(f * 6 + 256) < 0 ? 0x800 : 0, deck = -6 - (x * x >> 11), sx = 160 + x + ((s32)a * deck >> 10), sy = 112 + deck - ((s32)a * x >> 10) - up; hero_(sx - 24, sy - 47, RUN + modu(f >> 1, 12), dir);
+        for (int i = 0; i < 6; i++) { s16 cx = -90 + i * 36, cy = -44; spr_(152 + cx + ((s32)a * cy >> 10), 104 + cy - ((s32)a * cx >> 10) - up, 5, P2 | (T_SPR + S_COIN + ((f >> 2) + i & 3) * 4)); }
         for (int i = 0; i < 3; i++) { s16 cx = ((f * 3 + i * 170) & 511) - 60; if (cx < 320) spr_(cx, 34 + i * 60 + (sine[(f * 3 + i * 80) & 255] >> 3), 5, P2 | (T_SPR + S_COIN + (f >> 2 & 3) * 4)); }
         next();
     }
@@ -347,10 +360,10 @@ static APART void p_arms(void) {
         // ten balls an arm: each one leans on the one before, a little later
         s16 by = 68 + (sine[(f * 2) & 255] >> 4), n = 0;
         for (int arm = 0; arm < 2; arm++) {
-            s32 x = (arm ? 56l : -56l) << 7, y = (s32)(by - 100) << 7, z = 0; s16 lead = arm ? sine[(f * 2 + 128) & 255] : near;
+            s32 x = (arm ? 56l : -56l) << 7, y = (s32)(by - 100) << 7, z = 0; s16 lead = FINE(f * 8 + arm * 512) >> 1;
             for (int i = 0; i < 10; i++) {
-                u16 u = lead + (sine[(f * 3 - i * 9) & 255] >> 1), v = (sine[(f * 2 - i * 11 + arm * 90) & 255] >> 1) + 36; s16 cv = sine[(v + 64) & 255], cu = sine[(u + 64) & 255], su = sine[u & 255];
-                s16 stepx = cv * cu >> 7; x += (arm ? stepx : -stepx) * 16; y += sine[v & 255] * 16; z += (cv * su >> 7) * 16; joint[n].x = x >> 7; joint[n].y = y >> 7; joint[n].z = z >> 7; joint[n].k = arm << 8 | (i == 9 ? 3 : i & 1); n++;
+                u16 u = lead + (FINE(f * 12 - i * 36) >> 2), v = (FINE(f * 8 - i * 44 + arm * 360) >> 2) + 144; s16 cv = FINE(v + 256), cu = FINE(u + 256), su = FINE(u);
+                s16 stepx = cv * cu >> 10; x += (arm ? stepx : -stepx) * 2; y += FINE(v) * 2; z += (cv * su >> 10) * 2; joint[n].x = x >> 7; joint[n].y = y >> 7; joint[n].z = z >> 7; joint[n].k = arm << 8 | (i == 9 ? 3 : i & 1); n++;
             }
         }
         static u8 order[20]; if (!f) for (int i = 0; i < 20; i++) order[i] = i; for (int i = 1; i < 20; i++) { u8 o = order[i]; s16 z = joint[o].z; int k = i; while (k && joint[order[k - 1]].z < z) { order[k] = order[k - 1]; k--; } order[k] = o; }    // near ones first; nearly sorted from the picture before
@@ -398,15 +411,15 @@ static APART void beam(s16 cx, s16 cy, s16 r, s16 foot) {
 static APART void p_light(void) {
     clear(13); load(city, T_BG, N_CITY); map(PA, 0, 16, 32, 12, citymap, T_BG); map(PA, 32, 16, 32, 12, citymap, T_BG); CTRL = 0x8f02; for (int y = 0; y < LR / 8; y++) { CTRLL = VW(PB + (y * 64 + 11) * 2); for (int x = 0; x < LC; x++) DATA = P1 | (T_CUBE + x * (LR / 8) + y); }
     for (int k = 0; k < 2; k++) { sky(rast[k], 0, 0, NIGHT); u16 *d = rast[k]; for (int y = 2; y < 226; y += 2) { *d++ = skies[NIGHT * 261 + (y < 224 ? y : 0)]; *d++ = (y >= 26 && y < 26 + LR * 2 ? (y - 26) >> 1 : 200) - y; } }
-    for (int y = 0; y < 224; y++) { hs[y * 2] = 0; hs[y * 2 + 1] = y & 1; } dma(hs, VW(HS), 448); for (int i = 0; i < LC * LR; i++) buf.l[i] = 0; static s16 star[16][2]; for (int i = 0; i < 16; i++) { star[i][0] = i * 83 + 20 & 319; star[i][1] = 20 + (i * 37 & 95); } for (int y = 0; y < LR; y++) lit[y][0] = LC; for (int k = 0; k < LC * 8 + 8; k++) colat[k] = (k >> 3) * LR * 4;
+    for (int y = 0; y < 224; y++) { hs[y * 2] = 0; hs[y * 2 + 1] = y & 1; } dma(hs, VW(HS), 448); for (int i = 0; i < LC * LR; i++) buf.l[i] = 0; static s16 star[16][2]; for (int i = 0; i < 16; i++) { star[i][0] = i * 83 + 20 & 319; star[i][1] = 20 + (i * 37 & 95); } for (int y = 0; y < LR; y++) lit[y][0] = LC, lit[y][1] = 0; for (int k = 0; k < LC * 8 + 8; k++) colat[k] = (k >> 3) * LR * 4;
     dma(hero + IDLE * 1152ul, VW(T_HERO * 32), 576); posed = IDLE; reg(11, 3); begin(13, "SEARCHLIGHT"); reg(7, 0); reg(10, 1); reg(0, 0x14);
     for (int f = 0; f < FRAMES; f++) {
         // a new pose every 8 pictures, sent to a place of its own in eight pieces: whole, it would not fit into the blank next to the light.
         dma(hero + (IDLE + ((f >> 3) + 1 & 7)) * 1152ul + (f & 7) * 144, VW((f & 8 ? T_HERO : T_CUBE + LC * (LR / 8)) * 32 + (f & 7) * 144), 72);
-        dma(buf.l, VW(T_CUBE * 32), LC * LR * 2); s16 cx = LC * 4 + (sine[(f + (f >> 1)) & 255] * 11 >> 5), cy = 26 + (sine[(f * 3 + 50) & 255] >> 3), r = 20 + (sine[f * 2 & 255] >> 5);
+        dma(buf.l, VW(T_CUBE * 32), LC * LR * 2); s16 cx = LC * 4 + (FINE(f * 6) * 11 >> 8), cy = 26 + (sine[(f * 3 + 50) & 255] >> 3), r = 20 + (sine[f * 2 & 255] >> 5);
         beam(cx, cy, r, LC * 4 - 2); hero_(136, 124, posed, f & 8 ? T_CUBE + LC * (LR / 8) - T_HERO : 0);
         for (int i = 0; i < 5; i++) { s16 a = f * (i & 1 ? 2 : -2) + i * 110, x = (a & 511) - 80; spr_(x, 30 + i * 13 + (sine[(f * 3 + i * 50) & 255] >> 4), 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (i & 1 ? 0 : 0x800)); }
-        spr_(88 + cx - 12, 26 + cy * 2 - 16, 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (sine[(f + (f >> 1) + 64) & 255] < 0 ? 0x800 : 0));
+        spr_(88 + cx - 12, 26 + cy * 2 - 16, 11, P3 | (T_SPR + S_DRONE + (f >> 1 & 3) * 12) | (FINE(f * 6 + 256) < 0 ? 0x800 : 0));
         for (int i = 0; i < 16; i++) spr_(star[i][0], star[i][1], 0, P2 | (T_SPR + S_STAR + 1 + ((f >> 3) + i & 3 ? 1 : 0)));
         next();
     }
@@ -417,17 +430,17 @@ static APART void p_light(void) {
 static u32 clist[2][102 * 3];
 static APART void p_chase(void) {
     clear(14); load(bg, T_CUBE, N_BGTOP); load(chase, T_BG, N_CHASE); load(roadspr + 30 * 32, T_SPR + 229, 20); load(roadspr + 50 * 32, T_CUBE + N_BGTOP, 36); map(PA, 0, 0, 64, 16, bgmap, P1 | T_CUBE); map(PB, 0, 0, 40, 12, chasemap, P3 | T_BG); map(PB, 0, 12, 40, 12, chasemap, P1 | T_BG);
-    begin(14, "CHASE"); reg(7, 0); SR(0x2700); handler(hint2); SR(0x2500); reg(10, 0); static const s8 hop[16] = { 0, 1, 3, 4, 5, 5, 4, 3, 1, 0, 1, 2, 2, 1, 0, 0 };
+    begin(14, "CHASE"); reg(7, 0); SR(0x2700); handler(hint2); SR(0x2500); reg(10, 0); static const s8 hop[32] = { 0, 1, 2, 3, 4, 5, 5, 6, 6, 6, 6, 5, 5, 4, 3, 2, 1, 0, 1, 1, 2, 2, 3, 3, 3, 3, 2, 2, 1, 1, 0, 0 };
     for (int f = 0; f < FRAMES; f++) {
         hskip = 54; if (f == 1) reg(0, 0x14); if (f) { dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; } CTRLL = 0x40020010; DATA = 198; if (!(f & 1)) dma(rock + (f >> 1 & 7) * 2048ul, VW((T_SPR + S_MORE) * 32), 1024);
         // entry n is for the blank after line 126 + n: it shows row n - 1 of the floor and fills the colours of row n
         // the plane has 64 blank rows for the sky: they are moved down twice on the way, with a few rows to spare on both sides
-        const u16 *z = chasez; u32 *l = clist[f & 1]; *l++ = 140ul << 16 | 55; *l++ = 0xc0620000; *l++ = (u32)floor; *l++ = 85ul << 16 | 15; *l++ = 0xc0620000; *l++ = (u32)floor; u16 pos = f * 15 >> 2, v = 85;
+        const u16 *z = chasez; u32 *l = clist[f & 1]; *l++ = 140ul << 16 | 55; *l++ = 0xc0620000; *l++ = (u32)floor; *l++ = 85ul << 16 | 15; *l++ = 0xc0620000; *l++ = (u32)floor; u16 pos = f * 4, v = 85;
         for (int s = 0; s < 96; s++) { *l++ = (u32)v << 16; *l++ = s & 1 ? 0xc0220000 : 0xc0620000; *l++ = (u32)(floor + (*z++ - pos & 63) * 16); v = s & 1 ? 96 - 128 : -128; }
         for (int i = 0; i < 3; i++) { *l++ = (u32)v << 16; *l++ = 0xc0220000; *l++ = (u32)floor; }
         hero_(136 + (sine[f * 2 & 255] >> 3), 174, FRONT + (f >> 2 & 7), 0); spr_(144 + (sine[f * 2 & 255] >> 3), 217, 12, P0 | (T_SPR + S_BLOB));
-        s16 bx = 128 + (sine[(f * 2 - 20) & 255] >> 3), by = 98 - hop[f >> 1 & 15]; for (int q = 0; q < 4; q++) spr_(bx + (q & 1) * 32, by + (q >> 1) * 32, 15, P0 | (T_SPR + S_MORE + q * 16));
-        for (int i = 6; i >= 0; i--) { s16 far = 8 + (6 - i) * 32 + (f & 31), s = divu(2400, far + 14) - 10; if (s < 1) s = 1; s16 w = 40 + s * 2 + (s >> 1), gy = 130 + s;     // trees on both sides, near ones first
+        s16 bx = 128 + (sine[(f * 2 - 20) & 255] >> 3), by = 98 - hop[f & 31]; for (int q = 0; q < 4; q++) spr_(bx + (q & 1) * 32, by + (q >> 1) * 32, 15, P0 | (T_SPR + S_MORE + q * 16));
+        for (int i = 6; i >= 0; i--) { s16 far = 8 + (6 - i) * 32 + (f & 31), q = divu(9600, far + 14) - 40, s = q >> 2; if (s < 1) s = 1, q = 4; s16 w = 40 + (q * 5 >> 3), gy = 130 + s;     // trees on both sides, near ones first
             for (int side = -1; side < 2; side += 2) { s16 x = 160 + side * w; if (x < -24 || x > 344) continue;
                 if (s < 12) spr_(x - 8, gy - 16, 5, P0 | (T_SPR + 229)); else if (s < 34) spr_(x - 16, gy - 32, 15, P0 | (T_SPR + 233));
                 else { u16 a = P0 | (T_CUBE + N_BGTOP); spr_(x - 24, gy - 48, 15, a); spr_(x + 8, gy - 48, 7, a + 16); spr_(x - 24, gy - 16, 13, a + 24); spr_(x + 8, gy - 16, 5, a + 32); } } }
@@ -462,24 +475,24 @@ static APART void p_turn(void) {
     for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) wide[y * 128 + x] = groundmap[(y & 63) * 64 + (x & 63)] + (P1 | T_BG);
     s32 ox = 0, oy = 0; begin(15, "ROTATION"); reg(7, 17);
     for (int f = 0; f < FRAMES; f++) {
-        dma(buf.w, VW(PB), 1792 - 24); dma(buf.w + 1792 + 128, VW(PA + 256), 1664 - 24); u16 t = f + (sine[f & 255] >> 2); s16 c = sine[(t + 64) & 255], s = sine[t & 255]; ox += s * 2; oy -= c * 2;       // always flying up the screen
+        dma(buf.w, VW(PB), 1792 - 24); dma(buf.w + 1792 + 128, VW(PA + 256), 1664 - 24); u16 t = f * 4 + (FINE(f * 4) >> 3); s16 c = FINE(t + 256), s = FINE(t); ox += s * 2; oy -= c * 2;       // always flying up the screen
         // ground: a step to the right is (c, s) in the big map, a step down is (-s, c); the 40 steps to the right are the same on every line
-        static s16 step[40]; static const u16 *from[28]; s16 ux = -c * 20, uy = -s * 20; for (s16 *k = step; k < step + 40; k++) { *k = (uy & -128) * 2 + (ux >> 7 << 1); ux += c; uy += s; }
-        ux = ((ox >> 3) & 0x1fff) + 0x1000 + s * 14; uy = ((oy >> 3) & 0x1fff) + 0x1000 - c * 14; for (const u16 **k = from; k < from + 28; k++) { *k = (const u16 *)((const u8 *)wide + (uy & -128) * 2 + (ux >> 7 << 1)); ux -= s; uy += c; }
+        static s16 step[40]; static const u16 *from[28]; s16 cg = c >> 3, sg = s >> 3, ux = -cg * 20, uy = -sg * 20; for (s16 *k = step; k < step + 40; k++) { *k = (uy & -128) * 2 + (ux >> 7 << 1); ux += cg; uy += sg; }
+        ux = ((ox >> 6) & 0x1fff) + 0x1000 + sg * 14; uy = ((oy >> 6) & 0x1fff) + 0x1000 - cg * 14; for (const u16 **k = from; k < from + 28; k++) { *k = (const u16 *)((const u8 *)wide + (uy & -128) * 2 + (ux >> 7 << 1)); ux -= sg; uy += cg; }
         { // eight places of every line, then the next eight: the eight steps stay in registers
         u32 arg[2]; arg[0] = (u32)step; arg[1] = (u32)from; register u16 *d __asm__("a1") = buf.w; register u32 *g __asm__("a0") = arg; __asm__ volatile("movem.l %%d2-%%d7/%%a2-%%a4, -(%%sp)\n move.l (%%a0)+, %%a2\n move.l (%%a0), %%a4\n moveq #4, %%d0\n move.w %%d0, -(%%sp)\n"
             "1: movem.w (%%a2)+, %%d0-%%d7\n move.l %%a4, %%a3\n .rept 28\n move.l (%%a3)+, %%a0\n move.w (%%a0,%%d0.w), (%%a1)+\n move.w (%%a0,%%d1.w), (%%a1)+\n move.w (%%a0,%%d2.w), (%%a1)+\n move.w (%%a0,%%d3.w), (%%a1)+\n move.w (%%a0,%%d4.w), (%%a1)+\n move.w (%%a0,%%d5.w), (%%a1)+\n move.w (%%a0,%%d6.w), (%%a1)+\n move.w (%%a0,%%d7.w), (%%a1)+\n lea 112(%%a1), %%a1\n .endr\n"
             "lea -3568(%%a1), %%a1\n subq.w #1, (%%sp)\n bpl 1b\n addq.l #2, %%sp\n movem.l (%%sp)+, %%d2-%%d7/%%a2-%%a4" : "+a"(d), "+a"(g) : : "d0", "d1", "memory", "cc"); }
         u16 *d = buf.w + 1792 + 40; __asm__ volatile("movem.l %%d2-%%d7/%%a2-%%a5, -(%%sp)\n moveq #0, %%d2\n move.l %%d2, %%d3\n move.l %%d2, %%d4\n move.l %%d2, %%d5\n move.l %%d2, %%d6\n move.l %%d2, %%d7\n move.l %%d2, %%a2\n move.l %%d2, %%a3\n move.l %%d2, %%a4\n move.l %%d2, %%a5\n moveq #27, %%d0\n 1: movem.l %%d2-%%d7/%%a2-%%a5, -(%0)\n movem.l %%d2-%%d7/%%a2-%%a5, -(%0)\n lea 208(%0), %0\n dbf %%d0, 1b\n movem.l (%%sp)+, %%d2-%%d7/%%a2-%%a5" : "+a"(d) : : "d0", "memory", "cc");      // 28 lines of 40 places
-        s16 X = ox >> 7, Y = oy >> 7;
-#define TURNED(wx, wy) s16 rx = (((wx) - X + 256) & 511) - 256, ry = (((wy) - Y + 256) & 511) - 256, qx = 160 + (((s32)rx * c + (s32)ry * s) >> 7), qy = 112 + (((s32)ry * c - (s32)rx * s) >> 7);
+        s16 X = ox >> 7, Y = oy >> 7;      // 8ths of a dot
+#define TURNED(wx, wy) s16 rx = (((wx) * 8 - X + 2048) & 4095) - 2048, ry = (((wy) * 8 - Y + 2048) & 4095) - 2048, qx = 160 + (((s32)rx * c + (s32)ry * s) >> 13), qy = 112 + (((s32)ry * c - (s32)rx * s) >> 13);
         for (int i = 0; i < 4; i++) { TURNED(water[i][0], water[i][1]) lake(qx, qy); }
         hero_(136, 88, PLANE, f & 2 ? T_BG + 278 - T_HERO : 0);     // both pictures stay in video memory
         spr_(150, 128, 15, P0 | (T_BG + 105 + 128 + 29));
         for (int i = 0; i < 8; i++) { TURNED(-150 + (sine[(i * 32 + 64) & 255] * 3 >> 3), 140 + (sine[i * 32 & 255] * 3 >> 3)) if (qx > -16 && qx < 336 && qy > -16 && qy < 240) spr_(qx - 8, qy - 8, 5, P2 | (T_SPR + S_COIN + ((f >> 2) + i & 3) * 4)); }
-        for (int i = 0; i < 5; i++) { TURNED(trees[i][0], trees[i][1]) if (qx < -30 || qx > 350 || qy < -30 || qy > 254) continue; s16 hx = (qx - 160) >> 4, hy = (qy - 112) >> 4;     // three crowns; the higher, the further from the middle
-            spr_(qx + hx * 3 - 8, qy + hy * 3 - 8, 5, P0 | (T_BG + 105 + 128 + 25)); spr_(qx + hx * 2 - 12, qy + hy * 2 - 12, 10, P0 | (T_BG + 105 + 128 + 16)); spr_(qx + hx - 16, qy + hy - 16, 15, P0 | (T_BG + 105 + 128)); }
-        u16 turn = (u16)(-t & 63) >> 3; for (int i = 0; i < 5; i++) { TURNED(huts[i][0], huts[i][1]) if (qx > -16 && qx < 336 && qy > -16 && qy < 240) spr_(qx - 16, qy - 16, 15, P0 | (T_BG + 105 + turn * 16)); }
+        for (int i = 0; i < 5; i++) { TURNED(trees[i][0], trees[i][1]) if (qx < -30 || qx > 350 || qy < -30 || qy > 254) continue; s16 hx = qx - 160, hy = qy - 112;     // three crowns; the higher, the further from the middle
+            spr_(qx + (hx * 3 >> 4) - 8, qy + (hy * 3 >> 4) - 8, 5, P0 | (T_BG + 105 + 128 + 25)); spr_(qx + (hx >> 3) - 12, qy + (hy >> 3) - 12, 10, P0 | (T_BG + 105 + 128 + 16)); spr_(qx + (hx >> 4) - 16, qy + (hy >> 4) - 16, 15, P0 | (T_BG + 105 + 128)); }
+        u16 turn = (u16)(-t & 255) >> 5; for (int i = 0; i < 5; i++) { TURNED(huts[i][0], huts[i][1]) if (qx > -16 && qx < 336 && qy > -16 && qy < 240) spr_(qx - 16, qy - 16, 15, P0 | (T_BG + 105 + turn * 16)); }
         next();
     }
     dark(); end(0, sum(PB, 1792) + sum(PA, 1792));
