@@ -74,7 +74,7 @@ def main():
     for x in range(16,250,27): c[x:x+3]=[max(0,min(int(np.argmax(L[i]>0))*16 for i in range(x,x+3))-44)]*3 if not any(c[x-1:x+4]) and (L[x:x+3,11:].any(1)).all() else c[x:x+3]
     w('coinrow',bytes(c)); w('look',be(look*8)); w('blk',be(T))
     # ---- road, hall, city
-    b=Bank([EMPTY]); w('roadmap',be(b.map(np.concatenate([places.road(0),places.road(1)])))); b.save('road',512); w('roadz',be([int(108/(s+7)*256)&0xffff for s in range(96)])); w('roadw',be([int((5+s*1.42)*16) for s in range(96)]))
+    b=Bank([EMPTY]); w('roadmap',be(b.map(np.concatenate([places.road(0),places.road(1)])))); b.save('road',512); w('roadz',be([int(108/(s+7)*256)&0xffff for s in range(96)]))
     b=Bank([EMPTY]); w('hallmap',be(np.concatenate([b.map(places.hall_floor()),np.tile(b.map(places.hall_wall()),(1,4))]))); b.save('hall',512); b=Bank([EMPTY]); w('pillarmap',be(b.map(places.pillar()))); b.save('pillar',224); w('period',be(places.PERIOD))
     b=Bank([EMPTY]); w('citymap',be(b.map(places.city()))); b.save('city',512)
     # ---- chase: the stripes twice, once for each of the two palettes that take turns; the floor's colours, 16 words a row
@@ -96,7 +96,7 @@ def main():
     for th in themes:
         y=np.arange(232)/(223.99 if th[0]==th[-1] else 190); th=np.array(th,float); p=np.clip(y,0,.999)*(len(th)-1); i=p.astype(int); c=th[i]+(th[i+1]-th[i])*(p-i)[:,None]; v=c/36.43
         dither=np.array([.125,.625,.375,.875]*58)[:,None]; q=np.minimum(7,np.floor(v+dither)).astype(int); z=np.minimum(7,np.floor(v[::8]+.5)).astype(int); o+=[int(b)<<9|int(g)<<5|int(r)<<1 for r,g,b in np.concatenate([q,z])]
-    w('skies',be(o)); w('sine',np.round(127*np.sin(np.arange(256)*np.pi/128)).astype('i1').tobytes()); w('arc',bytes(int(round(np.sqrt(max(0,1-(i/32)**2))*255)) for i in range(33))+b'\0')
+    w('skies',be(o)); w('sine',np.round(127*np.sin(np.arange(256)*np.pi/128)).astype('i1').tobytes()); w('fine',be(np.round(1016*np.sin(np.arange(1024)*np.pi/512)).astype(int)&65535)); w('arc',bytes(int(round(np.sqrt(max(0,1-(i/32)**2))*255)) for i in range(33))+b'\0')
     open(O+'art.h','w').write('\n'.join(H)+'\n')
 def tree_at(L,pic,x): g=pic[80:192,x*16-32:x*16+64]; return L[x,12]==1 and (L[x-3:x+4,3:12]==0).all() and (g[100:110,46:50]>1).all() and (g[90,40:43]==0).all() and (g[90,53:56]==0).all() and (g[:14]==0).all()
 def shrink(a,w,h):  # the colour that most of a dot's area has
