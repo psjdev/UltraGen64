@@ -37,7 +37,7 @@ int main(int c, char **v) {
         if (getenv("LEVELS")) { static unsigned short lv[76800]; static FILE *raw; if (!raw && getenv("RAWL")) raw = fopen(getenv("RAWL"), "wb"); static u16 pals[MAXH + 1][64]; int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; frame_palettes(&fr, pals);     // the picture in 8 steps a colour, to compare with gpgx_run.c
             for (int y = 0; y < fr.height; y++) for (int x = 0; x < w; x++) { u8 p = img[y][x]; u16 q = vdp_rgb555(pals[fr.line[y].pal][p & 63 ? p & 63 : fr.line[y].bg], p >> 6); int r = ((q >> 11) * 255 / 31 + 17) * 2 / 69, g = ((q >> 6 & 31) * 255 / 31 + 17) * 2 / 69, b = ((q >> 1 & 31) * 255 / 31 + 17) * 2 / 69; h = (h ^ (r << 6 | g << 3 | b)) * 16777619u; if (raw && x < 320 && y < 240) lv[y * 320 + x] = r << 6 | g << 3 | b; }
             printf("LH %d %08x %d %d\n", i, h, w, fr.height); if (raw) fwrite(lv, 2, 76800, raw); }
-        if (getenv("HASH")) printf("F %d %08x %08x\n", i, hash(img[0], sizeof img, 0), hash((u8 *)snd, k * 4, 1));
+        if (getenv("HASH")) { printf("F %d %08x %08x", i, hash(img[0], sizeof img, 0), hash((u8 *)snd, k * 4, 1)); printf(getenv("COLOURS") ? " %08x\n" : "\n", frame_colours(&fr)); }
         int near = getenv("NEAR") ? atoi(getenv("NEAR")) : 0; if ((i + 1 + near) % every <= 2 * near) {      // NEAR=n: also the n pictures before and after
             int w = fr.h40 ? 320 : 256; sprintf(nm, "%s_%05d.ppm", v[3], i + 1); FILE *o = fopen(nm, "wb"); static u16 pals[MAXH + 1][64]; frame_palettes(&fr, pals); fprintf(o, "P6 %d %d 255\n", w, fr.height);
             for (int y = 0; y < fr.height; y++) for (int x = 0; x < w; x++) {

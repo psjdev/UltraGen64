@@ -15,7 +15,7 @@ $(BUILD_DIR)/t_jit.elf: $(BUILD_DIR)/tests/t_jit.o $(CORE:src/%.c=$(BUILD_DIR)/s
 $(BUILD_DIR)/t_jit.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
 RCP = $(BUILD_DIR)/src/rcp.o $(BUILD_DIR)/src/rsp_fm.o $(BUILD_DIR)/src/draw.o $(BUILD_DIR)/src/rsp_vdp.o
 KEEP = 5 6 7 8 9 10 11 12 13 14 15 24 25
-$(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) $(patsubst %,'-ffixed-$$%',13 14 15 16 17 18 19 20 21 22 23 24 25) -fno-shrink-wrap-separate
+$(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) $(patsubst %,'-ffixed-$$%',13 14 15 16 17 18 19 20 21 22 23 24 25) -fno-shrink-wrap-separate -fno-optimize-sibling-calls
 MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/md.c src/cart.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
