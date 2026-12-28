@@ -73,10 +73,17 @@ static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][32 *
 u16 md_rgb[3][512];                     // colours for the screen by the Mega Drive's 9 bits: normal, shadow, highlight
 void rcp_colors(void) { for (int s = 0; s < 3; s++) for (int i = 0; i < 512; i++) md_rgb[s][i] = vdp_rgb555((i & 7) << 1 | (i & 0x38) << 2 | (i & 0x1c0) << 3, s); }
 #define IDX(c) (((c) >> 1 & 7) | ((c) >> 2 & 0x38) | ((c) >> 3 & 0x1c0))
+// the next so many 64-bit words are written, all of them: the cache needn't read them first
+static inline void claim(u64 **done, const void *p, int n) {
+    u64 *d = *done, *e = (u64 *)p + n; if (d < (u64 *)p) d = (u64 *)(((u32)p + 15) & ~15);
+    for (; d + 2 <= e; d += 2) asm volatile("cache 0x0d, 0(%0)" :: "r"(d) : "memory");
+    *done = d;
+}
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
     u16 rgb[3][64]; int k = 0, sh = f->any_sh ? 3 : 1, n = f->nchanges;
     which ^= 1; u64 *q = lists[which], *end = q + LIST - 40; u16 *tl = tluts[which], *tl_end = tl + sizeof tluts[0] / 2 - 200;
     int H = f->height, W = f->h40 ? 320 : 256, y0 = (240 - H) / 2, pal = -1, bg = 0; u32 back = ~0u, top = 0;
+    u64 *qc = q, *tc = (u64 *)tl;                                               // how far they are claimed
     #define C(x) (*q++ = (x))
     #define SYNC() C(0x27ull << 56)
     for (int s = 0; s < sh; s++) for (int i = 0; i < 64; i++) rgb[s][i] = md_rgb[s][IDX(f->pal0[i])];
@@ -87,7 +94,7 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
     C(0x35ull << 56 | 2ull << 53 | 1ull << 51 | 40ull << 41);                   // tile 0: the pixels
     u16 cram[64]; memcpy(cram, f->pal0, 128);
     for (int l = 0; l < H && q < end;) {
-        int stop = l + 6 < H ? l + 6 : H; SYNC();
+        int stop = l + 6 < H ? l + 6 : H; claim(&qc, q, 48); SYNC();
         C(0x3dull << 56 | 2ull << 53 | 1ull << 51 | 319ull << 32 | PhysicalAddr(pix));
         C(0x34ull << 56 | (u64)(l << 2) << 32 | (u64)((W - 1) << 2) << 12 | (stop - 1) << 2);
         for (int first = 1; l < stop; first = 0) {
@@ -106,6 +113,7 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
                 }
                 if (hi >= lo && tl < tl_end) {
                     if (!first) SYNC();
+                    claim(&tc, tl, (hi - lo + 4) * sh / 4);
                     for (int s = 0; s < sh; s++) {
                         C(0x3dull << 56 | 2ull << 51 | PhysicalAddr(tl));
                         C(0x35ull << 56 | (u64)(256 + s * 64 + lo) << 32 | 7ull << 24);     // tile 7: this part of the palette
