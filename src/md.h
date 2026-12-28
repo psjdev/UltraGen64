@@ -40,7 +40,7 @@ typedef struct {
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
     u16 pal0[64]; int npals, nchanges; struct { u8 pal, i; u16 v; } change[MAXCHANGE];
     u16 cols[MAXH][40]; int ncols;
-    spr_t spr[MAXSPR]; int nspr;
+    spr_t spr[MAXSPR + 80]; int nspr;
     // the sprite list changes in the middle of some pictures: from which line to which each of them holds
     struct { s16 from, to; } group[MAXGROUP]; int ngroups;
     int height, h40, any_sh;

@@ -26,13 +26,13 @@
 #define VP_NTS    0xEBC     /* what the rows of the name tables are counted from */
 #define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word */
 #define VP_ATTRS  0xEE0     /* the same for sprites */
-#define VP_GROUPS 0xF00     /* 8 x first line, line after the last, 2 unused: where the lists of sprites hold */
-#define VPARAMS   0x0C0
+#define VP_GROUPS 0xF00     /* 20 x first line, line after the last, 2 unused: from where to where sprites hold */
+#define VPARAMS   0x120
 #ifndef __ASSEMBLER__
 #include "m68k.h"
 typedef struct { u32 dst; u16 nt, mask, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on
 typedef struct { u32 a, b; u16 x; u8 flags, line; u32 spr; } vseg_t;            // from x on, to the right edge or the next segment; spr: the sprites' line
-typedef struct { s16 y, x; u16 attr; u8 w, h; } vspr_t;      // w: cells, + 8 x the number of its group from 1, or 0 if there is only one; h: lines
+typedef struct { s16 y, x; u16 attr; u8 w, h; } vspr_t;      // w: cells, + 8 x the number of its range of lines from 1, or 0 if it holds in all; h: lines
 #endif
 #define SEG_OFF  1
 #define SEG_SPR  2

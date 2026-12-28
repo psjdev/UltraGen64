@@ -11,13 +11,15 @@ static u32 arena_size;                  // for the strips
 #define SLAYER_LINES 248
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
 static u32 params[VPARAMS / 4] __attribute__((aligned(16)));
-u64 vram_dirty = ~0ull;                 // KBs changed since the last picture, bit 63 first
+u64 vram_dirty;                         // KBs changed since the last picture, bit 63 first (not in .data: that lies where the stack of
+                                        // the translated code does in the cache, and each of the two would push the other out)
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
 
 // ---- rows of the name tables, kept unpacked ----
 // A row has 64 or 128 cells in pieces of 4 (32 cells: twice the same), and its first 48 again at the end, so that a
 // screen's width can be read from any place. A piece stays good until its name table words or its patterns change.
+#define MAXRANGE 20        // see VP_GROUPS
 #define MAXROW 192
 typedef struct {
     u32 at; u16 nt, pitch; u8 cells, mask, used; u32 good, need;     // a bit per piece
@@ -99,6 +101,7 @@ static void rows_build(void) {          // lists what is missing
     }
 }
 void draw_init(u32 bytes) {
+    vram_dirty = ~0ull;
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
     arena_size = bytes; arena = memalign(16, bytes); assertf(arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
@@ -152,6 +155,28 @@ static void plane(const frame_t *f, int b, where_t *w) {
         w->at[l++] = r->at + (vs & 7) * r->pitch + x;
     }
 }
+// ---- sprites ----
+// Which sprite holds from where to where. A list that changes in the middle of the picture (vdp.c) keeps most of its
+// sprites: those that are in the next one too go on, in the same order, so that the RSP gets them once.
+static struct { s16 spr, from, to; } hold[MAXSPR]; static struct { s16 from, to; } range[MAXRANGE];
+static int sprites_held(const frame_t *f) {
+    int n = 0, at = 0, g = -1, from = 0, to = f->height;
+    for (int i = 0; i < f->nspr; i++) {
+        const spr_t *s = &f->spr[i]; if (s->group != g) g = s->group, at = 0, from = f->group[g].from, to = f->group[g].to;
+        int k = n; if (g) for (k = at; k < n; k++) if (hold[k].to == from) {
+            const spr_t *o = &f->spr[hold[k].spr]; if (o->y == s->y && o->x == s->x && o->attr == s->attr && o->w == s->w && o->h == s->h) break;
+        }
+        if (k < n) hold[k].to = to;
+        else { k = g ? at : n; memmove(&hold[k + 1], &hold[k], (n - k) * sizeof hold[0]); n++; hold[k].spr = i; hold[k].from = from; hold[k].to = to; }
+        at = k + 1;
+    }
+    for (int least = 1; n > 80; least++) {      // too many for the RSP: without those of the fewest lines
+        int m = 0, drop = n - 80; for (int k = 0; k < n; k++) if (drop && hold[k].to - hold[k].from <= least) drop--; else hold[m++] = hold[k];
+        n = m;
+    }
+    return n;
+}
+
 void draw_frame(const frame_t *f, u8 *out) {
     static where_t wa, wb, ww; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
@@ -174,15 +199,18 @@ restart:
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
     rows_build();
     // sprites: a strip of 8 lines each for the RSP
-    u32 mask = 0, ops = 0; int ns = 0, many = f->ngroups > 1, over = f->nspr - 80; u32 drop = 0;
-    while (over > 0) {      // too many for the RSP: without those of the fewest lines
-        int b = -1, n = 0; for (int g = 0; g < f->ngroups; g++) if (!(drop >> g & 1) && (b < 0 || f->group[g].to - f->group[g].from < f->group[b].to - f->group[b].from)) b = g;
-        for (int i = 0; i < f->nspr; i++) n += f->spr[i].group == b;
-        drop |= 1u << b; over -= n;
-    }
-    for (int i = 0; i < f->nspr; i++) {
-        const spr_t *s = &f->spr[i]; if (drop >> s->group & 1) continue; vspr_t *v = &sprs[ns++]; int from = f->group[s->group].from, to = f->group[s->group].to - 1; v->y = s->y; v->x = s->x; v->attr = s->attr; v->w = many ? s->w | (s->group + 1) << 3 : s->w; v->h = s->h * 8;
-        int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > to >> 3) z = to >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
+    u32 mask = 0, ops = 0; int held = sprites_held(f), ns = 0, nr = 0;
+    for (int i = 0; i < held && ns < 80; i++) {
+        const spr_t *s = &f->spr[hold[i].spr]; int from = hold[i].from, to = hold[i].to, r = -1, y = s->y, e = y + s->h * 8;
+        #define LO(a) ((a) > y ? (a) : y)
+        #define HI(b) ((b) < e ? (b) : e)
+        if (LO(from) > LO(0) || HI(to) < HI(H)) {      // a range that is the same for this sprite's lines will do
+            for (r = 0; r < nr && (LO(range[r].from) != LO(from) || HI(range[r].to) != HI(to)); r++) ;
+            if (r == MAXRANGE) continue;
+            if (r == nr) range[nr].from = from, range[nr++].to = to;
+        }
+        sprs[ns++] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | (r + 1) << 3, .h = s->h * 8 };
+        int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > (to - 1) >> 3) z = (to - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
     }
     // the lines
     vseg_t *g = segs; u32 spr = PhysicalAddr(slayer);
@@ -202,7 +230,7 @@ restart:
     P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = vram_dirty >> 32; P(VP_DIRTY + 4) = vram_dirty;
     P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = nstrip; P(VP_SPR) = PhysicalAddr(sprs); P(VP_NSPR) = ns * 8; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
     P(VP_SEGS) = PhysicalAddr(segs); P(VP_NSEG) = g - segs; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
-    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); if (many) for (int g = 0; g < f->ngroups; g++) P(VP_GROUPS + g * 8) = f->group[g].from << 16 | f->group[g].to;
+    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to;
     for (int i = 0; i < 8; i++) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;

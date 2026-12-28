@@ -78,23 +78,31 @@ void vdp_catch_up(int upto) {
         if (wv) { o->win0 = 0; o->win1 = cells; } else if (R(17) & 0x80) { o->win0 = wx; o->win1 = cells; } else { o->win0 = 0; o->win1 = wx; }
     }
 }
-// the sprite list, in the chip's order, for these lines
+// The sprite list, in the chip's order, for these lines. Games that write it while the picture is shown change it line by
+// line, mostly at sprites that are elsewhere: if the lines before look the same with it, they and these are one group.
 static void sprite_list(int from, int to) {
-    int max = H40 ? 80 : 64, n = frame->nspr, k = 0;
-    int g = frame->ngroups;
-    if (g < MAXGROUP) frame->ngroups++, frame->group[g].from = from;
-    else { from = frame->group[--g].from; while (n && frame->spr[n - 1].group == g) n--; }      // too many: the last ones become one
-    frame->group[g].to = to;
+    #define ON_LINES(s, a, b) ((s)->y < (b) && (s)->y + (s)->h * 8 > (a))
+    int max = H40 ? 80 : 64, n = frame->nspr, k = 0, g = frame->ngroups, was = from, same = g && frame->group[g - 1].to == from;
+    spr_t *old = &frame->spr[n], *add = old, *s = add; if (same || g == MAXGROUP) { was = frame->group[g - 1].from; while (old > frame->spr && old[-1].group == g - 1) old--; }
+    spr_t *next = old;
     for (int c = 0; c < max; c++) {
-        u32 e = V->satcache[k], w2, w3; spr_t *s = &frame->spr[n]; if (n == MAXSPR) break;
+        u32 e = V->satcache[k], w2, w3;
         w2 = VR16(sat_base + k * 8 + 4); w3 = VR16(sat_base + k * 8 + 6);
         s->y = (int)(e >> 16 & 0x1ff) - 128; s->x = (int)(w3 & 0x1ff) - 128;    // x = -128 masks, see the renderer
-        s->w = (e >> 10 & 3) + 1; s->h = (e >> 8 & 3) + 1; s->attr = w2; s->group = g;
+        s->w = (e >> 10 & 3) + 1; s->h = (e >> 8 & 3) + 1; s->attr = w2;
         if (frame->interlace) { int y = V->odd + 256 - (int)(e >> 16 & 0x3ff); s->y = -(y >> 1); s->attr = (w2 & 0xfbff) | ((y ^ w2 >> 12) & 1) << 10; }
-        n += s->y < to && s->y + s->h * 8 > from;
-        k = e & 0x7f; if (!k || k >= max) break;
+        if (same && ON_LINES(s, was, from)) {
+            if (next < add && next->y == s->y && next->x == s->x && next->attr == s->attr && next->w == s->w && next->h == s->h) next++; else same = 0;
+        }
+        s += ON_LINES(s, was, to); k = e & 0x7f; if (!k || k >= max) break;
     }
-    frame->nspr = n;
+    spr_t *end = s, *o = add;
+    if (same && next == add) { g--; o = old; from = was; }
+    else if (g == MAXGROUP) { g--; o = old; from = was; }                   // too many: the last ones become one
+    if (g == frame->ngroups) frame->group[frame->ngroups++].from = from;
+    frame->group[g].to = to;
+    for (s = add; s < end && o < &frame->spr[MAXSPR]; s++) if (ON_LINES(s, from, to)) { *o = *s; o++->group = g; }
+    frame->nspr = o - frame->spr;
 }
 // From the last line that has its sprites noted to this one. They are looked up while the line before is shown, so
 // there are none on the first line after the display was off.

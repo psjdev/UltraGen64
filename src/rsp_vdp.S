@@ -433,7 +433,7 @@ sprite:
     vlt $v18, $v17, $v16.e1
     vmrg vin, vin, vz
     lbu t5, 6(sprp)             # width in cells, and its group
-    andi t3, t5, 0x78
+    andi t3, t5, 0xF8
     beqz t3, 1f
     andi t5, 7
     addiu t3, VP_GROUPS-8       # which holds from this line to that
