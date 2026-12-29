@@ -292,7 +292,7 @@ int snd_frame_end(void) {
 }
 // on to the next frame; the set just closed stays as it is until the one after
 void snd_frame_next(int n) {
-    psgbuf[0] = psgbuf[n]; psgbuf[n] = psgbuf[n + 1] = 0;       // a step's rest may lie past the end; psg_out() has emptied the others
+    psgbuf[0] = psgbuf[n]; psgbuf[1] = psgbuf[n + 1]; psgbuf[n] = psgbuf[n + 1] = 0;       // a step and its rest may lie past the end; psg_out() has emptied the others
     psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE - n * MCLK_SAMPLE;
     cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
 }

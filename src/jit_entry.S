@@ -806,7 +806,7 @@ jit_sampler:
     addu k0, k0, k1
     mtc0 k0, $11             # COMPARE
     nop
-    nop
+    move k1, zero           # wakes SLEEP()
     eret
 
 # The same two for a cartridge that is only partly in memory (pages.c). The first: a piece that is there goes into the

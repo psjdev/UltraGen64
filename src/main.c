@@ -20,11 +20,13 @@ static frame_t fr PLACE(first); static u8 *pix[2]; static u16 *fbs[3]; static in
 static s16 *abuf[ABUFS]; static int alen[ABUFS]; static volatile int ahead, atail; static volatile u32 underruns, overruns;     // (either is a fault that can be heard)
 #define AI(r) (((volatile u32 *)0xA4500000)[r])
 static void ai_feed(void) {
+    static u8 began;
     while (!(AI(3) & 0x80000000) && atail != ahead) {
+        if (!(AI(3) & 0x40000000)) { if (began) underruns++; began = 1; }      // it has run dry (its interrupt comes when a piece begins, so that can't tell)
         int k = atail; AI(0) = PhysicalAddr(abuf[k]); MEMORY_BARRIER(); AI(1) = alen[k] * 4 & ~7; MEMORY_BARRIER(); AI(2) = 1; atail = (k + 1) % ABUFS;
     }
 }
-static void ai_irq(void) { if (atail == ahead && !(AI(3) & 0x40000000)) underruns++; ai_feed(); }
+static void ai_irq(void) { ai_feed(); }
 static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; if (ahead == atail) atail = (atail + 1) % ABUFS, overruns++; ai_feed(); }
 static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
 
@@ -36,7 +38,7 @@ static void sound_time(int laced) {
     static const u32 clocks[] = { [TV_PAL] = 49656530, [TV_NTSC] = 48681812, [TV_MPAL] = 48628322 }; int tv = get_tv_type();
     u32 line = md.pal_tv ? tv == TV_PAL ? 3178 : clocks[tv] / 15554 : tv == TV_PAL ? 3156 : tv == TV_MPAL ? 3091 : 3094, mclk = LINES * MCLK_LINE;
     u64 v = (u64)line * (md.pal_tv ? 626 - laced : 526 - laced) / 2 * 1008; u32 per = v / mclk;     // rounded down, so that stretch isn't negative
-    stretch = v / per - mclk; AI(4) = per - 1;
+    stretch = v / per - mclk; AI(4) = per - 1; AI(5) = per / 66 - 1;
 }
 // European games have 50 pictures a second and the others 60, on every console.
 static void picture_time(void) {
@@ -216,7 +218,7 @@ int main(void) {
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
     vi_init(); picture_time(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
-    AI(5) = 15; register_AI_handler(ai_irq); set_AI_interrupt(1);
+    register_AI_handler(ai_irq); set_AI_interrupt(1);
 #ifdef REPORT
     measure();
 #endif
