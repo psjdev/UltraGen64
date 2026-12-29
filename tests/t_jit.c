@@ -159,7 +159,7 @@ int main(void) {
     for (int i = 0; i < 65536; i += 4) *(u32 *)(ram + i) = rnd(); memcpy(shadow, ram, 65536);
     for (int i = 0; i < 4096; i++) io[i] = rnd();
     jit_init(1 << 20); jit_map(rom, ROMSZ, ram);
-    int total = 0;
+    int total = 0, packs = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
         jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8;
         for (int i = 0; i < ROMSZ; i += 4) *(u32 *)(rom + i) = 0x4e724e72;
@@ -173,9 +173,17 @@ int main(void) {
             for (int again = 0; again < 2 && seq; again++) { one((u8 *)s - rom, n, (u8 *)end - rom); total++; }
             if (seq && n > 4) { int k = 1 + rnd() % (n - 4); one((u8 *)at[k] - rom, n - k, (u8 *)end - rom); total++; }
             p = end + 4;
+            // the last ones, as if they were what a game does most: they move, and then have to do the same as before
+            static struct { u32 pc, n, end; } last[12]; static int nl; last[nl].pc = (u8 *)s - rom; last[nl].n = n; last[nl++].end = (u8 *)end - rom;
+            if (nl == 12) {
+                static int k; nl = 0; if (k++ % 12) continue;
+                jit_look_around(1000000); jit_look_around(0); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
+                packs += jit_pack();
+                for (int again = 0; again < 3; again++) for (int i = 0; i < 12; i++) { one(last[i].pc, last[i].n, last[i].end); total++; }
+            }
         }
     }
-    debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle\n", total, fails, jit_faults, jit_blocks, jit_middles);
+    debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);
     debugf("DONE\n");
     while (1) {}
 }

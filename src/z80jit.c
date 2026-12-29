@@ -411,6 +411,16 @@ void z80_flush(void) {
     if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
     cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++;
 }
+// Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
+// with, which then lies anywhere in the instruction cache. When nothing new has come up for a second, all is made again: only
+// what's in use comes back, side by side in the places that are kept for it.
+void z80_tidy(void) {
+    static u32 seen, calm, in_use = 1; u32 used = (cp - base) * 4;
+    if (seen != z_blocks) { seen = z_blocks; calm = 0; return; }
+    if (++calm < 60) return;
+    if (!in_use) in_use = used;                         // (as much as came back)
+    if (used > 0x4000 - ((u32)base & 0x3fff) && used >= in_use + in_use / 2) { z80_flush(); in_use = calm = 0; }
+}
 static void forget(u32 pc) {           // all stretches from here: their old code sends everybody to the table from now on
     for (int i = 0; i < nblk; i++) if (blk[i].lo == pc) {
         u32 *save = cp; cp = blk[i].code; jmp(z_jump); li(V0, pc); cp = save; flush_icache(blk[i].code, 8); blk[i] = blk[--nblk]; i--;

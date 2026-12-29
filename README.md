@@ -40,6 +40,7 @@ Controllers 1 and 2 work, as six-button pads.
   in each picture.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
+- When pictures get full, a timer looks for a second where the processor is, and the busiest translated code moves together, so that none of it pushes other parts out (`jit_pack()` in `src/jit.c`). The sound program's code is packed the same way once the game has settled.
 - Lists that are written from end to end (colours, lines, sound) take over cache lines without reading them from memory first.
 
 ## Results (2026-12-29)
@@ -49,21 +50,21 @@ Controllers 1 and 2 work, as six-button pads.
 
 | Test game | Processor, average | RSP, average | Pictures dropped |
 |---|---|---|---|
-| 1 processor | 30% | 37% | 0 of 132 |
+| 1 processor | 29% | 37% | 0 of 132 |
 | 2 copying | 46% | 37% | 0 of 245 |
 | 3 80 sprites | 32% | 72% | 0 of 246 |
 | 4 line scroll | 30% | 34% | 0 of 245 |
 | 5 column scroll | 33% | 49% | 0 of 243 |
-| 6 line interrupts, one on every line | 67% | 34% | 0 of 251 |
+| 6 line interrupts, one on every line | 68% | 34% | 0 of 251 |
 | 7 shadow and light | 28% | 69% | 0 of 243 |
 | 8 game | 37% | 39% | 0 of 120 |
 | 9 all at once | 52% | 84% | 0 of 245 |
-| 10 3D road | 83% | 42% | 0 of 242 |
-| 11 3D hall | 70% | 40% | 0 of 243 |
+| 10 3D road | 84% | 42% | 0 of 242 |
+| 11 3D hall | 72% | 40% | 0 of 243 |
 | 12 tilting | 44% | 73% | 0 of 243 |
-| 13 fire and arms | 49% | 51% | 0 of 243 |
+| 13 fire and arms | 48% | 51% | 0 of 243 |
 | 14 searchlight | 72% | 45% | 0 of 244 |
-| 15 chase | 85% | 45% | 0 of 260 |
+| 15 chase | 82% | 45% | 0 of 260 |
 | 16 rotation | 50% | 53% | 0 of 244 |
 | 17 more colours | 29% | 82% | 0 of 243 |
 

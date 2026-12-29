@@ -15,6 +15,7 @@ extern z80_t z80;
 extern u8 z80_ram[0x2000];
 void z80_reset(void);
 void z80_flush(void);                      // forgets translated code (N64)
+void z80_tidy(void);
 void z80_run(s32 cycles);   // runs at least this long; z80.cycles <= 0 after
 // The cartridge's bus is the 68000's: the Z80 gets it three clocks later, or when a copy to the video chip is over
 // (z80_lim: what is left of the run at that time). z80_pen adds up what that took, for the translated code.

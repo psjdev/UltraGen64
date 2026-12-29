@@ -74,8 +74,10 @@ fast_psb
 @12064
 wait_skip
 spy_on
-vdp_wait
+@16000
 draw_frame
+@8704
+vdp_wait
 @2080
 z80_interp
 op_ed
