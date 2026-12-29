@@ -28,10 +28,9 @@ These games started without trouble in the automatic tests, so more games may ha
 | Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 and the self-check of GENBENCH60 |
 | "Queue full" of the video chip, after many quick writes | hardly anybody |
 | The exception for an access to an odd address | programs with a mistake, and some copy protections |
-| `TAS` on RAM, which reads but doesn't write on a Genesis | a few games depend on it |
-| The sound processor's interrupt, which lasts for a whole line | sound programs whose interrupt routine is shorter than that |
+| The exact length of the sound processor's interrupt: a very short routine for it runs five times in a picture, four times on a Genesis | hardly anybody |
 
-The last five were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
+The last four were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
 
 ## Written, not tested yet
 

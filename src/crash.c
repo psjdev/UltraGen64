@@ -48,8 +48,7 @@ static void look(reg_block_t *r, int code) {
     c->was = (u32)r; c->sr = r->sr; c->cause = r->cr; c->pc = r->epc + (r->cr >> 31 ? 4 : 0); c->code = code;
 }
 static const char *failed(u32 *with) {
-    static const char *const other[32] = { [6] = "BUS ERROR", [7] = "BUS ERROR", [8] = "SYSTEM CALL", [9] = "BREAKPOINT",
-        [10] = "NOT AN INSTRUCTION", [12] = "OVERFLOW", [13] = "TRAP", [23] = "WATCHED ADDRESS", [24] = "WOULD FREEZE A CONSOLE" };
+    static const char *const other[] = { "BUS ERROR", "BUS ERROR", "SYSTEM CALL", "BREAKPOINT", "NOT AN INSTRUCTION", 0, "OVERFLOW", "TRAP" };      // 6 to 13
     int k = c->cause >> 2 & 31; *with = c->bad;
     if (crash_sp) { *with = c->r[29]; return "BROKEN STACK POINTER"; }
     if (!MEMORY(c->pc)) { *with = c->pc; return "JUMP TO NOWHERE"; }
@@ -59,7 +58,7 @@ static const char *failed(u32 *with) {
     if (k == 13 && (op >> 6 & 0x3ff) == 7) return "DIVISION BY ZERO";
     if (k == 11) return (c->cause >> 28 & 3) == 1 ? "FLOATING POINT WHILE IT IS OFF" : "COPROCESSOR THAT IS OFF";
     if (k == 15) return "FLOATING POINT ERROR";
-    return other[k] ? other[k] : "UNKNOWN EXCEPTION";
+    return k >= 6 && k <= 13 ? other[k - 6] : k == 24 ? "WOULD FREEZE A CONSOLE" : "UNKNOWN EXCEPTION";
 }
 static void explain(void) {
     u32 with; const char *s = failed(&with);
@@ -121,7 +120,7 @@ static void calls(void) {
 // Called from translated 68000 code? That has the frame in jit_entry.S as its stack, and the assembly in between notes the way back
 // there; a backtrace can't follow it.
 static void game_code(void) {
-    const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "jit_do_fault") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
+    const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "jit_fault") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
     if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(last, "TRANSLATED")) return;
     if (c->ncalls > 6) c->ncalls = 6; snprintf(c->call[c->ncalls++], 72, "LAST ACCESS BY 68000 CODE AT %06lX", v);
 }

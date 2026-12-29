@@ -22,7 +22,7 @@ ROM attached.
 |---|---|---|
 | `tests/pc.sh` | 5,200 pictures of the test game's tour and 9,500 of its tools, with their sound, on the PC build, against `tests/golden` | gcc, Python 3 |
 | `tests/n64.sh` | the N64 build against the PC build, and 120,000 random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
-| `tests/crash.sh` | the screen after a crash: 13 ways to crash, and what its log says | libdragon, ares, Xvfb |
+| `tests/crash.sh` | the screen after a crash: 16 ways to crash, and what its log says | libdragon, ares, Xvfb |
 | `tests/no_games.sh` | no cartridge images in the repository | |
 | `tools/prof.sh` | where the time of a frame goes, by function | ares with `tools/ares.patch` |
 
