@@ -101,7 +101,7 @@ static u32 z80_area_r(u32 a) {
     return 0xff;
 }
 #ifdef N64
-#define POKE(a, v) do { if (z80_ram[a] != (u8)(v)) { z80_ram[a] = (v); if (z80_ram[(a) + 0x2000]) z80_poked(a); } } while (0)     // (the marks lie behind the RAM, see z80jit.c)
+#define POKE(a, v) do { if (z80_ram[a] != (u8)(v)) { z80_ram[a] = (v); if (z80_ram[(a) + 0x3000]) z80_poked(a); } } while (0)     // (the marks lie behind the RAM, see z80jit.c)
 #else
 #define POKE(a, v) (z80_ram[a] = (v))
 #endif

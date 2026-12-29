@@ -83,7 +83,7 @@ int fast_zlb(u32 *x) { return zread(x, 1); }
 int fast_zlbu(u32 *x) { return zread(x, 0); }
 int fast_zsb(u32 *x) {
     if (!md.z80_bus || x[0] & 0x4000) return 0;
-    u8 *p = &z80_ram[x[0] & 0x1fff], v = x[1]; if (*p != v) { if (p[0x2000]) return 0; *p = v; }      // (the marks of its translated code lie behind it)
+    u8 *p = &z80_ram[x[0] & 0x1fff], v = x[1]; if (*p != v) { if (p[0x3000]) return 0; *p = v; }      // (the marks of its translated code lie behind it)
     cpu68k.cycles--; return 1;
 }
 // The Z80's bus (A11100), as in md.c, as long as the Z80 has nothing to do before: sound drivers take it, ask whether they have it,
