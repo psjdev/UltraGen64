@@ -20,6 +20,8 @@ static u32 access(int kind, u32 a, u32 v) {
     if (kind & WRITE) { if (kind & WIDE) bus_w16(a, v); else bus_w8(a, v); return v; }
     return kind & WIDE ? bus_r16(a) : bus_r8(a);
 }
+// one of the turn's accesses once more
+static u32 again(const struct wait_op *o) { md.stepping = 2; md.seen = o->kind & WIDE ? o->v : o->v * 0x101; u32 v = access(o->kind, o->a, o->v); md.stepping = 0; return v; }
 // a controller that has been asked often shows the same each time: see pad_edge() in md.c
 static int is_still(const struct wait_op *o) {
     int r = o->a >> 1 & 15, p = r >= 1 && r <= 3 ? r - 1 : r >= 4 && r <= 6 ? r - 4 : -1;
@@ -47,7 +49,7 @@ void spy_ram(u32 a) {
 }
 static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
 static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
-static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; access(W->op[k].kind, W->op[k].a, W->op[k].v); } }
+static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
 
 // does a turn go the same way if the status has other bits set, or not set? (it isn't done, only tried)
 static int try(u32 set, u32 clear) {
@@ -95,7 +97,7 @@ int wait_skip(wait_t *w) {
         }
         for (int k = 0; k < w->nops; k++) {
             struct wait_op *o = &w->op[k]; if (o->sort && !full) continue;
-            cpu68k.cycles = left - o->at; u32 v = access(o->kind, o->a, o->v); s32 cost = left - o->at - cpu68k.cycles;
+            cpu68k.cycles = left - o->at; u32 v = again(o); s32 cost = left - o->at - cpu68k.cycles;
             u32 look = o->sort == STATUS ? o->kind & WIDE || o->a & 1 ? w->bits : 0 : ~0u;
             if (!((v ^ o->v) & look) && cost == o->cost) continue;
             // something new: this turn is done up to here with what was already answered

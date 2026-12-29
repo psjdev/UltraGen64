@@ -8,6 +8,7 @@ md_t md;
 
 #ifdef N64
 void z80_poked(u32 a); void z80_flush(void); extern const u8 *z_bankp;  // z80jit.c
+extern u32 jit_x[];
 #else
 #define z80_poked(a)
 #define z80_flush()
@@ -112,6 +113,15 @@ void z80_area_w(u32 a, u32 v) {
     else if (a < 0x6100) set_bank(v);
     else if (a >= 0x7f00) { if (a & 0x10) psg_write(now_mclk(), v); else vdp_write(a & 0x1f, v * 0x101); }
 }
+// the word behind the instruction that is at work, which the 68000 has fetched already
+static u32 last_word(void) {
+    if (md.stepping == 2) return md.seen;       // a read done again by wait.c
+#ifdef N64
+    if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)
+#endif
+    u32 pc = cpu68k.pc & 0xfffffe; if (pc >= 0xe00000) return md.ram[pc & 0xffff] << 8 | md.ram[(pc + 1) & 0xffff];
+    const u8 *w = pc < 0x400000 ? md.win[pc >> 19] : 0; return w ? w[pc & 0x7ffff] << 8 | w[(pc & 0x7ffff) + 1] : 0xffff;
+}
 u32 bus_r8(u32 a) {
     a &= 0xffffff;
     if (a >= 0xe00000) { if (spy & 1) spy_ram(a); return md.ram[a & 0xffff]; }
@@ -122,8 +132,8 @@ u32 bus_r8(u32 a) {
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a);
     if ((a & 0xffff00) == 0xa10000) return io_r(a);
     if ((a & 0xffff00) == 0xa11100) { z80_sync(now_mclk());
-        // only bit 0 is driven; the others show the word fetched last, which is never 0 (Double Dragon waits with tst.b)
-        return a & 1 ? 0x71 : 0x4e | !(md.z80_bus && !md.z80_reset); }
+        // only one bit is driven; the others show the word fetched last (Double Dragon waits with tst.b, Onslaught looks at bit 9)
+        u32 v = last_word(); return a & 1 ? v & 0xff : (v >> 8 & 0xfe) | !(md.z80_bus && !md.z80_reset); }
     return 0xff;
 }
 #ifdef N64
@@ -138,7 +148,7 @@ u32 bus_r16(u32 a) {
     if (spy && a >= 0x400000) return spy_on(2, a, 0);
     if (a >= 0xc00000) return vdp_read(a & 0x1f);
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a) * 0x101;
-    if ((a & 0xffff00) == 0xa11100) return bus_r8(a) << 8 | 0x71;
+    if ((a & 0xffff00) == 0xa11100) return bus_r8(a) << 8 | (last_word() & 0xff);
     return bus_r8(a) << 8 | bus_r8(a + 1);
 }
 // Battery memory in the place of cartridge memory. Translated code reads the cartridge directly, so the bytes

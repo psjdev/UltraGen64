@@ -49,6 +49,8 @@ int jit_max_insns = 48;
 u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
 int jit_step_ops[16];
 
+static int step68k(void) { md.stepping = 1; int c = m68k_step(); md.stepping = 0; return c; }      // (see last_word() in md.c)
+
 // ---- slow path, value types ----
 u32 jit_c_lb(u32 a) { return (s8)bus_r8(a); }
 u32 jit_c_lh(u32 a) { return (s16)bus_r16(a); }
@@ -526,7 +528,7 @@ void jit_interp_c(void) {
 #ifdef STEPS
     jit_ops[op]++;
 #endif
-    ins_t i; i.op = op; i.pc = cpu68k.pc; int c = m68k_quick(op), l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); look_c(l);
+    ins_t i; i.op = op; i.pc = cpu68k.pc; int c = m68k_quick(op), l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
 }
 
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
@@ -1494,7 +1496,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
     for (u32 pc = cpu68k.pc; cpu68k.cycles > 0; ) {
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
-        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : m68k_step(); look_c(l);
+        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
         if ((to - pc > 10 || op >> 12 == 6) && (jit_table[to >> 1 & 0x3fff].pc == to || !cold(to))) return;
         pc = to;
@@ -1523,7 +1525,13 @@ void *jit_leave_stale_entry(void) { return stale_code; }
 static void go(u32 *from, void *to) { from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
 static void make_again(block_t **h) {       // h: where the hash has it
     block_t *b = *h; u32 fl = jit_flushes, pc = b->pc; *h = b->next; for (int k = 0; k < 64; k++) if (stops[k].of == b) stops[k].pc = 1;
-    for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(q->start, 16); }
+    for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; 
+        // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
+        // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
+        block_t **p = &hash[q->pc >> 1 & (HASH - 1)]; while (*p && *p != q) p = &(*p)->next; if (*p) *p = q->next;
+        jit_table[q->pc >> 1 & 0x3fff].pc = 1; for (int k = 0; k < 64; k++) if (stops[k].of == q) stops[k].pc = 1;
+        u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_jump); nop(); cp = save; flush_icache(q->start, 16);
+    }
     void *nc = compile(pc)->code; if (fl == jit_flushes) { go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1; }
 }
 void jit_drop(u32 pc) {
@@ -1789,6 +1797,7 @@ void jit_do_fault(u32 *epc, u32 va) {
         else { w(moved); nop(); }
     }
     jmp(site + 2); nop(); t[15] = (u32)(home + 1);
+    if (!st) { ins_t i; u32 q = b->pc & ~1; look(q, &i); for (int k = 0; k < nth; k++) { q += i.len; look(q, &i); } t[14] = code16(q + i.len); }     // for last_word() in md.c
     cp = save;
     flush_icache(t, 64);
     site[0] = 2u << 26 | ((u32)t >> 2 & 0x3ffffff); site[1] = 0; flush_icache(site, 8);
