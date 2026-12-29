@@ -26,9 +26,10 @@ That catches mistakes in the translators and in the RSP code. It does not catch 
 |---|---|---|
 | `tests/pc.sh` | 5,200 pictures of the test game with their sound, against a stored list | gcc |
 | `tests/n64.sh` | the N64 build against the PC build for 100 pictures, and random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
+| `tests/crash.sh` | that the screen after a crash says what happened and where, for 13 ways to crash | the same |
 | `tests/no_games.sh` | that no cartridge images are in the repository | |
 
-GitHub runs the first and the third for every pull request and builds the ROM. `tests/n64.sh` is run by hand.
+GitHub runs the first and the last for every pull request and builds the ROM. `tests/n64.sh` and `tests/crash.sh` are run by hand.
 
 ## Against other emulators
 
@@ -39,3 +40,24 @@ GitHub runs the first and the third for every pull request and builds the ROM. `
 ## Random programs
 
 `tests/t_jit.c` makes up 68000 instructions, runs them translated and interpreted, and compares registers, flags, memory and clocks. A new translation rule that is wrong in some corner is usually found within seconds.
+
+## When it crashes
+
+The emulator then shows one page that is meant to be photographed (`src/crash.c`). From top to bottom:
+
+| On the screen | What it says |
+|---|---|
+| `CRASH AT 80055A04` | the address in the emulator. `FAILED AT` instead: one of its own checks failed |
+| `TEST 3 FRAME 12` | the part and picture of GENBENCH60. In other games `PICTURE` and the number of pictures since the start |
+| two white lines | the game's name from its header, and the emulator's version as `git describe` gives it. `-dirty` means that the files had changes that weren't committed |
+| yellow | what went wrong, and the address or instruction that it went wrong with |
+| green, then white | the function where it happened and those that called it, with file and line. In translated code, the 68000's or Z80's address that it was made from |
+| small letters | where the 68000 and the Z80 were, line, picture, seconds since the start, and the N64 processor's registers; `va` is the address that couldn't be reached |
+
+The program counter of the 68000 is the one from the last time that the translated code came back. In translated 68000 code the registers `s0` to `s7` are D0 to D7, and `t0` to `t7` are A0 to A7.
+
+**L** or **R** leads on to libdragon's pages with the floating point registers and the instructions around the place. The same report goes to the debug log (ISViewer), in lines that begin with `CRASH`.
+
+The page needs nothing that a crash may have broken. It works in an interrupt, with floating point switched off, with no memory left and with a stack pointer that points nowhere. (One that is only odd still ends in a picture that stands still.) It costs no time while nothing crashes, and it has no influence on where other code and variables lie: the linker puts it into a gap (`tools/order.sh`) and stops with a message when it gets too big for that. A processor that runs in circles isn't a crash, and nothing is shown for it.
+
+`make crashtest.z64` builds an emulator that crashes on purpose, for `tests/crash.sh`.

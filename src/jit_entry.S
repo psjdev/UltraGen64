@@ -755,7 +755,7 @@ jit_vec_tlb:
     nop
     nop
     eret
-1:  la k0, inthandler
+1:  la k0, crash_entry      # (crash_entry.S)
     jr k0
     nop
 jit_vec_tlb_end:

@@ -1954,3 +1954,15 @@ void jit_go(void) {
     }
 }
 __attribute__((noinline)) void jit_hot_end(void) { asm volatile(""); }       // see src/hot.txt
+
+// For the screen after a crash (crash.c), which has a place of its own: the 68000's address of the instruction that a place
+// in translated code belongs to, ~0: it isn't in there. Nothing is taken for granted.
+__attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
+    u32 *a = (u32 *)(at & ~3); for (int k = 0; k < 8 && a >= code_base && a < code_end && IS_THUNK(a); k++) a = (u32 *)*(u32 *)((u32)a | 0x3c) - 1;
+    if (!code_base || a < code_base || a >= code_end || (u32)a & 3) return ~0;
+    const block_t *o = 0; for (const block_t *b = blocks; b < blocks + nblocks; b++) if (b->start <= a && LANE(b->start) == LANE(a) && (!o || b->start > o->start)) o = b;
+    if (!o) return ~0;
+    int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, n = marks[-o->mark] & 0x7fff; u32 pc = o->pc & ~1;
+    for (int k = o->mark + 1; k < end; k++) { if ((n += marks[-k] & 255) > a - o->start) break; pc += STEP(marks[1 - k]); }
+    return pc & 0xffffff;
+}
