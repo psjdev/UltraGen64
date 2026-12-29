@@ -5,9 +5,9 @@ description: What UltraGen64 is, how it divides a Genesis among the Nintendo 64'
 
 # A Genesis inside a Nintendo 64
 
-UltraGen64 plays Sega Genesis / Mega Drive games on a Nintendo 64. It is a program of its own that a flash cartridge can start, and it was written for the N64's own chips from the first line.
+UltraGen64 is an emulator in development that runs Sega Genesis / Mega Drive games on a Nintendo 64. It is a program of its own that a flash cartridge can start, and it was written for the N64's own chips from the first line.
 
-![The test game's level: a runner with a red cap jumps past bricks and coins under a blue sky](/img/game.png)
+![The test game's level: a red panda with goggles leaps between floating islands and coins](/img/game.png)
 
 *A picture of GENBENCH60, the project's own test game, as the emulator draws it.*
 
@@ -46,17 +46,19 @@ In every diagram on this site <span className="chip chip--cpu">blue</span> is th
 
 **Note first, draw later.** While the game runs, the video chip's state is only written down, line by line. The RSP draws the whole picture afterwards, while the processor is already on the next one. [From video chip to notes](video/vdp.md)
 
-**Do not cut corners on the output.** All six FM channels run at the chip's own 53,267 samples a second, and speed is never bought with picture or sound. [Sound](sound.md)
+**Do not cut corners on the output.** All six FM channels are computed at the chip's own 53,267 samples a second. Speed is not meant to be bought with picture or sound. [Sound](sound.md)
 
 ## Where it stands
 
-:::caution[Not yet run on a real console]
+:::caution[In development, not ready for release]
 
-Every speed on this site was measured in [ares](https://ares-emu.net/), a PC emulator of the N64. It counts the clocks of the processor and the RSP, caches included. It does not count the RDP's load, nor the waiting when several chips want the memory at once. A real console will be slower, and nobody knows yet by how much.
+Most games start. That doesn't mean that they play well: crackling sound, lag and a crash have been seen in games that passed the tests so far. No game counts as finished yet.
+
+It has not run on a real console either. Every speed on this site was measured in [ares](https://ares-emu.net/), a PC emulator of the N64. It counts the clocks of the processor and the RSP, caches included. It does not count the RDP's load, nor the waiting when several chips want the memory at once. A real console will be slower, and nobody knows yet by how much.
 
 :::
 
-In ares the test game drops no picture, and neither do 653 of 839 games in 15 seconds of play each. The [results](results.md) have the numbers, [compatibility](/compatibility) has a list of games, and [known gaps](known-gaps.md) says what is missing.
+The [results](results.md) have the measurements and what they leave out, [compatibility](/compatibility) has the list of games, and [known gaps](known-gaps.md) says what is wrong or missing.
 
 ## Where to go from here
 

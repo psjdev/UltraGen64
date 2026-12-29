@@ -56,7 +56,7 @@ flowchart LR
   D --> E[Release tag<br/>with the ROM]:::rdp
 ```
 
-`main` always works. Three rules hold for every change:
+Three rules hold for every change:
 
 - **No games**, no parts of them and no links to them, neither in the code nor in issues.
 - **Your own work**, or work whose license fits the GPL-3.0, named in `THIRD_PARTY.md`.
