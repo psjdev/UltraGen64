@@ -68,9 +68,8 @@ fast_plbu
 fast_psb
 bus_w8
 bus_w16
-access
-fetch16
-z80_area_r
+fast_bus
+bus_asked
 @12064
 wait_skip
 spy_on
@@ -84,6 +83,10 @@ jit_bulk_c
 vdp_wait
 pads_changed
 fast_csb
+z80_area_r
+turns
+access
+fetch16
 dma_steps
 @2080
 z80_interp
