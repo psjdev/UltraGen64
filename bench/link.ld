@@ -7,7 +7,8 @@ SECTIONS {
   .data 0xff0000 : AT(_data_rom) { _data = .; *(.data*) . = ALIGN(2); }
   _data_len = SIZEOF(.data);
   .bss : { *main.o(.bss .bss.* COMMON) }
-  .tools 0x80000 : AT(0x80000) { *tests.o(.text .text.* .rodata .rodata.*) *tools*.o(.text .text.* .rodata .rodata.*) . = ALIGN(4); }
+  /* not at 0x80000, because 0008 is in many instructions, which then look like addresses of the tools (hidden.py) */
+  .tools 0x90000 : AT(0x90000) { _tools_code = .; *tests.o(.text .text.*) *tools*.o(.text .text.*) _tools_code_end = .; *tests.o(.rodata .rodata.*) *tools*.o(.rodata .rodata.*) . = ALIGN(4); }
   /* they never run at the same time, so the tools' variables lie where the tour's own are: behind the few that both use come those
      of the tests, then what the tools keep; the rest of the tools' lies in the tests' largest table */
   .tools_bss vints + 2 (NOLOAD) : { _tools_bss = .; *tests.o(.bss COMMON) *tools_c.o(.bss.keep) . = ALIGN(2); _tools_end = .; }
@@ -18,5 +19,5 @@ SECTIONS {
   ASSERT(vints > hlist && vints > hnext && vints > hintram && vints > hskip && vints < 0xff0100, "what both use has to come first in the RAM")
   ASSERT(t_wide <= 0xff0400 && 0xff0400 + SIZEOF(.tools_free) <= t_wide + 32768 && _tools_end < 0xffee00, "no room for the tools' variables")
   ASSERT(_data_len == 216, "the tools can't have variables with a value from the start")
-  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+  /DISCARD/ : { *(__patchable_function_entries) *(.comment) *(.note*) *(.eh_frame*) }
 }

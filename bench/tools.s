@@ -1,4 +1,5 @@
 | What the tools need in assembly: the way in, the exceptions, line interrupts of their own. None of it runs in the tour.
+| A nop stands before each function, as in the tools' C code: see HIDDEN in the Makefile.
     .section .text
     .globl tools, leave_, hud_, control_, exceptions, hits, hcount, hplace, hsome, some, left, z80_count, z80_count_end, z80_irq, z80_irq_end, z80_rom, z80_rom_end, tone_code, tone_code_end
 | from the title, by START. The tour's variables give way to the tools' own
@@ -15,10 +16,12 @@ leave_:                                     | out of whatever runs, back to the 
     jmp tools_main
 
 | what the tests call: all registers stay as they are
+    nop
 hud_:
     movem.l %d0-%d1/%a0-%a1, -(%sp)
     jsr hud
     bra.s 1f
+    nop
 control_:
     movem.l %d0-%d1/%a0-%a1, -(%sp)
     jsr control
@@ -30,6 +33,7 @@ exceptions:
     .rept 64
     bsr.w exception
     .endr
+    nop
 exception:
     move.w #0x2700, %sr
     tst.w out + 118                         | the tools are running: is it one that the self-check asked for?
@@ -37,6 +41,7 @@ exception:
     tst.l trap_to
     beq.s 1f
     move.l (%sp), %d0
+    andi.l #0xffffff, %d0
     sub.l #exceptions + 4, %d0
     lsr.l #2, %d0
     move.w %d0, trap_got
@@ -46,6 +51,7 @@ exception:
     jmp (%a0)
 1:  movem.l %d0-%d7/%a0-%a7, crash_regs     | it stays on the screen, with all that is known
     move.l (%sp)+, %d0
+    andi.l #0xffffff, %d0
     sub.l #exceptions + 4, %d0
     lsr.l #2, %d0
     move.l %sp, %d1
@@ -56,14 +62,17 @@ exception:
 2:  bra.s 2b
 
 | line interrupts: counted, the place of the first one, and a colour and a scroll for as many lines as wanted
+    nop
 hcount:
     addq.w #1, hits
     rte
+    nop
 hplace:
     tst.w hits
     bne.s 1f
     move.b 0xc00008, hits + 1
 1:  rte
+    nop
 hsome:
     move.l #0xc0000000, 0xc00004
     move.w hnext, 0xc00000

@@ -55,7 +55,9 @@ volatile u16 vints; const u16 *hlist; u16 hnext, hintram[3], hskip;
 #define SHOWS
 #define RUN(n)
 #define STRAIGHT
-#define LEVEL __asm__ volatile("jmp tools\n nop\n nop\n nop" : : : "memory", "d0", "d1", "a0", "a1")       // as long as the call of play() that was here, so that everything behind it stays where it always was: the N64's speed depends on places
+// as long as the call of play() that was here, so that everything behind it stays where it always was: the N64's speed depends on
+// places. An odd way to jump, for the reason that boot.s has with its exceptions
+#define LEVEL __asm__ volatile("pea (tools + 0x1000000).l\n rts\n nop\n nop" : : : "memory", "d0", "d1", "a0", "a1")
 #endif
 extern const u8 z80_code[], z80_code_end[], font[], fg[], bg[], spr[], hero[], large[], boss[], fire[], ship[], logo[], lv[], level[], coinrow[], road[], roadspr[], spheres[], hall[], pillar[], city[], chase[], rock[], above[], shoredir[], picture[], arc[], song[]; extern const s8 sine[];
 extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
