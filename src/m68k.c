@@ -346,7 +346,7 @@ int m68k_step(void) {
         case 5:
             if (sz == 3) {
                 if (ea == 0x3c) return illegal(4);
-                v = rmw_r(ea, 0); logic(v, 0); rmw_w(ea, v | 0x80, 0); return m ? 10 + EAC(ea, 0) : 4;
+                v = rmw_r(ea, 0); logic(v, 0); if (!m) rmw_w(ea, v | 0x80, 0); return m ? 10 + EAC(ea, 0) : 4;      // (the Genesis' bus loses TAS' write)
             }
             c = 4 + EAC(ea, sz); logic(ea_read(ea, sz), sz); return c;
         case 6: return movem(op);

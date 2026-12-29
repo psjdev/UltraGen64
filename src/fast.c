@@ -3,7 +3,7 @@
 #include "vdp_queue.h"
 #include "z80.h"
 #include "eeprom.h"
-extern u32 jit_x[];
+#include "jit.h"
 #define R(n) vdp.reg[n]
 __attribute__((noinline)) void waited(void) {
     if (md.stepping || jit_x[8] == (u32)fast_late) return;
@@ -91,7 +91,7 @@ int fast_zsb(u32 *x) {
 static inline __attribute__((always_inline)) u32 clocks_now(void) { return TO_MCLK(md.slice_end - md.held - cpu68k.cycles); }
 static __attribute__((noinline)) int bus_asked(u32 *x, int sign) {
     if ((x[0] & 0xffff) != 0x1100 || !md.z80_bus) return 0;
-    u32 v = (((u32 *)(jit_x[8] & ~63))[14] >> 8 & 0xfe) | (md.z80_reset != 0); x[1] = sign ? (u32)(s8)v : v; return 1;       // (last_word() in md.c)
+    u32 v = (seen_word() >> 8 & 0xfe) | (md.z80_reset != 0); x[1] = sign ? (u32)(s8)v : v; return 1;       // (last_word() in md.c)
 }
 __attribute__((noinline)) int fast_bus(u32 *x, int bit) {
     if ((x[0] & 0xffffff) != 0xa11100) return 0;
