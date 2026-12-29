@@ -1001,3 +1001,40 @@ jit_stale:                          # (odd: the one-instruction kind)
     LOADT
     j jit_leave_nopc
     nop
+
+# u32 queue_wait(u32 q, u32 t): the 68000 waits until the master clock q, and t goes on with it. Keeps what fast.c has to keep.
+    .section .text.queue_wait, "ax", @progbits
+    .globl queue_wait
+queue_wait:
+    lui v1, %hi(md)
+    lw AT, %lo(md+80)(v1)       # md.per_clk
+    subu a0, a0, a1
+    sll a0, a0, 10
+    multu a0, AT                # TO_68K(q - t) + 1
+    lui AT, %hi(cpu68k+88)
+    lw v0, %lo(cpu68k+88)(AT)
+    lw v1, %lo(md+84)(v1)       # md.clk
+    mfhi a0
+    srl a0, a0, 12
+    addiu a0, a0, 1
+    subu v0, v0, a0
+    sw v0, %lo(cpu68k+88)(AT)
+    multu a0, v1
+    slti AT, v0, 256
+    bnez AT, queue_wait_late
+    mflo v0
+    srl v0, v0, 10
+    jr ra
+    addu v0, v0, a1
+    .section .text.jit_cold, "ax", @progbits
+queue_wait_late:
+    addiu sp, sp, -32
+    srl v0, v0, 10
+    addu v0, v0, a1
+    sw ra, 20(sp)
+    jal waited
+    sw v0, 16(sp)
+    lw ra, 20(sp)
+    lw v0, 16(sp)
+    jr ra
+    addiu sp, sp, 32

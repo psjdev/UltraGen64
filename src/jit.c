@@ -99,6 +99,7 @@ static void look_new(u32 pc, ins_t *i) {
     #define STEP(l) do { i->kind = K_STEP; i->len = (l); i->uses = fALL; i->sets = fALL; i->cyc = 0; return; } while (0)
     #define STEPEND() do { i->kind = K_STEPEND; i->uses = fALL; i->cyc = 0; return; } while (0)
     if (!legal_ea(ea) && r != 6 && r != 7 && r != 14 && r != 4) STEPEND();
+    if (op == 0x839 ? vdp_asks(pc + 8) : ((op & 0xf1ff) == 0x3039 || (op & 0xf1ff) == 0x1039) && vdp_asks(pc + 6)) STEP(op == 0x839 ? 8 : 6);       // the sprites' marks
     switch (r) {
     case 0:
         if (op & 0x100) {
@@ -1258,7 +1259,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
 #define WAITS 32
 extern void jit_wait(void);
 #define TURNS 8
-static struct { u32 pc; u16 rest, fails; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
+static struct { u32 pc; u16 rest; u8 fails; u8 span; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
 static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
@@ -1605,7 +1606,7 @@ static u32 target_of(u32 w) { return ((u32)code_base & 0xf0000000) | (w & 0x3fff
 static int calls(u32 w, void (*f)(void)) { return w == (3u << 26 | ((u32)f >> 2 & 0x3ffffff)); }
 // between two pictures, when the 68000 isn't running; 0: nothing to gain
 u32 *jit_unlate(void), jit_is_late;
-static struct late { u32 ra, gen, pc; block_t *o; int k, at, sum, rest; } lates[8];       // where they came from lately
+struct late lates[64];
 int jit_pack(void) {
     memset(lates, 0, sizeof lates); if (jit_is_late) { s32 c = cpu68k.cycles; jit_unlate(); cpu68k.cycles = c; }
     enum { MOST = 80 }; typedef struct { block_t *b; int n; u32 size; } busy_t; static busy_t h[MOST]; busy_t x; static u32 gen; static int times;
@@ -1715,10 +1716,12 @@ static __attribute__((noinline)) void late_find(struct late *l, u32 ra) {
     u32 *home = (u32 *)(ra - 8); while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c) - 1;
     block_t *o = block_at(home); int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, to = home - o->start, at = marks[-o->mark] & 0x7fff, sum = 0, k = 0; u32 pc = o->pc & ~1;
     for (; o->mark + k + 1 < end; k++) { u32 m = marks[-(o->mark + k + 1)]; if (at + (int)(m & 255) > to) break; pc += STEP(marks[-(o->mark + k)]); at += m & 255; sum += m >> 7 & 0xfe; }
-    l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = o->len ? o->first - sum : -9999;
+    l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = -9999;
+    // the last place of the stretch where it could stop: with more clocks left than up to there nothing needs to be done
+    for (int to = sum; o->len && marks[-(o->mark + k)] >> 20 && o->mark + ++k < end; ) { u32 m = marks[-(o->mark + k)]; to += m >> 7 & 0xfe; if (!(m >> 15 & 1)) l->rest = to - sum + 1; }
 }
 void jit_late(u32 ra) {
-    struct late *l = &lates[ra >> 4 & 7]; if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
+    struct late *l = LATE_OF(ra); if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
     if (cpu68k.cycles >= l->rest) return;
     block_t *o = l->o; int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, at = l->at, sum = l->sum, k = l->k, best = -1, best_at = 0, best_sum = 0; u32 pc = l->pc, best_pc = 0;
     int left = cpu68k.cycles + sum;
@@ -1762,12 +1765,15 @@ int jit_wait_c(u32 pc) {
         }
         if (waits[k].rest) { waits[k].rest--; if (waits[k].fails == 6) goto no; return 0; }
     }
+    // (it would have to be noted anew, and that takes as long as 20 to 30 turns: are there so many left?)
+    if (c < waits[k].span * 960 && (!known || w->once || !wait_regs(w))) return 0;
     cpu68k.pc = pc; wait_steps = 0; int v = wait_skip(w);
     // A turn on trial takes the interpreter as long as 20 in translated code. Where it keeps being for nothing (a loop that is
     // too long, or works after all), the next trial comes later and later.
     if (v > 0) { if (c - cpu68k.cycles > wait_steps * 80) waits[k].fails = 0; }
     else if (!v) { waits[k].rest = 100 << waits[k].fails; if (waits[k].fails < 6) waits[k].fails++; }
     else if (waits[k].fails) waits[k].rest = 50 << waits[k].fails;
+    if (v > 0 && w->len) waits[k].span = w->len / 32;
     waits[k].worth += c - cpu68k.cycles; if (waits[k].worth > 300000) waits[k].worth = 300000;
     return cpu68k.pc != pc || cpu68k.cycles <= 0;
 }
@@ -1787,7 +1793,7 @@ void md_looks(void) {
     }
     if (!best || wait_no(best) < nwaits) return;
     block_t *b = find(best); if (b && b->idle) return;      // (it can do that by itself)
-    waits[nwaits].pc = best; waits[nwaits].worth = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
+    waits[nwaits].pc = best; waits[nwaits].worth = waits[nwaits].span = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
 }
 // one of the adds of look_at() trapped: out of here, before the address is used
 extern u32 jit_x[];

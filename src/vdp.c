@@ -117,7 +117,59 @@ static void sprites(int to) {
         if (from < l) sprite_list(from, l);
     }
 }
-void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(frame->height); V->odd = R(12) & 2 ? !V->odd : 0; }
+// The chip marks in its status when a line had more sprites than it shows, and when two of them had a dot in the same
+// place; reading the status takes both marks away. Hardly a game asks for them, so they are looked up only where the
+// program does: marks() has those of the lines since the last time.
+enum { MARK_HIT = 0x20, MARK_MANY = 0x40 };
+// Which of them does the program ask for, right after the instruction before pc has read the status?
+__attribute__((cold, noinline)) u32 vdp_asks(u32 pc) {
+    u32 m = 0, at = md_code(pc - 2); if (md_code(pc - 4) != 0xc0 || (at & ~1) != 4) return 0;
+    if (md_code(pc - 8) == 0x839) return at & 1 ? 1u << (md_code(pc - 6) & 7) & 0x60 : 0;                      // btst #n,$c00005
+    u32 d = md_code(pc - 6); if ((d & 0xf1ff) != 0x3039 && (d & 0xf1ff) != 0x1039) return 0;                   // move $c00004,Dn
+    d = d >> 9 & 7; for (int k = 0; k < 10; k += 2) {
+        u32 op = md_code(pc + k), v = md_code(pc + k + 2);
+        if (op == (0x800 | d)) m |= 1u << (v & 31);                                                            // btst #n,Dn
+        else if ((op == (0x200 | d) || op == (0x240 | d)) && !(v & 0xff & ~0x60)) m |= v;                      // andi #n,Dn
+    }
+    return m & 0x60;
+}
+// does this line, with its sprites in this group, have two dots in one place?
+static __attribute__((cold, noinline)) int hit(int l, int g) {
+    u32 have[20]; memset(have, 0, sizeof have); int w = H40 ? 320 : 256, count = 0, dots = 0, seen = 0, tall = frame->interlace;     // (as in render_ref.c)
+    for (const spr_t *s = frame->spr, *e = s + frame->nspr; s < e; s++) {
+        int y = l - s->y, h = s->h * 8; if (s->group != g || y < 0 || y >= h) continue;
+        if (count++ >= w / 16) break;
+        if (s->x == -128) { if (seen) break; dots += s->w * 8; continue; }
+        seen = 1; if (s->attr & 0x1000) y = h - 1 - y;
+        for (int c = 0; c < s->w; c++) {
+            if (dots >= w) return 0;
+            dots += 8; u32 cell = s->attr + c * s->h + (y >> 3), a = tall ? (cell & 0x3ff) * 64 + ((y & 7) * 2 + (cell >> 10 & 1)) * 4 : (cell & 0x7ff) * 32 + (y & 7) * 4;
+            for (int k = 0; k < 8; k++) {
+                int x = s->x + (s->attr & 0x800 ? s->w - 1 - c : c) * 8 + (s->attr & 0x800 ? 7 - k : k); if (x < 0 || x >= w || !(vram[a + (k >> 1)] & (k & 1 ? 15 : 240))) continue;
+                if (have[x >> 5] >> (x & 31) & 1) return 1;
+                have[x >> 5] |= 1u << (x & 31);
+            }
+        }
+        if (dots >= w) break;
+    }
+    return 0;
+}
+static __attribute__((cold, noinline)) void marks(int to, u32 want) {
+    int from = V->marked; if (from >= to) return; V->marked = to;
+    for (int g = 0; g < frame->ngroups; g++) {
+        int a = frame->group[g].from, b = frame->group[g].to; if (a < from) a = from; if (b > to) b = to; if (a >= b) continue;
+        s8 many[MAXH + 1]; u8 meet[MAXH]; memset(many + a, 0, b - a + 1); memset(meet + a, 0, b - a);
+        for (const spr_t *s = frame->spr, *e = s + frame->nspr; s < e; s++) {
+            int y0 = s->y, y1 = y0 + s->h * 8; if (y0 < a) y0 = a; if (y1 > b) y1 = b; if (s->group != g || y0 >= y1) continue;
+            many[y0]++; many[y1]--; if (!(want & MARK_HIT)) continue;
+            for (const spr_t *o = s + 1; o < e; o++) if (o->group == g && o->x < s->x + s->w * 8 && s->x < o->x + o->w * 8 && o->y < y1 && o->y + o->h * 8 > y0)
+                for (int y = o->y < y0 ? y0 : o->y; y < y1 && y < o->y + o->h * 8; y++) meet[y] = 1;
+        }
+        for (int l = a, n = 0; l < b; l++) if ((n += many[l]) > (H40 ? 20 : 16)) { V->marks |= MARK_MANY; break; }
+        if (want & MARK_HIT) for (int l = a; l < b && !(V->marks & MARK_HIT); l++) if (meet[l] && hit(l, g)) V->marks |= MARK_HIT;
+    }
+}
+void vdp_frame_end(void) { vdp_catch_up(frame->height); in_display = 0; sprites(frame->height); if (V->marks_asked) marks(frame->height, V->marks_asked); V->marked = 0; V->odd = R(12) & 2 ? !V->odd : 0; }
 
 // Lines that a change comes too late for are noted before it. The chip reads the scroll of a line while the line before is
 // shown (S_VS and S_HS: from there on a write is for the line after the next). Registers and colours change at once, 8 clocks
@@ -382,6 +434,11 @@ static u32 hv(void) {
     if (l > 234) l -= 6;
     return (l & 0xff) << 8 | (h & 0xff);
 }
+static __attribute__((cold, noinline)) u32 ask(void) {
+    u32 want = vdp_asks(cpu68k.pc & 0xffffff); if (!want) return 0;
+    V->marks_asked |= want; if (in_display) { sprites_before(); marks(V->spr_done, want); }
+    return V->marks & want;
+}
 static u32 status(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
     // (a read takes until the end of its instruction: the last one before the interrupt sees its flag already, and Tyrants waits for just that)
@@ -390,6 +447,12 @@ static u32 status(void) {
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;
     if (V->odd) s |= 0x10;
+#ifdef N64
+    if (md.stepping == 1) s |= ask();           // (the translator leaves those reads to the interpreter)
+#else
+    if (md.stepping != 2) s |= ask();
+#endif
+    V->marks = 0; if (in_display) V->marked = l;
     V->pending = 0; return s | md.pal_tv;
 }
 // master clocks until one of these status bits can change, counted from a time that long ago

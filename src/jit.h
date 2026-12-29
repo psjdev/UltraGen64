@@ -25,6 +25,9 @@ void jit_interp_c(void); void jit_wait_sample(void);
 const u8 *jit_pages(void *pool, u32 bytes, u32 cart_addr);
 int jit_paged(void); void jit_page_window(int w, const void *at); void jit_page_hide(u32 from, u32 to, int on);
 extern u32 jit_page_loads;
+// where writes to the video chip that had to wait were called from lately, see jit_late()
+struct late { u32 ra, gen, pc; void *o; int k, at, sum, rest; }; extern struct late lates[64]; extern u32 jit_flushes;
+#define LATE_OF(ra) (&lates[((ra) >> 2 ^ (ra) >> 8) & 63])
 #endif
 
 const u8 *jit_window_at(u32 a);            // the cartridge's byte there, up to the end of its 512 KB; 0: none

@@ -4,7 +4,7 @@
 #include <string.h>
 #include "../src/jit.h"
 #include "../src/md.h"
-int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
+void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
 #include "../src/wait.h"
 u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
 md_t md = { .clk = 7280 };
@@ -22,6 +22,7 @@ u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { return peek(a) << 8 |
 void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { put(a, v >> 8); put(a + 1, v); }
 void bus_irq_ack(int l) {}
 u32 vdp_wait(u32 mask, u32 ago) { return 0; }
+u32 vdp_asks(u32 pc) { return 0; }
 void vdp_write(u32 a, u32 v) { bus_w16(0xc00000 | a, v); }
 void z80_area_w(u32 a, u32 v) { put(a, v); }
 void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff); }
