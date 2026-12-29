@@ -1798,6 +1798,7 @@ int jit_wait_c(u32 pc) {
     return cpu68k.pc != pc || cpu68k.cycles <= 0;
 }
 static int look_rest, look_fails;
+void jit_wait_soon(void) { if (look_rest > 12) look_rest = 12; }        // (pictures are full: time to know is short)
 #define KNOWN(pc) wait_known[(pc) >> 1 & 1023]
 void jit_wait_sample(void) {
     u32 pc = cpu68k.pc; md_look = 0;
