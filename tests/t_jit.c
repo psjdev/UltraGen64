@@ -18,8 +18,8 @@ static void put(u32 a, u8 v) {
     *p = v;
 }
 static u8 peek(u32 a) { a &= 0xffffff; return a >= 0xe00000 ? ram[a & 0xffff] : a >= 0x400000 ? io[a & 0xfff] : rom[a & (ROMSZ - 1)]; }
-u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { return peek(a) << 8 | peek(a + 1); }
-void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { put(a, v >> 8); put(a + 1, v); }
+u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { a &= ~1; return peek(a) << 8 | peek(a + 1); }
+void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { a &= ~1; put(a, v >> 8); put(a + 1, v); }
 void bus_irq_ack(int l) {}
 u32 vdp_wait(u32 mask, u32 ago) { return 0; }
 u32 vdp_asks(u32 pc) { return 0; }
@@ -122,12 +122,13 @@ static int gen(u16 **pp, int seq, u16 *end) {
 ok: (void)bytep; *pp = p; return 1;
 }
 
-static int fails, flags;        // flags: address registers start with something in the upper byte
+static int fails, flags, odds;  // flags: address registers start with something in the upper byte. odds: A0 is odd
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
     for (int i = 0; i < 8; i++) st.r[i] = i < 4 ? (rnd() & 3 ? rnd() : (rnd() & 1 ? 0 : 0x7fff7f80 + (rnd() & 0xff))) : (u32)(s32)((s16)rnd() >> 5 & ~1);
     for (int i = 0; i < 8; i++) st.r[8 + i] = i == 4 ? 0x40000 + (rnd() & 0x3fffe) : i == 5 ? 0xc02000 + (rnd() & 0x1ffe) : (rnd() & 1 ? 0xffff0000 : 0x00ff0000) + 0x4000 + (rnd() & 0x7ffe);
     jit_wary = flags; if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
+    st.r[8] |= odds;
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
     for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 480) for (int q = 0; q < 2; q++) for (int z = 1; z <= 6; z++) put(s[q] - z, peek(s[q] - z));     // a trap writes there past the log
@@ -184,6 +185,11 @@ int main(void) {
             }
         }
     }
+    // words at an odd address: a Genesis would stop the program there, this has to go on like the interpreter. Fixed, by a register, read, written
+    static const u16 odd[][3] = { { 0x3038, 1 }, { 0x3010 }, { 0x3028, 0x20 }, { 0x3080 }, { 0x31c0, 0x9001 }, { 0xd050 }, { 0x4a50 }, { 0x3018, 0x3218, 0x3418 }, { 0x3100, 0x3101 }, { 0x3039, 0xff, 0x9001 }, { 0x3039, 0xc0, 1 } };
+    jit_flush(); odds = 1;
+    for (int k = 0; k < sizeof odd / 6; k++) { u16 *p = (u16 *)(rom + 0x40000 + k * 256), n = k == 7 ? 3 : k == 8 ? 2 : 1; for (int i = 0; i < 3; i++) p[i] = odd[k][i] || (i == 1 && !k) ? odd[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
+        for (int again = 0; again < 20; again++) { one((u8 *)p - rom, n, (u8 *)p - rom + 6); total++; } }
     debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);
     debugf("DONE\n");
     while (1) {}

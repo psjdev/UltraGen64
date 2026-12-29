@@ -934,8 +934,8 @@ jit_vec_tlb:
     nop
 jit_vec_tlb_end:
 
-# copied to 0x80000180: a write to a page that is read-only (ROM), or a page marked as empty (nothing at that
-# place of the cartridge), an interrupt for libdragon's handler, or a crash
+# copied to 0x80000180: a write to a page that is read-only (ROM), a page marked as empty (nothing at that place of the
+# cartridge), a word at an odd address, an interrupt for libdragon's handler, or a crash
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
@@ -947,7 +947,7 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     or k0, k0, k1
     beqz k0, 1f
     lui k0, 0x8000
@@ -1048,7 +1048,7 @@ jit_vec_gen_page:
     addiu k0, k0, -48
     beqz k0, 3f
     addiu k0, k0, 44
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     beqz k0, 1f
     nop
     j jit_page_fault

@@ -1824,11 +1824,11 @@ static void bad_top(u32 *site) {
 }
 void jit_do_fault(u32 *epc, u32 va) {
     if ((*epc & 0xffe007ff) == ((*epc & 0x1f0000) << 5 | 0x20)) { bad_top(epc); return; }
-    u32 p = va & 0xffffff;
+    u32 p = va & 0xffffff; int how = *epc >> 26, odd = va & 1 && (how == LH || how == LHU || how == SH_);       // (a Genesis would stop the program there)
     disable_interrupts();
     C0_WRITE_ENTRYHI(va & 0xffffe000); asm volatile("nop; nop; nop; tlbp; nop; nop");
     int present = !(C0_INDEX() >> 31);
-    if (!present && (p >= 0xe00000 || (p < 0x400000 && win[p >> 19]))) { map_page(va); enable_interrupts(); return; }
+    if (!present && !odd && (p >= 0xe00000 || (p < 0x400000 && win[p >> 19]))) { map_page(va); enable_interrupts(); return; }
     enable_interrupts();
     // a chip's register, or a write to ROM: this place becomes a call from now on
     jit_faults++;
