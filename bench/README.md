@@ -1,8 +1,8 @@
 # GENBENCH60
 
 A speed and picture test for the Genesis, and a small platform game with Reddy the red panda. It runs by itself: a tour of
-17 parts of four seconds each, eight for the game, then a page of results. START on the title opens a menu with the level to play
-and with tools to look for faults and for room (below); on the results page it plays the level.
+17 parts of four seconds each, eight for the game, then a page of results. START on the title or on the results opens a menu with
+the level to play and with tools to look for faults and for room (below).
 
 The target is 60 pictures a second in every part. The page shows, for each part, the last line of the picture that was
 still needed for the work (average and highest; a picture has 262 lines) and how many pictures came too late. A real Genesis loses none.
@@ -58,7 +58,9 @@ comes to the same ones, but for up to 6 lines in time. For test 3 it was Nuked-M
 `make X=-DAUTO=1` builds a game that goes straight to an entry of the menu, counted from 0, which is how the slow Nuked-MD gets there.
 
 The tools are a second program in the other half of the cartridge, with a copy of the tests of its own. The tour doesn't change by them: its
-pictures, sounds and times are what they were. A test from the menu needs up to two lines more or less than in the tour.
+pictures, sounds and times are what they were, and its code is the same at the same addresses, since the speed on the N64 depends on places.
+UltraGen64, which translates a game before it starts, doesn't find the tools until they are opened (`HIDDEN` in the `Makefile`).
+A test from the menu needs up to two lines more or less than in the tour.
 
 ## How the pictures are made
 
