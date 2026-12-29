@@ -215,7 +215,7 @@ void z80_run(s32 n) { Z->cycles = n;
     while (Z->cycles > 0) {
 #endif
         if (Z->irq && Z->iff1 && !Z->ei_wait) {
-            Z->halted = 0; Z->iff1 = Z->iff2 = 0; push(PC); Z->irq = 0; Z->r++;
+            Z->halted = 0; Z->iff1 = Z->iff2 = 0; push(PC); Z->r++;           // (the line stays: a short program for it runs again and again)
             if (Z->im == 2) { PC = rd16(Z->i << 8 | 0xff); Z->cycles -= 19; } else { PC = 0x38; Z->cycles -= 13; }
         }
         Z->ei_wait = 0;

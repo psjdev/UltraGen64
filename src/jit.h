@@ -13,6 +13,11 @@ void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
 extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];   // by the address' bits 1-14
 extern u32 jit_x[16];         // words that jit_entry.S has at hand
+// The word behind the instruction that reads a chip, for the bits that nothing drives. jit_x[8] is where the call came from. A
+// place that was made for a chip has the word behind the call, in an instruction that does nothing (load() in jit.c); the
+// others were made by jit_do_fault(), which keeps it at the end.
+#define SEEN 0x34000000u
+static inline u32 seen_word(void) { u32 *at = (u32 *)jit_x[8]; return at[-1] >> 16 == SEEN >> 16 ? at[-1] : ((u32 *)(jit_x[8] & ~63))[14]; }
 #define jit_want_flush (((u8 *)jit_x)[52])      // before the next stretch: forget all translated code, do one instruction alone
 #define jit_one_step (((u8 *)jit_x)[53])
 extern u8 *jit_ram; extern const u8 *jit_rom;

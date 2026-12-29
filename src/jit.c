@@ -231,6 +231,7 @@ static void look(u32 pc, ins_t *i) {
         return;
     }
     look_new(pc, i);
+    if (op == 0x839 || (op & 0xd1ff) == 0x1039) return;      // (a read of the sprites' marks or not: their address and what follows tell)
     if ((op & 0xff38) == 0x0800 || (op & 0xf03f) == 0x003c || (op & 0xfb80) == 0x4880 || (op & 0xffc0) == 0x46c0 || (op & 0xfff0) == 0x4e60 || !op) return;
     looked[h].known[0] = i->known[0]; looked[h].known[1] = i->known[1];
 }
@@ -378,7 +379,7 @@ static void clock_off(void) { if (cyc_b) addiu(CYC, CYC, cyc_b); }
 static void io_addr(u32 abs) { li(RA, abs); IT(SW, RA, SP_, X_ADDR); }
 static void load(int rd, addr_t *a, int sz) {           // sign-extended
     if (a->io) {
-        io_addr(a->abs); clock_on(); jal(sz == 0 ? jit_s_lb : sz == 1 ? jit_s_lh : jit_s_lw); nop(); clock_off();
+        io_addr(a->abs); clock_on(); jal(sz == 0 ? jit_s_lb : sz == 1 ? jit_s_lh : jit_s_lw); w((a->abs & 0xffff00) == 0xa11100 ? SEEN | code16(xpc) : 0); clock_off();
         IT(LW, rd, SP_, X_VAL); return;
     }
     if (sz == 2) {
@@ -569,6 +570,7 @@ static int idle_loop(ins_t *t, int n) {
         }
         if (r >= 1 && r <= 3 && (op >> 6 & 7) == 0 && (m == 7 || m == 2 || m == 5)) { loaded |= 1 << (op >> 9 & 7); masked &= ~(1 << (op >> 9 & 7)); continue; }   // load to Dn
         if (r == 12 && !(op & 0x100) && sz < 2 && masked >> (op >> 9 & 7) & 1 && (m == 7 || m == 2 || m == 5)) { u32 v = known[op >> 9 & 7]; idle_mask |= sz ? v & 0xffff : (v & 0xff) * 0x101; continue; }     // and.w chip,Dn
+        if (r == 12 && !(op & 0x100) && sz < 3 && ea == 0x3c && loaded >> (op >> 9 & 7) & 1) { int x = op >> 9 & 7; masked |= 1 << x; known[x] = 0xffff; idle_mask |= sz == 2 ? code32(t[k].pc + 2) : code16(t[k].pc + 2); continue; }     // and #n to one, the other way to write it
         if (r == 0 && (op & 0xff00) == 0x0200 && m == 0 && loaded >> (op & 7) & 1) { masked |= 1 << (op & 7); known[op & 7] = 0xffff; idle_mask |= sz == 2 ? code32(t[k].pc + 2) : code16(t[k].pc + 2); continue; } // andi to a loaded Dn
         return 0;
     }

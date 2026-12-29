@@ -8,7 +8,7 @@ md_t md;
 
 #ifdef N64
 void z80_poked(u32 a); void z80_flush(void); extern const u8 *z_bankp;  // z80jit.c
-extern u32 jit_x[];
+#include "jit.h"
 #else
 #define z80_poked(a)
 #define z80_flush()
@@ -121,7 +121,7 @@ u32 md_code(u32 pc) {           // a word of the program, without any traces
 static __attribute__((noinline)) u32 last_word(void) {
     if (md.stepping == 2) return md.seen;       // a read done again by wait.c
 #ifdef N64
-    if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)
+    if (!md.stepping) return seen_word();
 #endif
     return md_code(cpu68k.pc);
 }
