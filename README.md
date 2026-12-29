@@ -42,7 +42,7 @@ Controllers 1 and 2 work, as six-button pads.
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
 - Lists that are written from end to end (colours, lines, sound) take over cache lines without reading them from memory first.
 
-## Results (2026-12-28)
+## Results (2026-12-29)
 
 **Measured in ares, estimated for a console.** Share of the time a 60th of a second has; over 100% drops a picture.
 "RSP" is drawing and FM sound together. The graphics chip (RDP) can't be measured in ares.
@@ -67,8 +67,8 @@ Controllers 1 and 2 work, as six-button pads.
 | 16 rotation | 50% | 53% | 0 of 244 |
 | 17 more colours | 29% | 82% | 0 of 243 |
 
-A real Genesis drops nothing in any part. Here the road loses four the first time
-round, and nothing the second time.
+A real Genesis drops nothing in any part. Neither does this, played from the first part to the last; started with the road,
+it loses three pictures while that part's code is still being translated.
 
 Real games, played by a robot that presses buttons for about half a minute: 22 of 38 demanding games drop nothing, among
 them Comix Zone and Thunder Force IV; 12 drop 1 to 5 pictures. Not good enough yet: Alien Soldier about 30 as its first stage
