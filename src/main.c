@@ -218,12 +218,12 @@ int main(void) {
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
     vi_init(); picture_time(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
-    alen[0] = alen[1] = LINES * MCLK_LINE / 1008 & ~1; ahead = atop = 2;       // two silent pieces, so that the first pictures may take longer
     register_AI_handler(ai_irq); set_AI_interrupt(1);
 #ifdef REPORT
     measure();
 #endif
     jit_first(size, 3 * TICKS_PER_SECOND);
+    alen[0] = alen[1] = LINES * MCLK_LINE / 1008 & ~1; atop = 2; disable_interrupts(); sound_done(); sound_done(); enable_interrupts();      // two silent pieces, so that the first pictures may take longer
     slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
     for (;;) {
         u32 t0 = TICKS_READ();
