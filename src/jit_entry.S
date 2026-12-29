@@ -348,7 +348,7 @@ jit_line:
     sw v0, IRQ(sp)
     j jit_jump
     lw AT, PC(sp)
-5:  sb zero, VDP_HINT(a0)
+5:  sb zero, VDP_HINT(a0);          .ifdef DEBUG; lui v0, %hi(debug_ints); lw v1, %lo(debug_ints)(v0); addiu v1, v1, 1; sw v1, %lo(debug_ints)(v0); .endif
     sw zero, IRQ(sp)
     lbu v1, IMASK(sp)               # the status register, as jit_getsr
     sll v0, a3, 4

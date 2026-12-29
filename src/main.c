@@ -246,7 +246,7 @@ int main(void) {
 #ifdef SPIKE
         { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, skip); for (int i = 0; i < 6; i++) l[i] = c[i]; }
 #endif
-        // the test game (bench/) tells which part it is in
+        DEBUG_PICTURE(n, used, late, aq, ((u32[]){ repeats, skipped, underruns + overruns }), ram)     // the test game (bench/) tells which part it is in
         static struct { u32 n, cpu, max, draw, dmax, fm, skip, gaps, rep; } pt; static int was = -1; int now = *(u32 *)ram == 0x42454e43 ? ram[5] : -1;
 #ifdef REPORT
         { static u32 lost0; if (now == was && was >= 0) { typeof(rep[0]) *r = &rep[was]; r->n++; r->cpu += used; if (used > r->max) r->max = used; u32 d = rcp_ticks[0], q = rcp_ticks[2]; r->draw += d; if (d > r->dmax) r->dmax = d; r->fm += rcp_ticks[1]; r->rdp += q; if (q > r->rmax) r->rmax = q; r->lost = repeats - lost0; }

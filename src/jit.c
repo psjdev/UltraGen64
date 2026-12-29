@@ -1965,3 +1965,6 @@ __attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
     for (int k = o->mark + 1; k < end; k++) { if ((n += marks[-k] & 255) > a - o->start) break; pc += STEP(marks[1 - k]); }
     return pc & 0xffffff;
 }
+#ifdef DEBUG            // src/debug.c
+u32 jit_code_left(void) { return (u8 *)code_end - (u8 *)code_base - jit_code_used(); }
+#endif
