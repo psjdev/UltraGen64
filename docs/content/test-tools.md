@@ -36,7 +36,7 @@ FAIL is not always something a game would notice. It is a place where the emulat
 
 ## Long run
 
-Checks and tests, round after round, in another order each time. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
+Checks and tests, round after round, in another order each time. What an emulator always does differently is the self-check's business; here the first round is the measure, and an error is what comes out differently later on, or a late picture in any round. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
 
 ## Load sliders
 

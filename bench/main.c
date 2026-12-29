@@ -48,12 +48,14 @@ volatile u16 vints; const u16 *hlist; u16 hnext, hintram[3], hskip;
 #define SHOWS shows = hbuf
 #define RUN(n) if (pick == n)
 #define STRAIGHT if (pick != 99) goto parts
+#define LEVEL play(0, 0)
 #else
 #define HOOK(f)
 #define WORST
 #define SHOWS
 #define RUN(n)
 #define STRAIGHT
+#define LEVEL __asm__ volatile("jmp tools\n nop\n nop\n nop" : : : "memory", "d0", "d1", "a0", "a1")       // as long as the call of play() that was here, so that everything behind it stays where it always was: the N64's speed depends on places
 #endif
 extern const u8 z80_code[], z80_code_end[], font[], fg[], bg[], spr[], hero[], large[], boss[], fire[], ship[], logo[], lv[], level[], coinrow[], road[], roadspr[], spheres[], hall[], pillar[], city[], chase[], rock[], above[], shoredir[], picture[], arc[], song[]; extern const s8 sine[];
 extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
@@ -256,7 +258,7 @@ static void reborn(void) {
     while (y > 0 && (solid(x + 4, y + HH - 1) || solid(x + 19, y + HH - 1))) y -= 8;
     px = (s32)x << 8; py = (s32)y << 8; vx = vy = 0;
 }
-static u16 play(int demo, int frames) {
+static __attribute__((noipa)) u16 play(int demo, int frames) {
     clear(7); far_(); load(lv, T_CUBE, N_LV < 224 ? N_LV : 224); if (N_LV > 224) load(lv + 224 * 32, T_FG, N_LV - 224); reg(11, 3); cam = 0; coins = 0; px = 40l << 8; py = 100l << 8; vx = vy = 0; spn = 0; for (int i = 0; i < 256; i++) got[i] = 0; for (int i = 0; i < 24; i++) sp[i].n = 0;
     for (int i = 0; i < 10; i++) { en[i].x = 200 + i * 150; en[i].y = 0; en[i].dx = -1; en[i].live = 1; } for (int c = 0; c < 42; c++) column(c); lastcol = 41; sky8(DAY);
     begin(7, demo ? "GAME" : "REDDY"); reg(7, 0); reg(10, 7); reg(0, 0x14); u16 turned = 0, flip = 0, hurt = 0, still = 0;
@@ -565,7 +567,7 @@ int main(void) {
     for (;;) {
         clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
         begin(0, "TITLE"); reg(7, 16); text(WIN, 0, 1, "                                        ", PRIO); int go = 0; for (int f = 0; f < TITLE && !go; f++) { hero_(136, 122, f < 48 ? RUN + modu(f >> 2, 12) : f < 60 ? SKID : WAVE + modu(f >> 3, 6), 0); next(); go = pad & 0x80; }
-        if (go) { while (pad & 0x80) next(); __asm__ volatile("jsr tools"); play(0, 0); continue; }        // the tools don't come back; the call of play() stays, the parts' code depends on it
+        if (go) { while (pad & 0x80) next(); LEVEL; continue; }
 #ifdef ONLY      // one part again and again, to measure it
         for (;;) { static void (*const f[])(void) = { p_cpu, p_dma, p_spr, p_lines, p_cols, p_hint, p_shadow, 0, p_all, p_road, p_hall, p_tilt, p_arms, p_light, p_chase, p_turn, p_many }; if (f[ONLY - 1]) f[ONLY - 1](); else play(1, FRAMES * 2); }
 #endif
@@ -574,7 +576,7 @@ int main(void) {
 #ifdef TOOLS
         if (pick < PARTS) return 0;
 #endif
-        RUN(18) results(); RUN(17) if (pad & 0x80) { while (pad & 0x80) next(); play(0, 0); }
+        RUN(18) results(); RUN(17) if (pad & 0x80) { while (pad & 0x80) next(); LEVEL; }
 #ifdef TOOLS
         if (pick < 99) return 0;
 #endif
