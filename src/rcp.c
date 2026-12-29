@@ -45,9 +45,9 @@ void rcp_init(void) {
     register_SP_handler(sp_done); register_DP_handler(dp_done); set_SP_interrupt(1); set_DP_interrupt(1);
 }
 int rcp_running(void) { return running | (draw_waits ? 1 : 0) | (fm_waits ? 2 : 0) | (rdp_busy || rdp_list ? 4 : 0); }
-void rcp_wait(void) { while (running || fm_waits || draw_waits) ; }
-void rcp_wait_draw(void) { while (running == 1 || draw_waits) ; }
-void rcp_wait_rdp(void) { while (rcp_running()) ; }
+void rcp_wait(void) { SLEEP_WHILE(running || fm_waits || draw_waits); }
+void rcp_wait_draw(void) { SLEEP_WHILE(running == 1 || draw_waits); }
+void rcp_wait_rdp(void) { SLEEP_WHILE(rcp_running()); }
 // the frame's FM samples, after whatever is drawn at the moment
 void rcp_fm(s16 *out, int n) {
     data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(fm_stream, (n + 32) * 4);
@@ -61,7 +61,7 @@ void rcp_fm_queue(s16 *out, int n) {
     data_cache_hit_invalidate(out, ((n + 63) & ~31) * 4);
     // The one before has to be done, not only started: the next picture's commands are written over its own. (When pictures
     // were made faster than shown after a late one, the RSP missed the end of its list and wrote on behind the sound.)
-    while (fm_waits || running == 2) ;
+    SLEEP_WHILE(fm_waits || running == 2);
     disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }

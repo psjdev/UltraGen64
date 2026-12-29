@@ -42,6 +42,9 @@ Controllers 1 and 2 work, as six-button pads.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out. A search over recordings of about 180 games found the places of the code (`tools/places/`).
 - When pictures get full, a timer looks for a second where the processor is, and the busiest translated code moves together, so that none of it pushes other parts out (`jit_pack()` in `src/jit.c`). The sound program's code is packed the same way once the game has settled.
+- European games run at 50 pictures a second, on NTSC consoles too: the N64's video chip sends 313 lines then.
+- The sound has one fixed rate for the whole game; what the N64's picture is longer than the Genesis' goes into the number of
+  samples. While it waits, the processor stays in a loop that emulators know and skip.
 - Lists that are written from end to end (colours, lines, sound) take over cache lines without reading them from memory first.
 
 ## Results (2026-12-29)
@@ -69,12 +72,11 @@ Controllers 1 and 2 work, as six-button pads.
 | 16 rotation | 50% | 53% | 0 of 244 |
 | 17 more colours | 29% | 82% | 0 of 243 |
 
-A real Genesis drops nothing in any part. Neither does this, played from the first part to the last; started with the road,
-it loses three pictures while that part's code is still being translated.
+A real Genesis drops nothing in any part. The table counts only dropped pictures. The sound can have gaps
+and clicks with none dropped, as it had up to 0.2.3, so it is checked separately now.
 
-Real games, played by a robot that presses buttons for about half a minute: 22 of 38 demanding games drop nothing, among
-them Comix Zone and Thunder Force IV; 12 drop 1 to 5 pictures. Not good enough yet: Alien Soldier about 30 as its first stage
-starts, Mortal Kombat 3 and F-15 Strike Eagle II about 10. A match in Sonic 2's two player mode drops nothing.
+No game is called full speed yet. Every game gets measured again: its sound must have no gaps or clicks, a new picture must come
+at every refresh, and it must not stop in a long play, in gopher64 as well as in ares.
 
 The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
 found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
@@ -96,7 +98,6 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 - written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
 - patterns rewritten in the middle of the picture
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
-- PAL timing
 
 ## Building
 

@@ -296,3 +296,6 @@ void snd_frame_next(int n) {
     psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE - n * MCLK_SAMPLE;
     cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
 }
+// The next frame's sound gets longer by so many master clocks, before its first event, and by up to a sample more so that it has
+// an even number of them: the N64 plays two at a time and would leave the last one out. The tones go on meanwhile.
+void snd_stretch(u32 t) { frac += t; u32 e = LINES * MCLK_LINE + frac; if (e / MCLK_SAMPLE & 1) frac += MCLK_SAMPLE - e % MCLK_SAMPLE; }
