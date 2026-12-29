@@ -2,6 +2,7 @@
 // compiler keep the registers that hold the 68000's: what isn't simple is left to vdp.c, and nothing outside is called.
 #include "vdp_queue.h"
 #include "z80.h"
+#include "eeprom.h"
 #define R(n) vdp.reg[n]
 extern u64 vram_dirty; extern u8 copying;
 // (in one copy each: small enough to stay in the part of the instruction cache that is kept free for them)
@@ -98,4 +99,14 @@ int fast_psb(u32 *x) {
         md.pad_th[p] = (n & ~1) | th;
     }
     return 1;
+}
+// Bytes for a serial EEPROM, as mdcart_w() in cart.c has them: some games read a whole save bit by bit as they start
+int fast_csb(u32 *x) {
+    u32 a = x[0] & 0xffffff, v = x[1]; int scl = v >> 1 & 1, sda = v & 1; if (md.sram_on) return 0;
+    if (cart_wire == CODE) { if (a - 0x300000 >= 0x80000 || !ee.bits) return 0; }
+    else if (a >= 0x300000) return 0;
+    else if (cart_wire == ACC32) { if (a & 1) scl = ee.scl; else scl = sda, sda = ee.sda; }
+    else if (cart_wire == SEGA) { if (!(a & 1)) return 1; }
+    else if (cart_wire != ACC16) return 0;
+    ee_line(scl, sda); return 1;
 }

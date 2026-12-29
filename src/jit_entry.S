@@ -624,7 +624,7 @@ jit_s_sw:
     addiu AT, AT, %lo(jit_c_sw)
 
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
-    .macro FAST_Z name, fn, pad, slow, ld, st
+    .macro FAST_Z name, fn, pad, slow, ld, st, cart
     .globl \name
 \name:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
@@ -649,13 +649,27 @@ jit_s_sw:
     addiu a0, sp, X_ADDR
     bnez v0, fast_out
     nop
-9:  lui AT, %hi(\slow)
+    .ifnb \cart
+    b 7f
+9:  addiu v0, v0, -(0x20 - 1)
+    sltiu v0, v0, 0x18
+    beqz v0, 7f
+    nop
+    jal \cart                   # an EEPROM
+    addiu a0, sp, X_ADDR
+    bnez v0, fast_out
+    nop
+7:
+    .else
+9:
+    .endif
+    lui AT, %hi(\slow)
     b slow_in
     addiu AT, AT, %lo(\slow)
     .endm
     FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
     FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
-    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)"
+    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", fast_csb
 
     .section .text.jit_cold, "ax", @progbits
 # TLB trap: copied to 0x80000000. Memory without a mapping is the Genesis' I/O.
