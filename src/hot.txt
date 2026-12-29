@@ -76,9 +76,14 @@ wait_skip
 spy_on
 @16000
 draw_frame
+@6272
+sprites_before
+sprites
 @8544
 jit_bulk_c
 vdp_wait
+pads_changed
+fast_csb
 @2080
 z80_interp
 op_ed
