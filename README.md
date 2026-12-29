@@ -5,7 +5,7 @@ A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and GEN
 **Not yet run on a real console.** All speeds below come from ares, a PC emulator of the N64. It counts the
 processor's and the RSP's clocks, caches included, but not the graphics chip's load, nor the waiting when the chips
 share memory. A [second meter](tools/meter/README.md) has a model of both. In it the graphics chip is busy for 8 to 12% of the
-time and never late, and sharing the memory costs the processor 1 to 8% of it. How close that is to a real console is a
+time and never late, and sharing the memory costs the processor 1 to 7% of it. How close that is to a real console is a
 guess until somebody tries it.
 
 ## What's in here
