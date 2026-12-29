@@ -8,10 +8,20 @@ extern u32 sat_base, hs_base, queue[4], queue_line, queue_end; extern int in_dis
 static const u16 slots[2][32] = {
     { 109, 269, 429, 749, 909, 1069, 1389, 1549, 1709, 2029, 2189, 2349, 2649, 2669, 2969, 3229, 3420 + 109, 3420 + 269, 3420 + 429 },
     { 99, 227, 355, 611, 739, 867, 1123, 1251, 1379, 1635, 1763, 1891, 2147, 2275, 2403, 2643, 2659, 3053, 3420 + 99, 3420 + 227, 3420 + 355 } };
-static inline void queue_put(int wide, int vram) {
+#ifdef N64
+// The clocks may run out before the translated stretch that wrote ends: jit_late() in jit.c looks at that.
+extern u32 jit_x[]; extern void fast_late(void);
+static __attribute__((noinline, unused, section(".text.waited"))) void waited(void) { if (!md.stepping && jit_x[8] != (u32)fast_late) jit_x[10] = jit_x[8], jit_x[8] = (u32)fast_late; }
+#define WAITED() do { if (cpu68k.cycles < 256) waited(); } while (0)
+#else
+#define WAITED() do { } while (0)
+#endif
+// the 68000 waits until then (a call of its own: it's out of the way of the writes that don't have to)
+static __attribute__((noinline, unused, section(".text.waited"))) u32 queue_wait(u32 q, u32 t) { u32 w = TO_68K(q - t) + 1; cpu68k.cycles -= w; WAITED(); return t + TO_MCLK(w); }
+static inline __attribute__((always_inline)) void queue_put(int wide, int vram) {
     u32 t = TO_MCLK(md.slice_end - md.held - cpu68k.cycles), q = queue[queue_at];
     if (t >= queue_end) return;          // a stretch of translated code went on beyond the last line
-    if (q > t) { u32 d = q - t, w = TO_68K(d) + 1; cpu68k.cycles -= w; t += TO_MCLK(w); }
+    if (q > t) t = queue_wait(q, t);
     q = queue[(queue_at + 3) & 3]; if (q < t) q = t;
     // the search goes on where the last one ended
     int k = queue_slot + 1; if (wide != queue_wide) k = 0, queue_wide = wide;
