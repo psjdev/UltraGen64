@@ -56,7 +56,7 @@ Every speed on this site was measured in [ares](https://ares-emu.net/), a PC emu
 
 :::
 
-In ares the test game drops no picture, and neither do 593 of 839 games in 15 seconds of play each. The [results](results.md) have the numbers, [compatibility](/compatibility) has a list of games, and [known gaps](known-gaps.md) says what is missing.
+In ares the test game drops no picture, and neither do 653 of 839 games in 15 seconds of play each. The [results](results.md) have the numbers, [compatibility](/compatibility) has a list of games, and [known gaps](known-gaps.md) says what is missing.
 
 ## Where to go from here
 

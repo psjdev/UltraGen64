@@ -48,7 +48,7 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 | 12. Tilting | 44% | 73% | 0 of 243 |
 | 13. Fire and arms | 48% | 51% | 0 of 243 |
 | 14. Searchlight | 72% | 45% | 0 of 244 |
-| 15. Chase | 82% | 45% | 0 of 260 |
+| 15. Chase | 83% | 45% | 0 of 260 |
 | 16. Rotation | 50% | 53% | 0 of 244 |
 | 17. More colours | 29% | 82% | 0 of 243 |
 
@@ -60,11 +60,11 @@ A robot that presses buttons played the whole library for 15 seconds each. 839 g
 
 | Result | Games |
 |---|---:|
-| no picture dropped, among them Comix Zone and Thunder Force IV | 593 |
-| fewer than 1 in 100 dropped | 201 |
-| 1 in 100 or more dropped | 45 |
+| no picture dropped, among them Comix Zone and Thunder Force IV | 653 |
+| fewer than 1 in 100 dropped | 145 |
+| 1 in 100 or more dropped | 41 |
 
-The slowest are OutRunners and Kawasaki Superbike Challenge, which drop about one picture in ten. Every game is on the [compatibility](/compatibility) page.
+The slowest is OutRunners, which drops about one picture in nine. After it comes Super H.Q. with about one in eighteen. Every game is on the [compatibility](/compatibility) page.
 
 ## Accuracy
 

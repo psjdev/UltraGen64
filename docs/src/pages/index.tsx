@@ -65,7 +65,7 @@ export default function Home(): ReactNode {
           <div>
             <h2>Where it stands</h2>
             <p>
-            In a PC emulator of the N64, the test game and 593 of 839 games run without dropping a picture, in
+            In a PC emulator of the N64, the test game and 653 of 839 games run without dropping a picture, in
             15 seconds of play each. It has not been run on a real console yet, which will be slower.{' '}
             See <Link to="/compatibility">how each game does</Link>, <Link to="/docs/results">the measured speed</Link> or{' '}
             <Link to="/docs/known-gaps">what is missing</Link>.
