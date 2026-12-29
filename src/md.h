@@ -89,7 +89,7 @@ extern frame_t *frame;                      // the one being noted
 typedef struct {
     const u8 *rom; u32 rom_size; u8 *ram;
     const u8 *win[8];                       // where the cartridge's 512 KB pieces are, 0: not plain ROM (cart.c)
-    u8 *sram; u32 sram_start, sram_end; u8 sram_on, sram_dirty, sram_show0; u8 *covered; u32 save_bytes;
+    u8 *sram; u32 sram_start, sram_end; u8 sram_on, sram_dirty, sram_show0, sram_light; u8 *covered; u32 save_bytes;
     int lines;
     u32 slice_end;                          // 68000 clocks since the frame's start
     s32 held;                               // clocks taken off a slice that had to end early
@@ -120,7 +120,8 @@ u8 *md_rom_at(const u8 *a);                // given by the host: where a byte of
 void md_window(int w, const u8 *at);        // given by the host: a piece of the cartridge changes places
 u32  pad_lines(int k, int th);              // controller k's lines with TH as it is
 void pad_edge(int k, int th);
-void sram_show(int on);
+int md_hide(u32 from, u32 to, int on);                 // so is this: a piece of the cartridge can only be reached by bus_r8 and the like, 0: it can't do that
+void sram_show(int on); void sram_settle(void);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
 u32  mdcart_end(const u8 *rom);               // last address by the header
 

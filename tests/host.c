@@ -9,6 +9,7 @@
 #include "../src/render.h"
 u8 *md_rom_at(const u8 *a) { return (u8 *)a; }
 void md_window(int w, const u8 *at) {}
+int md_hide(u32 from, u32 to, int on) { return 0; }
 static frame_t fr; static u8 img[240][320]; static u8 ramb[65536], vr[65536], sr[65536];
 // WAITS=1: with the waiting loops left out (src/wait.c), wherever the same state comes back
 static int waits; static u32 looked, found, turns;

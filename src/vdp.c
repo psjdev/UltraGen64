@@ -241,6 +241,7 @@ static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
     u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took);
+    if (md.sram_light && src >> 19 == md.sram_start >> 19) sram_settle();
     // the source counter wraps in 128 KB
     while (n) {
         u32 run = (0x20000 - (src & 0x1ffff)) >> 1; if (run > n) run = n;

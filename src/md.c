@@ -156,21 +156,27 @@ u32 bus_r16(u32 a) {
 }
 // Battery memory in the place of cartridge memory. Translated code reads the cartridge directly, so the bytes
 // change places there; what they cover is kept, if there is something.
+static u8 sram_heavy;
 __attribute__((noinline, cold)) void sram_show(int on) {
-    if (on == md.sram_on || md.sram_end <= md.sram_start) return;
+    if ((on == md.sram_on && !sram_heavy) || md.sram_end <= md.sram_start) return;
     if (md.sram_start >= 0x400000 || !md.win[md.sram_start >> 19]) { md.sram_on = on; return; }
-    const u8 *from = md.win[md.sram_start >> 19] + (md.sram_start & 0x7ffff); u32 n = md.sram_end - md.sram_start + 1;
+    // Some games let it in and out again for each byte (World Series Baseball 96), so nothing is moved at first.
+    int w = md.sram_start >> 19; if (md.sram_light) { md.sram_light = 0; md_hide(md.sram_start, md.sram_end, 0); if (!on) { md.sram_on = 0; return; } }
+    else if (on && !sram_heavy && w == (int)(md.sram_end >> 19) && md_hide(md.sram_start, md.sram_end, 1)) { md.sram_light = md.sram_on = 1; return; }
+    const u8 *from = md.win[w] + (md.sram_start & 0x7ffff); u32 n = md.sram_end - md.sram_start + 1;
     for (u32 i = 0, k; i < n; i += k) {
         k = 4096 - ((md.sram_start + i) & 4095); if (k > n - i) k = n - i; u8 *at = md_rom_at(from + i);
         if (on) { if (md.covered) memcpy(md.covered + i, at, k); memcpy(at, md.sram + i, k); } else if (md.covered) memcpy(at, md.covered + i, k); else memset(at, 0xff, k);
     }
     md.sram_on = on;
 }
+// it stays longer: the bytes change places after all
+__attribute__((noinline, cold)) void sram_settle(void) { sram_heavy = 1; sram_show(1); sram_heavy = 0; }
 void bus_w8(u32 a, u32 v) {
     a &= 0xffffff;
     if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1); md.ram[a] = v; return; }
     if (spy && a >= 0x400000) { spy_on(1, a, v); return; }
-    if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19]) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
+    if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19] && !md.sram_light) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
     if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v * 0x101); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v); return; }
@@ -289,6 +295,6 @@ void md_frame(void) {
     z80_sync(LINES * MCLK_LINE);
     md.z80_t -= LINES * MCLK_LINE; if ((s32)md.z80_t < 0) md.z80_t = 0;
     md.dma_until = md.dma_until > LINES * MCLK_LINE ? md.dma_until - LINES * MCLK_LINE : 0;
-    carry = pos68() - all; vdp.dma_end = 0; md.frames++;
+    carry = pos68() - all; vdp.dma_end = 0; md.frames++; if (md.sram_light) sram_settle();
     u32 lost = z80_rom_reads * 9 / 2; if (lost > 40000) lost = 40000; z80_rom_reads = 0; set_clk(7280 + (7280 * lost >> 17));
 }

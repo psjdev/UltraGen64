@@ -13,5 +13,5 @@ typedef struct {            // a turn of a waiting loop: where it starts, with w
 } wait_t;
 extern u8 spy, spy_bad; extern u32 (*wait_trace)[2]; extern int wait_steps;
 u32 spy_on(int kind, u32 a, u32 v); void spy_ram(u32 a, int set);
-int wait_skip(wait_t *w); int wait_regs(const wait_t *w);
+int wait_skip(wait_t *w); int wait_regs(const wait_t *w); int wait_input(wait_t *w);
 #endif

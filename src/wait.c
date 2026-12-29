@@ -50,6 +50,8 @@ void spy_ram(u32 a, int set) {
 }
 // Later on: is what it reads the same? What it only writes may be something else (an interrupt has used the stack below its own
 // place); the turn would write it again.
+static int same_input(void);
+int wait_input(wait_t *w) { W = w; return same_input(); }
 static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!W->log[k].set && md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
 static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (W->log[k].set) md.ram[W->log[k].a] = W->log[k].was; }
 static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
@@ -77,13 +79,21 @@ static int try(u32 set, u32 clear) {
 // one turn: runs the interpreter, and fills W; as wait_skip()
 static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
-    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0;
+    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0;
     for (int k = 0; ; k++) {
         if (k == WAIT_STEPS) { spy = 0; return 0; }
-        if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; ram |= cpu68k.pc >> 23 & 1;
+        if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; u32 from = cpu68k.pc;
         regs |= regs_of(cpu68k.pc); STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
+        if (from >> 23 & 1 && !spy_bad) {       // a loop in memory: its code belongs to what has to be the same
+            u32 n = cpu68k.pc - from; if (n > 10) n = 6; if (W->nlog + n <= WAIT_LOG) while (n--) spy_ram(from + n, 0); else ram = 1;
+        }
         if (spy_bad || cpu68k.cycles <= 0 || md.held || cpu68k.stopped || cpu68k.irq > cpu68k.imask) { spy = 0; return spy_bad ? 0 : -1; }
-        if (cpu68k.pc == W->pc && same_state()) break;
+        if (cpu68k.pc == W->pc) {
+            if (same_state()) break;
+            if (++back > 8) { spy = 0; return 0; }
+            // the first time around only the way in was another one (the flags that an interrupt or the code before left)
+            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = 0; regs = 0x8000; ram = 0; k = -1; }
+        }
     }
     spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || !same_memory()) return 0;
     W->len = len; W->regs = regs; W->once = ram; W->bits = 0; W->hands = hands_of(W);

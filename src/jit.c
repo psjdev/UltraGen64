@@ -536,7 +536,7 @@ void jit_interp_c(void) {
 static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;
 static int idle_loop(ins_t *t, int n) {
     idle_with = 0; if (n > 6) return 0;
-    u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1; idle_mask = 0;
+    u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0; idle_mask = 0;
     for (int k = 0; k < n; k++) {
         u16 op = t[k].op; int ea = op & 63, m = ea >> 3, r = op >> 12, sz;
         if (t[k].kind == K_COND || op == 0x4e71 || (op & 0xff00) == 0x6000) { if (r == 5) return 0; continue; }
@@ -551,6 +551,10 @@ static int idle_loop(ins_t *t, int n) {
         else if (m == 2 || m == 5) { if (kind == 2) return 0; kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + t[k].len - 2) : 0; }
         sz = op >> 6 & 3;
         if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3) { idle_mask = 0xffff; continue; }  // tst
+        if (r == 11 && !(op & 0x100) && m == 0 && sz == 1 && idle_mask == 0xff00) {         // what is left of the chip's word, against another Dn
+            int x = op & 7, y = op >> 9 & 7; if (masked >> y & 1) { int z = x; x = y; y = z; }
+            if (masked >> x & 1 && !(loaded >> y & 1) && n == 4) { with = 1 + y; continue; }
+        }
         if (r == 11 && (!(op & 0x100) || sz == 3)) { idle_mask = 0xffff; continue; }        // cmp
         if (r == 0 && (op & 0xff00) == 0x0c00) {                                           // cmpi
             if (m == 0 && masked >> (op & 7) & 1) { if (sz && !(code16(t[k].pc + (sz == 2 ? 4 : 2)) & 0xff)) line = code16(t[k].pc + (sz == 2 ? 4 : 2)) >> 8; continue; }
@@ -578,6 +582,7 @@ static int idle_loop(ins_t *t, int n) {
         if (idle_mask == 0x2ff00 && line < 256 && n == 4 && t[3].op >> 8 == 0x66) idle_mask = 0x10000 | line;       // (the upper byte of a word)
         if (n == 2 && t[0].op == 0x0c39 && t[1].op >> 8 == 0x66) idle_mask = 0x10000 | (code16(t[0].pc + 2) & 0xff);
     }
+    if (kind == 2 && with && t[3].op >> 8 == 0x66) idle_mask = 0x40000, idle_with = with;
     // cmp.w chip,Dn alone: the line and the place in it against a register
     if (kind == 2 && n == 2 && (t[0].op & 0xf1c0) == 0xb040) idle_mask = 0x40000, idle_with = 1 + (t[0].op >> 9 & 7);
     if (!idle_mask) idle_mask = 0xffff; if (kind == 1) { idle_reg = ZR; idle_off = 0; }
@@ -585,7 +590,7 @@ static int idle_loop(ins_t *t, int n) {
 }
 void jit_idle_c(u32 cyc, u32 a, u32 mask) {
     a &= 0xffffff; s32 left = cpu68k.cycles; if (left <= 0) return;
-    if (a >= 0xe00000 || a < 0x400000) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
+    if (a >= 0xe00000 || a < 0x400000 || a == 0xa11100) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
     if (mask & 0x40000 && a < 0xc00008) mask = 0xffff;
     if (a >= 0xc00004 && a < 0xc00008) { 
         // the turn just over has read the chip at its start, so what it saw holds from there
@@ -1157,7 +1162,8 @@ static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it is
     if (!known && !is_bulker(t[0].pc)) return 0;
     bulk[1] = words << 16 | (n - 1) << 8 | from << 3 | count; return 2 * n;
 }
-const u8 *jit_window_at(u32 a) { const u8 *w = win[a >> 19]; return w ? w + (a & 0x7ffff) : 0; }
+static int hidden = -1;       // see jit_hide()
+const u8 *jit_window_at(u32 a) { const u8 *w = win[a >> 19]; return w && (int)(a >> 19) != hidden ? w + (a & 0x7ffff) : 0; }
 void jit_flush(void);
 static void take_room(void) {
     if (side_left() < 1024 || !(take_lane(jit_want_lane) || take_lane(!jit_want_lane))) { jit_flush(); take_lane(0); }
@@ -1500,6 +1506,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
     for (u32 pc = cpu68k.pc; cpu68k.cycles > 0; ) {
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
+        if (pc & 1) { cpu68k.cycles -= step68k(); return; }
         u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
         if ((to - pc > 10 || op >> 12 == 6) && (jit_table[to >> 1 & 0x3fff].pc == to || !cold(to))) return;
@@ -1709,6 +1716,7 @@ int jit_wait_c(u32 pc) {
     int slot = k % TURNS; wait_t *w = &turn[slot < 6 ? slot : slot + 2].w;      // (6 and 7 would push cpu68k and what lies beside it out of the cache)
     int known = w->pc == pc && w->len;
     if (known && c <= w->len) return 0;
+    if (known && !w->once && !wait_input(w)) { w->len = 0; return 0; }          // what it waited for is there, likely
     if (!known || !wait_regs(w)) {
         if (was != pc || r[0] != cpu68k.r[0] || memcmp(r, cpu68k.r, sizeof r)) {
             was = pc; memcpy(r, cpu68k.r, sizeof r);
@@ -1838,6 +1846,14 @@ void jit_window(int w, const void *at) {
     tlb_set(2 + w, 0x7e000, w * 0x80000, at ? LO(p, 0) : 1, at ? LO(p + 0x40000, 0) : 1);
     for (int i = 10; i < 32; i++) tlb_set(i, 0, 0x80000000 + i * 0x2000, 1, 1);
     C0_WRITE_PAGEMASK(0); enable_interrupts();
+}
+// accesses to the piece go to bus_r8 and the like for a while, but its code stays: battery memory lies in front of a part of it (sram_show)
+
+int jit_hide(u32 from, u32 to, int on) {
+    int w = from >> 19; hidden = on ? w : -1; if (jit_paged()) { jit_page_hide(from, to, on); return 1; }
+    const void *at = win[w]; u32 p = at ? PhysicalAddr(at) : 0; if (on) p = 0;
+    disable_interrupts(); tlb_set(2 + w, 0x7e000, w * 0x80000, p ? LO(p, 0) : 1, p ? LO(p + 0x40000, 0) : 1); C0_WRITE_PAGEMASK(0); enable_interrupts();
+    return 1;
 }
 void jit_map(const void *r, u32 size, void *m) {
     rom = r; ram = m;

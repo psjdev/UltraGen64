@@ -660,12 +660,19 @@ jit_s_sw:
     sll v1, v0, 8
     srl v1, v1, 8
     sltu AT, v1, AT
+    bnez AT, 2f
+    lui AT, %hi(cart_loud)
+    lw AT, %lo(cart_loud)(AT)
+    sltu AT, v1, AT
+    bnez AT, 1f
+    lui AT, 0xa0
+    sltu AT, v1, AT
     beqz AT, 1f
-    srl v1, v1, 20
-    li v0, 1
+    nop
+2:  li v0, 1
     j fast_out
     lw fp, CYC(sp)
-1:
+1:  srl v1, v1, 20
     .endm
 jit_sb_cart:
     QUIET
