@@ -15,7 +15,10 @@ for line in open(sys.argv[2]):
 least = int(sys.argv[3]) if len(sys.argv) > 3 else 3000
 fixed, others = [], []
 for line in open(sys.argv[1]):
-    name, place, phase, size, visits = line.split()[:5]
+    name, place, phase, _, visits = line.split()[:5]
+    if name not in unit:
+        continue
+    size = unit[name][1]
     if int(visits) >= least and name not in APART:
         fixed.append((name, (int(place) * 32 + int(phase)) % CACHE, int(size)))
     elif name in unit and name not in APART:

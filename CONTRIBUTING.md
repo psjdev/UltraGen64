@@ -29,6 +29,7 @@ GitHub runs the first and the third on every pull request and builds the ROM; `t
 
 The processor's caches decide most of the speed. An unrelated change can move code and cost or gain several percent, so
 measure more than one game. `src/hot.txt` sets the order of the functions. It is the result of a search over recordings of
-what runs in about 180 games, and `@N` lines in it hold the places when something grows a little. After larger changes the
+what runs in about 180 games, and `@N` lines in it hold the places when something grows a little. When functions
+have grown or shrunk, `tools/places/again.sh` puts all of them back to the places that the search found (`places.txt`). After larger changes the
 search can be run again: record with the patched ares (`N64_LINES`), then `tools/places/units.py`, `search.cpp` and
 `layout.py`, whose first lines say how.

@@ -22,6 +22,7 @@ u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { return peek(a) << 8 |
 void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { put(a, v >> 8); put(a + 1, v); }
 void bus_irq_ack(int l) {}
 u32 vdp_wait(u32 mask, u32 ago) { return 0; }
+u32 vdp_asks(u32 pc) { return 0; }
 void vdp_write(u32 a, u32 v) { bus_w16(0xc00000 | a, v); }
 void z80_area_w(u32 a, u32 v) { put(a, v); }
 void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff); }
