@@ -433,6 +433,8 @@ jit_getsr:
 # rarely needed: not in the part of the instruction cache that is kept free (see src/hot.txt)
     .section .text.jit_cold, "ax", @progbits
 jit_setsr_c:
+    lbu v0, SUPER(sp)
+    beqz v0, jit_user
     sw ra, X_RET(sp)
     SAVE68
     SAVET
@@ -443,6 +445,18 @@ jit_setsr_c:
     LOADT
     jr ra
     li v1, 1
+# not allowed in user mode: ra = where it was called from
+    .globl jit_user
+jit_user:
+    SAVE68
+    SAVET
+    move a0, ra
+    jal jit_user_c
+    nop
+    LOAD68
+    LOADT
+    j jit_leave_nopc
+    nop
     .globl jit_setccr
 jit_setccr:
     andi a1, AT, 1
