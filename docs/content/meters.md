@@ -65,7 +65,7 @@ Below is a graph with one column for each picture, the last 222 of them. A colum
 
 ## The slowest pictures
 
-The table has a line for each of the 17 parts of the test game. With other games a line is ten seconds, the newest in the place of the oldest; its number is green. The line `ALL` is everything since the start. The columns are those of the meters. The last one, `REP`, counts the pictures shown twice in that part.
+The table has a line for each of the 17 parts of the test game. With other games a line is ten seconds, the newest in the place of the oldest; its number is green. The line `ALL` is everything since the start. While the test game shows its own results or a page of its tools, the meters and the table stay away; Z brings them back. The columns are those of the meters. The last one, `REP`, counts the pictures shown twice in that part.
 
 The same lines, with all details, go to the debug output that ares and some flash cartridges have (ISViewer), whenever a part or ten seconds are over:
 

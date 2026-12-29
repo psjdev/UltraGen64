@@ -200,6 +200,7 @@ void debug_picture(u32 no, u32 used, int late, int store, const u32 *count, u8 *
     if (p->counts) { span.n++; if (longest(p) > longest(&span.slow)) span.slow = *p; if (p->cpu > span.cpu) span.cpu = p->cpu; if (p->rsp > span.rsp) span.rsp = p->rsp; if (p->rdp > span.rdp) span.rdp = p->rdp; }
     int bench = *(u32 *)ram == 0x42454e43, k = bench ? ram[5] : 256 + no / (md.pal_tv ? 500 : 600), counts = 1; u16 *m = bench ? box(ram) : 0;
     if (m) { if (m[1] >> 8) k = 512 + (m[1] >> 8); if (m[1] & 1) counts = 0; if (m[2] != reset) reset = m[2], counts = 0, clear(&before, 0), clear(&span, span.nr); }
+    if (k == 8 && (key == 16 || key == 512 + 8)) k = 512 + 8;      // (the results after the last part say 8 too)
     if (k != key) { if (bench | key < 0) counts = 0; next_span(k, key); key = k; }
     u32 d[3]; for (int i = 0; i < 3; i++) d[i] = count[i] >= was[i] ? count[i] - was[i] : count[i], was[i] = count[i];     // (main.c sets them to zero now and then)
     if (counts) { if (store < span.store) span.store = store; if (d[0] | d[1] | d[2] | late > 0 | n->flushed | n->packed) wrong(d, late, n); }
