@@ -153,7 +153,7 @@ u32  fm_status(u32 t);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples
 void snd_frame_next(int n);
-void snd_stretch(u32 t);
+void snd_stretch(s32 t);
 // FM synthesis in C, the model for the RSP's
 void fmref_reset(void);
 void fmref_run(s16 *stereo, int n);

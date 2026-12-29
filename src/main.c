@@ -202,7 +202,7 @@ static void report(void) {
 }
 #endif
 int main(void) {
-    debug_init_isviewer(); joypad_init();
+    debug_init_isviewer(); joypad_init(); timer_close();     // (its timer for the pads would put off the next look of jit_look_around() by a minute)
     // The game lies at the end of the memory, at a place for large pages; the console's own memories fit behind it. What
     // everything else leaves over is for translated code.
     // A big one isn't copied whole, see pages.c.
@@ -213,7 +213,8 @@ int main(void) {
     memset(sr, 0xff, 0x10000);
     for (int i = 0; i < 2; i++) { pix[i] = memalign(16, 320 * 240 + 64); memset(pix[i], 0, 320 * 240); data_cache_hit_writeback_invalidate(pix[i], 320 * 240 + 64); }
     for (int i = 0; i < 3; i++) { fbs[i] = memalign(64, 320 * 240 * 2); memset(fbs[i], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[i], 320 * 240 * 2); }
-    for (int i = 0; i < ABUFS; i++) { abuf[i] = memalign(16, (SND_MAX + 64) * 4); memset(abuf[i], 0, SND_MAX * 4); data_cache_hit_writeback_invalidate(abuf[i], SND_MAX * 4); }
+    // The AI has a fault: behind a piece that ends at a multiple of 8 KB it reads the next one 8 KB too far on. 1 KB further up none can end there.
+    for (int i = 0; i < ABUFS; i++) { u32 a = (u32)memalign(16, (SND_MAX + 64) * 4 + 1024); if ((a + SND_MAX * 4 & 0x1fff) <= 208 * 4) a += 1024; abuf[i] = (s16 *)a; memset(abuf[i], 0, SND_MAX * 4); data_cache_hit_writeback_invalidate(abuf[i], SND_MAX * 4); }
     draw_init(928 * 1024); z80_flush(); jit_init(0); jit_map(rom, size, ram);
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
@@ -223,7 +224,8 @@ int main(void) {
     measure();
 #endif
     jit_first(size, 3 * TICKS_PER_SECOND);
-    alen[0] = alen[1] = LINES * MCLK_LINE / 1008 & ~1; atop = 2; disable_interrupts(); sound_done(); sound_done(); enable_interrupts();      // two silent pieces, so that the first pictures may take longer
+    for (int i = 0; i < 4; i++) alen[i] = LINES * MCLK_LINE / 1008 & ~1;
+    atop = 4; disable_interrupts(); for (int i = 0; i < 4; i++) sound_done(); enable_interrupts();      // four silent pieces, two for the AI and two in store, so that the first pictures may take longer
     slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
     for (;;) {
         u32 t0 = TICKS_READ();
@@ -232,7 +234,7 @@ int main(void) {
         joypad_poll(); for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
         t_wait = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
-        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(q > 2 ? 0 : q > 1 ? stretch : stretch + 7000); }   // (0.8% more until there is enough in store: nobody hears that)
+        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(stretch + (q > 2 ? -4032 : q > 1 ? 0 : 6668)); }   // (up to 0.8% more or less until two pieces are in store: nobody hears that)
         t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();
         // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
         // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).

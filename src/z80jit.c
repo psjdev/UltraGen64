@@ -15,12 +15,13 @@ enum { T0 = 8, T1, T2, T3, T4, T5, A1 = 5, A2 = 6, RA_ = 31, A = 16, F = 17, BC,
 static u32 *cp, *base, *end;
 #include "mips.h"
 
-// The Z80's RAM, its marks and the flag tables, all within reach of one register
-struct { u8 ram[0x2000], mark[0x2000], sz[256], szp[256]; } z_mem __attribute__((aligned(16), section(".bss.place.z")));
+// The Z80's RAM, its marks and the flag tables, all within reach of one register. A byte and its mark must not lie a multiple of
+// 8 KB apart: they would push each other out of the data cache.
+struct { u8 ram[0x2000], sz[256], szp[256], none[0xe00], mark[0x2000]; } z_mem __attribute__((aligned(16), section(".bss.place.z")));
 extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
-#define MARK 0x2000
-#define SZT  0x4000
-#define SZPT 0x4100
+#define MARK 0x3000
+#define SZT  0x2000
+#define SZPT 0x2100
 void *z_table[0x2000]; const u8 *z_bankp;
 extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
