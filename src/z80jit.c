@@ -573,7 +573,7 @@ void *zc_stepend(void) {     // block copies go on until they are done
         }
     do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.pc.w == pc && z80.cycles > 0 && !z80.halted);
     z80_stop = 0; pc = z80.pc.w;
-    return z80.cycles > 0 && !z80.halted && !z80.irq && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
+    return z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
 }
 u32 fm_wait(u32 t);
 void zc_idle(s32 c, u32 r, int fm) {
@@ -595,9 +595,9 @@ void z80_run(s32 n) {
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc] < z_cold) {
             cold[pc]++; u32 q;
-            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !z80.irq && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
             z80_stop = 0; if (z80.cycles <= 0) return;
-            pc = z80.pc.w; if (z80.halted || z80.ei_wait || z80.irq || pc >= 0x2000) continue;
+            pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x2000) continue;
         }
         if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z80_interp(); return; }
     }
