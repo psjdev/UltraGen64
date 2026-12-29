@@ -650,27 +650,32 @@ jit_s_sw:
     bnez v0, fast_out
     nop
     .ifnb \cart
-    b 7f
-9:  addiu v0, v0, -(0x20 - 1)
-    sltiu v0, v0, 0x18
-    beqz v0, 7f
+9:  j \cart
     nop
-    jal \cart                   # an EEPROM
-    addiu a0, sp, X_ADDR
-    bnez v0, fast_out
-    nop
-7:
+    nop                         # (as long as the other two)
     .else
-9:
-    .endif
-    lui AT, %hi(\slow)
+9:  lui AT, %hi(\slow)
     b slow_in
     addiu AT, AT, %lo(\slow)
+    .endif
     .endm
     FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
     FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
-    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", fast_csb
+    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
 
+    .section .text.jit_cold, "ax", @progbits
+jit_sb_cart:                    # an EEPROM on the cartridge? (v0: the upper byte of the address less 1)
+    addiu v0, v0, -(0x20 - 1)
+    sltiu v0, v0, 0x18
+    beqz v0, 1f
+    nop
+    jal fast_csb
+    addiu a0, sp, X_ADDR
+    bnez v0, fast_out
+    nop
+1:  lui AT, %hi(jit_c_sb)
+    j slow_in
+    addiu AT, AT, %lo(jit_c_sb)
     .section .text.jit_cold, "ax", @progbits
 # TLB trap: copied to 0x80000000. Memory without a mapping is the Genesis' I/O.
     .globl jit_vec_tlb, jit_vec_tlb_end
