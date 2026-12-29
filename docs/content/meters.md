@@ -19,10 +19,10 @@ A dark strip in the lower part of the picture, four times a second with new numb
 
 ```text title="Part 6 of the test game, for example"
 60HZ  CPU 68K Z80 DRW SND NEW RSP RDP
- 1503  68  49   7   8   4   0  34  12
- 1377  74  52   7  10   4   1  41  13
-MADE 0 FLT 0 INT 224 COL 224    1290K
-MADE 1 FLT 0 INT 224 COL 224
+ 1487  59  36   7  13   3   0  35  12
+ 1359  81  49  10  13   3   5  35  12
+MADE 0 FLT 0 INT 225 COL 182    1115K
+MADE 4 FLT 0 INT 225 COL 181
 REP 0 LATE 0 OUT 0 GAP 0 STORE 2
 ```
 
@@ -77,14 +77,16 @@ slowest of part 6: picture 1377, cpu 1156k of 1562k = 68000 812k, Z80 109k, list
 
 The times shown are without the meters. The RDP draws them with a list of its own once it is done with a picture, and what the processor does for them comes after its time was taken.
 
-Percent of a picture's time, from a model of the console's chips with a few parts of the test game:
+In percent of a picture's time:
 
 | On the screen | Processor | RSP | RDP |
 |---|---|---|---|
-| Meters | 0.6 to 0.9 | 0 | 1.5 |
-| Table | 0.5 to 0.8 | 0 | 3.7 |
-| Nothing | 0.3 to 0.6 | 0 | 0 |
+| Meters | 0.6 | 0 | 1.5 |
+| Table | 0.6 | 0 | 3.7 |
+| Nothing | 0.4 | 0 | 0 |
 
-The line for the debug output takes another 4% of one picture, at the end of a part or of ten seconds. A game that just makes its time with `ultragen64.z64` can therefore miss a picture now and then with `debug.z64`.
+The line for the debug output takes another 4% of one picture, at the end of a part or of ten seconds.
+
+Do not compare single parts of `debug.z64` and `ultragen64.z64` closer than some 7%. Which translated code is moved together, and when, depends on where a clock happened to catch the processor, so it comes out differently in the two, sometimes for the better.
 
 The tests of the game's own speed on the screen (`LINE` and `LOST` in GENBENCH60) say how a Genesis would do. They know nothing of the N64.
