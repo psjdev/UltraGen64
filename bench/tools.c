@@ -130,7 +130,7 @@ static u16 against(int n, const res_t *w) {
 static u16 verdict(int n) { u16 v = against(n, &refs[n]); return v == TIME && CTRL & 1 ? FIFTY : v; }      // (in Europe there is more time for a picture)
 static void picker(int n) {
     tune(); rows = 3; can = 1; tool = 0; doing = 0; verdict_ = PASS; mail.reset++;
-    for (loop_ = 1;; loop_ = loop_ == 999 ? 2 : loop_ + 1) { one(n); verdict_ = verdict(n); }
+    for (loop_ = 1;; loop_ = loop_ == 999 ? 2 : loop_ + 1) { one(n); verdict_ = verdict(n); if (loop_ == 1) mail.reset++; }      // (UltraGen64 translates the tools only now, so its first loop is slower)
 }
 static void table(const char *title, int kind) {
     page(title, kind); put(1, 3, "TEST              AVG MAX LOST SCORE", WHITE);
@@ -188,7 +188,7 @@ static void longrun(void) {
             int n = order[i]; rows = 3; tool = 4; can = 1; mail.reset++; one(n); const res_t *q = result(n); u16 v = LATE;
             if (!q->lost) { if (!first_[n].avg) first_[n] = *q; v = against(n, &first_[n]); }      // the first time that it wasn't late is the measure
             if (v) error(n + 1, v, v == LATE ? q->lost : maxat);
-            if (n64 && mail.repeated) error(n + 1, REPEATED, mail.repeated); if (n64 && mail.left) error(n + 1, LEFT_OUT, mail.left); if (n64 && mail.gaps) error(n + 1, GAP, mail.gaps);
+            if (n64 && run_.rounds > 1) { if (mail.repeated) error(n + 1, REPEATED, mail.repeated); if (mail.left) error(n + 1, LEFT_OUT, mail.left); if (mail.gaps) error(n + 1, GAP, mail.gaps); }      // (in the first round it still translates)
             pictures += n == 7 ? 495 : 255; const u16 minute = CTRL & 1 ? 3000 : 3600; while (pictures >= minute) { pictures -= minute; run_.minutes++; }
         }
         keep(1); table("LONG RUN", 4); first(23); rest(300); pictures += 600;

@@ -30,6 +30,8 @@ In the level, all three jump, and START goes back to the menu.
 
 The third line on the screen shows the loop, the number of the picture that took the 68000 longest, and how the last loop came out: PASS, LATE, RESULT (something else was computed) or TIME (computed right, but faster or slower than a real Genesis). A stopped test keeps its line effects, so its picture can be compared at leisure.
 
+On the N64 the first loop may leave out a few pictures: the tools and their copies of the tests are translated only when they are opened, so that the tour has all the room. The meters of `debug.z64` start again with the second loop.
+
 ## Self-check
 
 38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 2,592 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way. On a European console with 50 pictures a second, whatever depends on that says 50HZ instead of PASS or FAIL.
@@ -38,7 +40,7 @@ FAIL is not always something a game would notice. It is a place where the emulat
 
 ## Long run
 
-Checks and tests, round after round, in another order each time. What an emulator always does differently is the self-check's business; here the first round is the measure, and an error is what comes out differently later on, or a late picture in any round. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
+Checks and tests, round after round, in another order each time. What an emulator always does differently is the self-check's business; here the first round is the measure, and an error is what comes out differently later on, or a picture that the 68000 finishes late in any round. With `debug.z64`, pictures that the N64 leaves out or repeats count from the second round on. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
 
 ## Load sliders
 
