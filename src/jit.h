@@ -26,7 +26,7 @@ extern int jit_max_insns;          // block length limit (tests set 1)
 extern u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
 extern int jit_step_ops[16];
 u32 jit_code_used(void);
-void jit_interp_c(void); void jit_wait_sample(void);
+void jit_interp_c(void); void jit_wait_sample(void); void jit_wait_soon(void);
 // a cartridge that is only partly in memory (pages.c)
 #define ROM_VA 0x55800000        // as good as no game has something in the upper byte that looks like this
 #define ROM_MOST 0x800000

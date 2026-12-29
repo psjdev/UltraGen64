@@ -109,20 +109,22 @@ static __attribute__((noinline)) int note(void) {
 // matters of it. Returns the clocks left when a turn has begun that brings something new, or when the last one that fits is over.
 enum { TAKE = 1, GIVE, ASK, LOOK };
 static int hands_of(wait_t *w) {
-    if (md.z80_reset) return 0;
+    if (md.z80_reset) return 0; int pads = 0, live = 0;
     for (int k = 0; k < w->nops; k++) {
         struct wait_op *o = &w->op[k]; u32 a = o->a;
+        if (o->sort == PAD) { pads = 1; continue; } live = 1;
         if ((a & 0xffff00) == 0xa11100) o->z = !(o->kind & WRITE) ? ASK : a & 1 ? 0 : (o->kind & WIDE ? o->v >> 8 : o->v) & 1 ? TAKE : GIVE;
         else o->z = a >= 0xa00000 && a < 0xa10000 && !(o->kind & WRITE) && (a & 0x7fff) < 0x4000 ? LOOK : 0;
         if (!o->z || (u16)o->cost > 255 || o->at > 0x7fff) return 0;
     }
-    return w->nops > 0;
+    return !live ? 0 : pads ? 2 : 1;       // 2: the controllers are asked too, which the Z80 doesn't notice
 }
 static int met;             // the access that brought it, -1: none
 static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
-    s32 len = w->len, base = md.slice_end - md.held; u8 bus = md.z80_bus; met = -1; int n = w->nops;
-    struct { s16 at; u8 z, cost; u16 a, v; } ops[WAIT_OPS], *end = ops + n;       // (close together: the Z80 needs the data cache too)
-    for (int k = 0; k < n; k++) { struct wait_op *o = &w->op[k]; ops[k].at = o->at; ops[k].z = o->z; ops[k].cost = o->cost; ops[k].a = o->a & 0x1fff; ops[k].v = o->v & 0xff; }
+    s32 len = w->len, base = md.slice_end - md.held; u8 bus = md.z80_bus; met = -1; int n = 0;
+    struct { s16 at; u8 z, cost; u16 a; u8 v, k; } ops[WAIT_OPS], *end;       // (close together: the Z80 needs the data cache too)
+    for (int k = 0; k < w->nops; k++) { struct wait_op *o = &w->op[k]; if (o->sort) continue; ops[n].at = o->at; ops[n].z = o->z; ops[n].cost = o->cost; ops[n].a = o->a & 0x1fff; ops[n].v = o->v & 0xff; ops[n++].k = k; }
+    end = ops + n;
     for (; left > len; left -= len)
         for (typeof(&ops[0]) o = ops; o < end; o++) {
             s32 at = left - o->at, c = o->z == LOOK ? at - 1 : at, cost = at - c;
@@ -132,7 +134,7 @@ static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
                 u32 t = TO_MCLK(base - c); if (t > md.z80_t) md.z80_t = t; bus = md.z80_bus = 0;
             }
             if (cost != o->cost || (o->z == LOOK && z80_ram[o->a] != o->v)) {
-                struct wait_op *p = &w->op[met = o - ops]; if (o->z == LOOK) p->v = z80_ram[o->a] * (p->kind & WIDE ? 0x101 : 1);
+                struct wait_op *p = &w->op[met = o->k]; if (o->z == LOOK) p->v = z80_ram[o->a] * (p->kind & WIDE ? 0x101 : 1);
                 p->cost = cost; return left;
             }
         }
@@ -145,7 +147,7 @@ int wait_skip(wait_t *w) {
     if (!full) { int v = note(); if (v <= 0) return v; }
     s32 left = cpu68k.cycles, len = w->len; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
     if (full && left > len) write_again();
-    if (w->hands) {
+    if (w->hands == 1) {
         left = turns(w, left); cpu68k.cycles = left; if (met < 0) return 1;
         w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
     }
@@ -153,6 +155,11 @@ int wait_skip(wait_t *w) {
         // a turn in full, until the controllers have been asked often enough
         if (w->bits && live) full = 1;
         if (!full) for (int k = 0; k < w->nops; k++) if (w->op[k].sort == PAD && !is_still(&w->op[k])) full = 1;
+        if (!full && w->hands) {
+            s32 from = left; left = turns(w, left); if (left != from) quiet(left + len, w->nops); if (met >= 0) quiet(left, met);
+            cpu68k.cycles = left; if (met < 0) return 1;
+            w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
+        }
         if (!full && !live) {
             s32 n = (left - 1) / len; if (!w->bits) { left -= n * len; break; }
             // (what the status was when the turn before read it holds from there)
