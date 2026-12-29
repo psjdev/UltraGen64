@@ -2,9 +2,17 @@
 
 ## How changes get in
 
-`main` always works. Every change comes on a branch of its own, `feature/…` or `bugfix/…`, or from a fork, as a pull
-request to `main`. The checks must pass, and it is merged as one commit (squash). Releases are tags like `v0.1.0` with the
-ROM attached.
+`main` always works. Every change comes on a branch of its own, or from a fork, as a pull request to `main`. The checks must
+pass, and it is merged as one commit (squash). Releases are tags like `v0.1.0` with the ROM attached.
+
+A branch is named after what it does, in a few words with hyphens, behind one of these:
+
+| Start | For | Example |
+|---|---|---|
+| `bugfix/` | something that was wrong | `bugfix/sprite-collisions` |
+| `feature/` | something new | `feature/debug-tools` |
+| `perf/` | the same, faster | `perf/chase-hq-2` |
+| `docs/` | text and the website only | `docs/branch-names` |
 
 ## House rules
 
