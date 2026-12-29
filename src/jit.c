@@ -42,7 +42,7 @@ static block_t *hash[HASH], *blocks; static int nblocks;
 void *jit_leave_stale_entry(void);
 static u32 *code_base, *cp, *thunk_lo, *code_end;   // blocks grow up, rewritten accesses down
 const u8 *jit_rom; u8 *jit_ram;
-static const u8 *win[8]; static u16 win_blocks[8]; u8 jit_want_flush;     // the cartridge's 512 KB pieces, and what was translated from them
+static const u8 *win[8]; static u16 win_blocks[8];     // the cartridge's 512 KB pieces, and what was translated from them
 #define rom jit_rom
 #define ram jit_ram
 int jit_max_insns = 48;
@@ -1170,7 +1170,7 @@ void jit_flush(void);
 static void take_room(void) {
     if (side_left() < 1024 || !(take_lane(jit_want_lane) || take_lane(!jit_want_lane))) { jit_flush(); take_lane(0); }
 }
-int jit_odd = 5; static u8 odd_seen[1024]; u8 jit_one_step;     // (odd: a stretch that can stop anywhere)
+int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop anywhere)
 static u8 warmth[0x4000]; int jit_warm = 2;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
@@ -1796,7 +1796,6 @@ void md_looks(void) {
     waits[nwaits].pc = best; waits[nwaits].worth = waits[nwaits].span = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
 }
 // one of the adds of look_at() trapped: out of here, before the address is used
-extern u32 jit_x[];
 static void bad_top(u32 *site) {
     if ((*site >> 21 & 31) == 15) { cpu68k.r[15] &= 0xffffff; return; }
     int end = *site >> 11 & 31; u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
