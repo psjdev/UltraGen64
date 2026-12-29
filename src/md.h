@@ -101,7 +101,7 @@ typedef struct {
     u8  z80_bus, z80_reset, z80_int; u32 z80_bank;
     u16 pad[4]; u8 pad_ctrl[3], pad_data[3];
     int irq_late;       // the level of an interrupt that a write has just let through (md_late)
-    u8 pad_th[4]; u32 pad_t[4], pad_low[2]; u8 npads, tap, tap_n, tap_state, three, jcart_th;     // a multitap's position; three: pads with three buttons
+    u8 pad_th[4]; u32 pad_t[4], pad_low[2]; u8 npads, tap, tap_n, tap_state, three, jcart_th, stepping; u16 seen;     // a multitap's position; three: pads with three buttons; stepping, seen: last_word() in md.c
     u32 frames;
     u8  pal_tv, home;                       // European; Japanese
 } md_t;
