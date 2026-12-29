@@ -13,6 +13,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
 | `src/`, `rsp/` | the emulator |
 | `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis; its parts are described in `bench/README.md` |
 | `tests/` | the tests, see `CONTRIBUTING.md` |
+| `docs/` | the documentation site: how the emulator works, with diagrams (`pnpm install && pnpm start` in there) |
 | `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
 
 ## Your own games

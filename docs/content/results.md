@@ -1,0 +1,71 @@
+---
+description: Measured speed of UltraGen64 in the test game and in commercial games.
+---
+
+# Results
+
+Measured on 29 December 2026, in ares. **These are not measurements of a real console.** ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
+
+## GENBENCH60
+
+GENBENCH60 is a Genesis game written for this project. It asks the machine for 17 different things, one after the other. The hero is Reddy, a red panda, and one of the parts is a level that you can also play. It runs on any Genesis emulator and on a real Genesis.
+
+<div className="shots">
+  <figure><img className="shot" src="/img/bench/1.png" alt="Dots of light turning in a night sky over mountains" /><figcaption>1. Arithmetic and sorting, as much as fits</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/2.png" alt="A large red panda running over blue stripes" /><figcaption>2. 7 KB of new picture in every frame</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/3.png" alt="Dozens of balls, flying robots and coins over each other" /><figcaption>3. 80 sprites, more than fit on some lines</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/4.png" alt="A grid of metal plates bent into waves" /><figcaption>4. Both planes scrolled line by line</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/5.png" alt="Pillars at different heights over a lake" /><figcaption>5. Both planes scrolled column by column</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/6.png" alt="Mountains under a sunset in bands of colour" /><figcaption>6. An interrupt on every line changes colour and scroll</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/7.png" alt="A chain of balls crossing dark and light areas" /><figcaption>7. Shadow and highlight</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/8.png" alt="The red panda in a level with trees, coins and flying robots" /><figcaption>8. A level, as a normal game would do it</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/9.png" alt="A machine with one eye over a bent grid, with balls and coins" /><figcaption>9. Everything at once</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/10.png" alt="A road running to the horizon" /><figcaption>10. A road with hills and bends</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/11.png" alt="A hall with columns and a patterned floor" /><figcaption>11. A floor and a ceiling in perspective</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/12.png" alt="An airship leaning to one side" /><figcaption>12. A ship that tilts</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/13.png" alt="A machine with two jointed arms over flames" /><figcaption>13. Jointed arms over a wall of fire</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/14.png" alt="A searchlight on a flying robot over a city at night" /><figcaption>14. A cone of light that follows its target</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/15.png" alt="A huge ball rolling after the red panda over a tiled plain" /><figcaption>15. A ball that grows as it rolls closer</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/16.png" alt="A plane seen from above over fields and lakes" /><figcaption>16. A whole landscape that turns</figcaption></figure>
+  <figure><img className="shot" src="/img/bench/17.png" alt="A portrait of the red panda at sunset" /><figcaption>17. More colours than the palettes hold</figcaption></figure>
+</div>
+
+The table shows the share of a sixtieth of a second that each chip needs on average. Above 100% a picture would be dropped.
+
+| Part | Processor | RSP | Pictures dropped |
+|---|---:|---:|---:|
+| 1. Processor | 29% | 37% | 0 of 132 |
+| 2. Copying | 46% | 37% | 0 of 245 |
+| 3. 80 sprites | 32% | 72% | 0 of 246 |
+| 4. Line scroll | 30% | 34% | 0 of 245 |
+| 5. Column scroll | 33% | 49% | 0 of 243 |
+| 6. Line interrupts | 68% | 34% | 0 of 251 |
+| 7. Shadow and light | 28% | 69% | 0 of 243 |
+| 8. Game | 37% | 39% | 0 of 120 |
+| 9. All at once | 52% | 84% | 0 of 245 |
+| 10. 3D road | 84% | 42% | 0 of 242 |
+| 11. 3D hall | 72% | 40% | 0 of 243 |
+| 12. Tilting | 44% | 73% | 0 of 243 |
+| 13. Fire and arms | 48% | 51% | 0 of 243 |
+| 14. Searchlight | 72% | 45% | 0 of 244 |
+| 15. Chase | 83% | 45% | 0 of 260 |
+| 16. Rotation | 50% | 53% | 0 of 244 |
+| 17. More colours | 29% | 82% | 0 of 243 |
+
+"RSP" is drawing and FM sound together. Played from the first part to the last, nothing is dropped, as on a real Genesis. A tour that starts with the road drops three pictures there, while that part's code is still being translated. That happens below 100% too, because these are averages and single pictures need more.
+
+## Commercial games
+
+A robot that presses buttons played the whole library for 15 seconds each. 839 games have a measured speed:
+
+| Result | Games |
+|---|---:|
+| no picture dropped, among them Comix Zone and Thunder Force IV | 653 |
+| fewer than 1 in 100 dropped | 145 |
+| 1 in 100 or more dropped | 41 |
+
+The slowest is OutRunners, which drops about one picture in nine. After it comes Super H.Q. with about one in eighteen. Every game is on the [compatibility](/compatibility) page.
+
+## Accuracy
+
+Speed was not bought with picture or sound. How the output is compared with other emulators, and what was found, is on the page about [testing](testing.md).
