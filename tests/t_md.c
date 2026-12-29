@@ -12,6 +12,7 @@
 #endif
 static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static int quiet;
 void md_vblank(void) { jit_wait_sample(); if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }

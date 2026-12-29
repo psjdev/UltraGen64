@@ -65,6 +65,7 @@ static void look_where(u32 used, int late) {
     looks = 60; jit_look_around(661);
 }
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static u32 skipped, slips; static int skip;
 extern u32 snd_count; u32 draw_t; static u32 t_frame, t_cpu, t_wait;

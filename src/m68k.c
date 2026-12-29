@@ -255,7 +255,14 @@ int m68k_quick(u32 op) {
     if (op == 0x46fc) { u32 v = bus_r16(C->pc + 2); C->pc += 4; m68k_set_sr(v & 0xa71f); return 16; }
     return 0;
 }
+// a program at an odd address: exception 3 with its longer frame; if that leads to one as well the 68000 stands still for good
+static __attribute__((noinline, cold)) int odd_pc(void) {
+    u32 at = C->pc, sr = C->super; m68k_exception(3, at); push16(0); push32(at); push16(sr ? 0x16 : 0x12);
+    if (C->pc & 1) C->pc &= ~1, C->stopped = 1, C->imask = 7;
+    return 50;
+}
 int m68k_step(void) {
+    if (__builtin_expect(C->pc & 1, 0)) return odd_pc();
     u32 op = f16(), v, a; int ea = op & 63, m = ea >> 3, n = ea & 7, rx = op >> 9 & 7, sz = op >> 6 & 3, c;
     switch (op >> 12) {
     case 0:

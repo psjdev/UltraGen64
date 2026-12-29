@@ -18,6 +18,7 @@
 #endif
 static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return 0; }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 void md_vblank(void) {}
 static u8 got[240][320] __attribute__((aligned(16)));

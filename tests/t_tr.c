@@ -14,6 +14,7 @@ static int quiet;
 static u32 rh(void) { u32 h = 7; for (int i = 0; i < 16; i++) h = h * 31 + cpu68k.r[i]; return h; }
 #define LOGC(P) P("R %06x %d %08x sr %04x in %d irq %d dma %d vs %x\n", (int)cpu68k.pc & 0xffffff, (int)cpu68k.cycles, (int)rh(), (int)m68k_get_sr() & 0xff00, (int)cyc0, (int)cpu68k.irq, (int)vdp.dma_end, vdp.code << 16 | vdp.addr)
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return 0; }
 void md_run68k(s32 cyc0) { jit_run(cyc0); if (!quiet) LOGC(debugf); }
 void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
 static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
