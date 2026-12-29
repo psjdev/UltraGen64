@@ -63,6 +63,8 @@ typedef struct {
     u8  pal_dirty, set_dirty, line_dirty;
     int spr_done;                           // and to where with their sprites
     u32 satcache[80];                       // y, size and link as the chip keeps them
+    int marked;                             // up to which line the marks of the sprites are looked up or read away, see marks()
+    u8  marks, marks_asked;                 // the marks; those that this game asks for
 } vdp_t;
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
@@ -130,6 +132,7 @@ u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 
 u32  vdp_read(u32 a);
+u32  vdp_asks(u32 pc);
 u32 vdp_wait(u32 mask, u32 ago);
 void vdp_write(u32 a, u32 v);
 void vdp_write32(u32 a, u32 v);            // a: data or control port
