@@ -124,6 +124,7 @@ void sram_show(int on);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
+u32  md_code(u32 pc);
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 

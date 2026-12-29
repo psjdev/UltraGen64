@@ -84,6 +84,7 @@ jit_bulk_c
 vdp_wait
 pads_changed
 fast_csb
+dma_steps
 @2080
 z80_interp
 op_ed

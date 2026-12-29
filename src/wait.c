@@ -42,13 +42,26 @@ u32 spy_on(int kind, u32 a, u32 v) {
     return v;
 }
 // what each byte of memory was when the turn first met it
-void spy_ram(u32 a) {
+void spy_ram(u32 a, int set) {
     a &= 0xffff; for (int k = 0; k < W->nlog; k++) if (W->log[k].a == a) return;
     if (spy == 3 || W->nlog >= WAIT_LOG) spy_bad = 1;
-    if (W->nlog < WAIT_LOG + 64) W->log[W->nlog].a = a, W->log[W->nlog++].was = md.ram[a];
+    if (W->nlog < WAIT_LOG + 64) W->log[W->nlog].a = a, W->log[W->nlog].set = set, W->log[W->nlog++].was = md.ram[a];
 }
+// Later on: is what it reads the same? What it only writes may be something else (an interrupt has used the stack below its own
+// place); the turn would write it again.
+static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!W->log[k].set && md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
+static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (W->log[k].set) md.ram[W->log[k].a] = W->log[k].was; }
 static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
 static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
+// The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
+// a register of its own doesn't change what the loop does.
+static __attribute__((noinline)) u32 regs_of(u32 pc) {
+    u32 op = md_code(pc), top = op >> 12, mode = op >> 3 & 7, m = 0x101u << (op >> 9 & 7) | 0x101u << (op & 7);
+    if ((op & 0xfb80) == 0x4880 && mode) return 0xffff;                    // MOVEM
+    if (mode == 6 || (op & 63) == 0x3b || (top && top < 4 && (op >> 6 & 7) == 6)) for (int k = 1; k < 5; k++) m |= 1u << (md_code(pc + k * 2) >> 12);     // an index
+    return m;
+}
+int wait_regs(const wait_t *w) { u32 d = 0; for (int k = 0; k < 16; k++) d |= (w->r[k] != cpu68k.r[k]) << k; return !(d & w->regs); }
 static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
 
 // does a turn go the same way if the status has other bits set, or not set? (it isn't done, only tried)
@@ -60,18 +73,18 @@ static int try(u32 set, u32 clear) {
     W->nlog = nlog; cpu68k = was; return ok;
 }
 // one turn: runs the interpreter, and fills W; as wait_skip()
-static int note(void) {
+static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
-    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; spy_bad = 0; spy = 1; int ram = 0;
+    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0;
     for (int k = 0; ; k++) {
         if (k == WAIT_STEPS) { spy = 0; return 0; }
         if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; ram |= cpu68k.pc >> 23 & 1;
-        STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
+        regs |= regs_of(cpu68k.pc); STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
         if (spy_bad || cpu68k.cycles <= 0 || md.held || cpu68k.stopped || cpu68k.irq > cpu68k.imask) { spy = 0; return spy_bad ? 0 : -1; }
         if (cpu68k.pc == W->pc && same_state()) break;
     }
     spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || !same_memory()) return 0;
-    W->len = len; W->once = ram; W->bits = 0;
+    W->len = len; W->regs = regs; W->once = ram; W->bits = 0;
     for (int k = 0; k < W->nops; k++) if (W->op[k].sort == STATUS) {
         if (cpu68k.cycles <= len) { W->once = 1; return 1; }
         W->bits = try(0xfff7, 0) && try(0, 0xfff7) ? 8 : try(0xfff5, 0) && try(0, 0xfff5) ? 10 : 0; if (!W->bits) { W->len = 0; return 0; } break;
@@ -81,9 +94,10 @@ static int note(void) {
 // 1: up to the next event nothing more can happen here; 0: it isn't such a loop; -1: the clocks ran out first
 int wait_skip(wait_t *w) {
     if (cpu68k.irq > cpu68k.imask || cpu68k.stopped || cpu68k.trace || md.held || md.irq_late) return -1;
-    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && same_state() && same_memory();     // else it is noted anew
+    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && wait_regs(w) && w->othersp == cpu68k.othersp && w->sr == m68k_sr() && same_input();     // else it is noted anew
     if (!full) { int v = note(); if (v <= 0) return v; }
     s32 left = cpu68k.cycles, len = w->len; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
+    if (full && left > len) write_again();
     for (; left > len; left -= len) {
         // a turn in full, until the controllers have been asked often enough
         if (w->bits && live) full = 1;
