@@ -1,0 +1,45 @@
+# A version in releases/ that has no tag yet becomes a release as soon as it is on main. In a pull request the same is tried, without
+# publishing anything. CONTRIBUTING.md, "Making a release", says how a version gets there.
+name: release
+on:
+  push: { branches: [main], paths: ["releases/**"] }
+  pull_request: { paths: ["releases/**", ".github/workflows/release.yml", ".github/actions/**", "tools/release.py"] }
+  workflow_dispatch:     # on main; after a failure, "Re-run failed jobs" on that run is better, it still has the files that were checked
+permissions: { contents: read }
+concurrency: { group: "release-${{ github.ref }}", cancel-in-progress: false }
+jobs:
+  check:
+    name: build again and compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs: { version: "${{ steps.check.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: tests/no_games.sh
+      - run: tests/pc.sh
+      - uses: ./.github/actions/libdragon
+      - id: check
+        run: python3 tools/release.py check /tmp/release/files
+      - if: steps.check.outputs.version != ''
+        run: cat /tmp/release/files.md >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.check.outputs.version != ''
+        uses: actions/upload-artifact@v7
+        with: { name: release, path: /tmp/release }
+  publish:
+    name: publish
+    needs: check
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: release }
+      - run: cd files && sha256sum -c SHA256SUMS
+      # makes the tag too; the files are uploaded to a draft first, so the release is never there without them
+      - run: gh release create "$VERSION" files/* --target "$GITHUB_SHA" --title "UltraGen64 $VERSION" --notes-file files.md $([[ $VERSION == *-* ]] && echo --prerelease)

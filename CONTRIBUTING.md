@@ -3,7 +3,7 @@
 ## How changes get in
 
 `main` always works. Every change comes on a branch of its own, or from a fork, as a pull request to `main`. The checks must
-pass, and it is merged as one commit (squash). Releases are tags like `v0.1.0` with the ROM attached.
+pass, and it is merged as one commit (squash). Releases are tags like `v0.1.0` with the ROM attached, see "Making a release".
 
 A branch is named after what it does, in a few words with hyphens, behind one of these:
 
@@ -13,6 +13,7 @@ A branch is named after what it does, in a few words with hyphens, behind one of
 | `feature/` | something new | `feature/debug-tools` |
 | `perf/` | the same, faster | `perf/chase-hq-2` |
 | `docs/` | text and the website only | `docs/branch-names` |
+| `release/` | a new version, see "Making a release" | `release/v0.2.5` |
 
 ## House rules
 
@@ -32,9 +33,10 @@ A branch is named after what it does, in a few words with hyphens, behind one of
 | `tests/n64.sh` | the N64 build against the PC build, and 120,000 random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | the screen after a crash: 16 ways to crash, and what its log says | libdragon, ares, Xvfb |
 | `tests/no_games.sh` | no cartridge images in the repository | |
+| `tests/release.sh` | that `tools/release.py` refuses a version that isn't complete | Python 3 |
 | `tools/prof.sh` | where the time of a frame goes, by function | ares with `tools/ares.patch` |
 
-GitHub runs `tests/pc.sh` and `tests/no_games.sh` on every pull request and builds the ROM; `tests/n64.sh` and `tests/crash.sh` are run by hand.
+GitHub runs `tests/pc.sh`, `tests/no_games.sh` and `tests/release.sh` on every pull request and builds the ROM; `tests/n64.sh` and `tests/crash.sh` are run by hand.
 
 The processor's caches decide most of the speed. An unrelated change can move code and cost or gain several percent, so
 measure more than one game. `src/hot.txt` sets the order of the functions. It is the result of a search over recordings of
@@ -42,3 +44,28 @@ what runs in about 180 games, and `@N` lines in it hold the places when somethin
 have grown or shrunk, `tools/places/again.sh` puts all of them back to the places that the search found (`places.txt`). After larger changes the
 search can be run again: record with the patched ares (`N64_LINES`), then `tools/places/units.py`, `search.cpp` and
 `layout.py`, whose first lines say how.
+
+## Making a release
+
+No version goes out before the whole library of games has been played with it, however small the change. The games can't be on GitHub,
+so the run happens on a PC that has them, and GitHub checks that what it publishes is what was played. A release is a pull request with
+two files, and merging it publishes the release. For version `v0.2.5`:
+
+1. `tools/release.py rom v0.2.5`, on a new branch `release/v0.2.5` from `main`. It builds the ROMs with that version in them into `build/v0.2.5/`, and writes
+   their SHA-256 into `releases/v0.2.5.json`. Open the pull request with that file: GitHub builds the ROMs again and says whether it
+   gets the same ones, before hours go into the run. The check stays red until the next steps are done.
+   libdragon has to be in `/opt/libdragon` for that, because its place gets into the ROM.
+2. Run `tests/n64.sh` and `tests/crash.sh`, and play the whole library with the ROMs from `build/v0.2.5/`. The result is a table with a
+   row for each game; `tools/release.py` says at its top what must be in it.
+3. `tools/release.py record v0.2.5 TABLE GAMES`, with the folder of the games. It refuses the table if a game has no row or was played
+   with other ROMs. Only the counts go into the repository, no list of files.
+4. Write what is new, and the known gaps, into `releases/v0.2.5.md`.
+5. When the check is green, its page shows the text of the release. Merging makes the tag and publishes `ultragen64.z64`, GENBENCH60
+   for both consoles, `pack.py` and their sums, with the counts and the list of changes below the notes.
+
+If something in the emulator changes on `main` before the merge, the ROMs differ and the version is refused; start again at 1. Versions
+with a hyphen, like `v0.3.0-beta.1`, are published as pre-releases.
+
+When publishing itself fails after the merge, choose "Re-run failed jobs" on that run's page: it still has the files that were checked.
+Starting "release" on `main` by hand builds what is on `main` then, and works only while the emulator hasn't changed since. To take a
+release back, delete it on GitHub but keep its tag. Without the tag it would be published again.
