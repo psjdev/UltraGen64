@@ -31,6 +31,7 @@ flowchart LR
 
 - `src/hot.txt` lists the functions in order of importance. The linker puts them in that order at the start of the cache.
 - Translated code stays out of the part where the most important ones are. The gaps are used for code that was found ahead of time and may never run.
+- When pictures get full, a timer looks where the processor is, and the busiest translated code is moved together, so that no part of it pushes out another.
 - The 68000's registers and the video chip's state have a fixed place in the data cache. Games use the start and the end of their 64 KB most, so the middle was chosen.
 
 :::warning[Measure more than one game]
