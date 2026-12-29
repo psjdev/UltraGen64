@@ -159,7 +159,10 @@ static void show(void) {
     VI(12) = 1024; VI(13) = 1024; VI(6) |= 1; VI(0) = 0x3000 | 2 << 8 | 2;
 }
 static void wait_for_a_button(void) {
-    u32 was = ~0; for (;;) { u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.raw; } if (now & ~was) return; was = now; wait_ms(10); }
+    int hit = 0; for (u32 was = ~0;;) {      // and until it's let go: libdragon's pages would take it for the next one
+        u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.raw; }
+        if (now & ~was) hit = 1; if (hit && !now) return; was = now; wait_ms(10);
+    }
 }
 
 // ---- in the log ----
