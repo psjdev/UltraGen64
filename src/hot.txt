@@ -3,6 +3,7 @@ z80_entry
 now_mclk
 word
 colors
+@7776
 fast_w
 fast_l
 fast_cmd

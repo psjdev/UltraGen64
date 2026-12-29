@@ -371,6 +371,7 @@ int jit_row_c(u32 d) {
         }
         queue_write(); data_w(*s++); if (!--c) c = per, cpu68k.cycles -= clocks;
     }
+    if (jit_x[8] == (u32)fast_late) jit_x[8] = jit_x[10];       // (it goes on in the middle of the stretch)
     cpu68k.cycles += all; *from += words * 2; return 1;
 }
 #endif

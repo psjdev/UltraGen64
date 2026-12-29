@@ -72,7 +72,8 @@ void m68k_reset(void) {
     for (int i = 0; i < 16; i++) C->r[i] = 0;
     C->super = 1; C->trace = 0; C->imask = 7; C->stopped = 0; C->irq = 0; C->othersp = 0;
     m68k_set_ccr(0);
-    SP = r32(0) & 0xffffff; C->pc = r32(4);
+    SP = r32(0); if ((s32)(SP ^ SP << 1) < 0) SP &= 0xffffff;       // (the upper byte stays, FIFA Soccer compares it; the translator can't have 40 to BF there)
+    C->pc = r32(4);
 }
 
 int m68k_ea_cycles(int ea, int sz) {
