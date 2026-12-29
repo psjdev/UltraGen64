@@ -17,7 +17,7 @@ static const board_t boards[] = {
     { "T-120106", 0, 0, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x168b, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x165e, CODE, 8, 15, 0x7ff }, { "T-120096", 0, 0, CODE, 8, 15, 0x7ff }, { "T-120146", 0, 0, CODE, 16, 63, 0x1fff },
     { "00000000", 0xfffffffc, 0x168b, CODE, 0, 0, 0 }, { "00000000", 0xfffffffc, 0x165e, CODE, 0, 0, 0 }, { "T-120066", 0, 0, CODE, 0, 0, 0 }, { "T-123456", 0, 0, CODE, 0, 0, 0 }, { "XXXXXXXX", 0, 0xdf39, CODE, 0, 0, 0 },
 };
-static int sockets; static u32 file_end; int cart_wire; eeprom_t ee;
+static int sockets; static u32 file_end; int cart_wire; eeprom_t ee; u32 cart_quiet;       // below this address a write does nothing
 #define wire cart_wire
 static __attribute__((noinline)) void line(int scl, int sda) { ee_line(scl, sda); }
 static int ee_out(void) { return ee.phase == IDLE ? ee.sda : ee.out; }
@@ -104,6 +104,7 @@ void mdcart_init(void) {
     md.save_bytes = ee.bits ? ee.mask + 1 : 0;
     if (want && md.sram) { md.sram_start = s & 0xfffffe; md.sram_end = e | 1; }
     if (!wire && !want) md.sram = 0;
+    cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
     // hidden behind ROM until the game asks, unless there is no ROM
     md.sram_show0 = want && (md.sram_start > file_end || SERIAL("T-172026") || SERIAL("T-172116")) && !NAME("SONIC THE HEDGEHOG 3");
     if (want && md.sram_start < md.rom_size && md.sram_start < 0x400000) md.covered = malloc(md.sram_end - md.sram_start + 1);

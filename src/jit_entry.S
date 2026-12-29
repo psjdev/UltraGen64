@@ -598,9 +598,9 @@ fast_out:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-9:  lui AT, %hi(jit_c_sh)
-    b slow_in
-    addiu AT, AT, %lo(jit_c_sh)
+9:  j jit_sh_cart
+    nop
+    nop
 jit_s_sw:
     FAST_IN 0xfffc, "usw $3, 0($2)"
     lw a0, X_VAL(sp)
@@ -664,10 +664,25 @@ jit_s_sw:
     FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
 
     .section .text.jit_cold, "ax", @progbits
-jit_sb_cart:                    # an EEPROM on the cartridge? (v0: the upper byte of the address less 1)
-    addiu v0, v0, -(0x20 - 1)
-    sltiu v0, v0, 0x18
-    beqz v0, 1f
+    .macro QUIET                    # a write to the cartridge's ROM: nothing happens (cart_quiet in cart.c)
+    lw v0, X_ADDR(sp)
+    lui AT, %hi(cart_quiet)
+    lw AT, %lo(cart_quiet)(AT)
+    sll v1, v0, 8
+    srl v1, v1, 8
+    sltu AT, v1, AT
+    beqz AT, 1f
+    srl v1, v1, 20
+    li v0, 1
+    j fast_out
+    lw fp, CYC(sp)
+1:
+    .endm
+jit_sb_cart:
+    QUIET
+    addiu v1, v1, -2                # an EEPROM?
+    sltiu v1, v1, 2
+    beqz v1, 1f
     nop
     jal fast_csb
     addiu a0, sp, X_ADDR
@@ -676,6 +691,11 @@ jit_sb_cart:                    # an EEPROM on the cartridge? (v0: the upper byt
 1:  lui AT, %hi(jit_c_sb)
     j slow_in
     addiu AT, AT, %lo(jit_c_sb)
+jit_sh_cart:
+    QUIET
+    lui AT, %hi(jit_c_sh)
+    j slow_in
+    addiu AT, AT, %lo(jit_c_sh)
     .section .text.jit_cold, "ax", @progbits
 # TLB trap: copied to 0x80000000. Memory without a mapping is the Genesis' I/O.
     .globl jit_vec_tlb, jit_vec_tlb_end

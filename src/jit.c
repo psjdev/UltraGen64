@@ -1705,7 +1705,7 @@ int jit_wait_c(u32 pc) {
     int slot = k % TURNS; wait_t *w = &turn[slot < 6 ? slot : slot + 2].w;      // (6 and 7 would push cpu68k and what lies beside it out of the cache)
     int known = w->pc == pc && w->len;
     if (known && c <= w->len) return 0;
-    if (!known || memcmp(w->r, cpu68k.r, sizeof r)) {
+    if (!known || !wait_regs(w)) {
         if (was != pc || r[0] != cpu68k.r[0] || memcmp(r, cpu68k.r, sizeof r)) {
             was = pc; memcpy(r, cpu68k.r, sizeof r);
             // asked for nothing, over and over: the game works here too, and asking costs more than what was ever left out

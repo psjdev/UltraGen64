@@ -113,18 +113,21 @@ void z80_area_w(u32 a, u32 v) {
     else if (a < 0x6100) set_bank(v);
     else if (a >= 0x7f00) { if (a & 0x10) psg_write(now_mclk(), v); else vdp_write(a & 0x1f, v * 0x101); }
 }
+u32 md_code(u32 pc) {           // a word of the program, without any traces
+    pc &= 0xfffffe; if (pc >= 0xe00000) return md.ram[pc & 0xffff] << 8 | md.ram[(pc + 1) & 0xffff];
+    const u8 *w = pc < 0x400000 ? md.win[pc >> 19] : 0; return w ? w[pc & 0x7ffff] << 8 | w[(pc & 0x7ffff) + 1] : 0xffff;
+}
 // the word behind the instruction that is at work, which the 68000 has fetched already
 static u32 last_word(void) {
     if (md.stepping == 2) return md.seen;       // a read done again by wait.c
 #ifdef N64
     if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)
 #endif
-    u32 pc = cpu68k.pc & 0xfffffe; if (pc >= 0xe00000) return md.ram[pc & 0xffff] << 8 | md.ram[(pc + 1) & 0xffff];
-    const u8 *w = pc < 0x400000 ? md.win[pc >> 19] : 0; return w ? w[pc & 0x7ffff] << 8 | w[(pc & 0x7ffff) + 1] : 0xffff;
+    return md_code(cpu68k.pc);
 }
 u32 bus_r8(u32 a) {
     a &= 0xffffff;
-    if (a >= 0xe00000) { if (spy & 1) spy_ram(a); return md.ram[a & 0xffff]; }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a, 0); return md.ram[a & 0xffff]; }
     if (md.sram_on && a - md.sram_start <= md.sram_end - md.sram_start) { spy_bad = 1; return md.sram[(a - md.sram_start) & 0xffff]; }
     if (a < 0x400000) { const u8 *w = md.win[a >> 19]; if (w) return w[a & 0x7ffff]; spy_bad = 1; return mdcart_r8(a); }
     if (spy) return spy_on(0, a, 0);
@@ -143,7 +146,7 @@ u32 bus_r8(u32 a) {
 #endif
 u32 bus_r16(u32 a) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) { if (spy & 1) spy_ram(a), spy_ram(a + 1); return BE16(md.ram + (a & 0xffff)); }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a, 0), spy_ram(a + 1, 0); return BE16(md.ram + (a & 0xffff)); }
     if (a < 0x400000 && !(md.sram_on && a >= md.sram_start && a <= md.sram_end)) { const u8 *w = md.win[a >> 19]; if (w) return BE16(w + (a & 0x7ffff)); spy_bad = 1; return mdcart_r8(a) << 8 | mdcart_r8(a + 1); }
     if (spy && a >= 0x400000) return spy_on(2, a, 0);
     if (a >= 0xc00000) return vdp_read(a & 0x1f);
@@ -165,7 +168,7 @@ __attribute__((noinline, cold)) void sram_show(int on) {
 }
 void bus_w8(u32 a, u32 v) {
     a &= 0xffffff;
-    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a); md.ram[a] = v; return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1); md.ram[a] = v; return; }
     if (spy && a >= 0x400000) { spy_on(1, a, v); return; }
     if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19]) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
     if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; return; }
@@ -181,7 +184,7 @@ void bus_w8(u32 a, u32 v) {
 }
 void bus_w16(u32 a, u32 v) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a), spy_ram(a + 1); md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1), spy_ram(a + 1, 1); md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
     if (spy && a >= 0x400000) { spy_on(3, a, v); return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v); return; }
     if (a < 0x400000 && !md.sram_on && a >= 0x200000) { spy_bad = 1; mdcart_w(a, v, 2); return; }
