@@ -118,7 +118,7 @@ u32 md_code(u32 pc) {           // a word of the program, without any traces
     const u8 *w = pc < 0x400000 ? md.win[pc >> 19] : 0; return w ? w[pc & 0x7ffff] << 8 | w[(pc & 0x7ffff) + 1] : 0xffff;
 }
 // the word behind the instruction that is at work, which the 68000 has fetched already
-static u32 last_word(void) {
+static __attribute__((noinline)) u32 last_word(void) {
     if (md.stepping == 2) return md.seen;       // a read done again by wait.c
 #ifdef N64
     if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)

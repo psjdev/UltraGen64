@@ -208,6 +208,35 @@ static u32 dma_time(u32 n, int kind) {
         n -= (u64)(end - t) * per / MCLK_LINE; t = end;
     }
 }
+// every other word, or down a column of cells: returns how many were done before the address starts again at 0
+static __attribute__((noinline)) u32 dma_steps(const u8 *p, u32 run, u32 inc) {
+    u32 a = V->addr, m = (0x10000 - a + inc - 1) / inc; if (run > m) run = m;
+    u32 all = run * inc; if (all > 0x10000 - a) all = 0x10000 - a;
+    if (in_display && a < hs_base + 1024 && a + all > hs_base) before_change(S_HS);
+    if (in_display && a < sat_base + 640 && a + all > sat_base) sprites_before();
+    TOUCH(); dirty(a, all); u8 *to = vram + a; u32 n = run;
+#ifdef N64
+    // A line of the cache for each word would be read and written back for two bytes: past the cache, then. (Racing games turn
+    // a picture on its side like that, thousands of words of it.)
+    if (inc >= 16 && !(inc & 15)) {
+        u8 *line = (u8 *)((u32)to & ~15);
+        #define PAST(at) (*(volatile u16 *)((u32)(at) | 0x20000000))
+        #define LEAVE(at) asm volatile("cache 0x15, 0(%0)" :: "r"(at))
+        for (; n >= 4; n -= 4, p += 8, to += inc * 4, line += inc * 4) {
+            u64 v = ((struct { u64 v; } __attribute__((packed)) *)p)->v; LEAVE(line); LEAVE(line + inc); LEAVE(line + inc * 2); LEAVE(line + inc * 3);
+            PAST(to) = v >> 48; PAST(to + inc) = v >> 32; PAST(to + inc * 2) = v >> 16; PAST(to + inc * 3) = v;
+        }
+        for (; n; n--, p += 2, to += inc, line += inc) { LEAVE(line); PAST(to) = *(u16 *)p; }
+    }
+#endif
+    for (; n >= 4; n -= 4, p += 8, to += inc * 4) {
+        u16 a = ((u16 *)p)[0], b = ((u16 *)p)[1], c = ((u16 *)p)[2], d = ((u16 *)p)[3];
+        *(u16 *)to = a; *(u16 *)(to + inc) = b; *(u16 *)(to + inc * 2) = c; *(u16 *)(to + inc * 3) = d;
+    }
+    for (; n; n--, p += 2, to += inc) *(u16 *)to = *(u16 *)p;
+    if (a < sat_base + 640 && a + all > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
+    V->addr += run * inc; return run;
+}
 static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
@@ -225,7 +254,8 @@ static void dma_68k(void) {
             TOUCH(); dirty(a, run * 2); vram_copy(a, p, run * 2);
             if (a < sat_base + 640 && a + run * 2 > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
             V->addr += run * 2;
-        } else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
+        } else if (p && tgt == 1 && inc && !(inc & 1) && !(V->addr & 1)) run = dma_steps(p, run, inc);
+        else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
         n -= run; src = (src & 0xfe0000) | ((src + run * 2) & 0x1ffff);
     }
     src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;

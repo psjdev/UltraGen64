@@ -55,7 +55,7 @@ static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->l
 static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
 // The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
 // a register of its own doesn't change what the loop does.
-static u32 regs_of(u32 pc) {
+static __attribute__((noinline)) u32 regs_of(u32 pc) {
     u32 op = md_code(pc), top = op >> 12, mode = op >> 3 & 7, m = 0x101u << (op >> 9 & 7) | 0x101u << (op & 7);
     if ((op & 0xfb80) == 0x4880 && mode) return 0xffff;                    // MOVEM
     if (mode == 6 || (op & 63) == 0x3b || (top && top < 4 && (op >> 6 & 7) == 6)) for (int k = 1; k < 5; k++) m |= 1u << (md_code(pc + k * 2) >> 12);     // an index
@@ -73,7 +73,7 @@ static int try(u32 set, u32 clear) {
     W->nlog = nlog; cpu68k = was; return ok;
 }
 // one turn: runs the interpreter, and fills W; as wait_skip()
-static int note(void) {
+static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
     begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0;
     for (int k = 0; ; k++) {
