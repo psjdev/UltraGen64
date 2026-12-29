@@ -44,8 +44,8 @@ The first 120 bytes of the work RAM hold the part, the picture's number and the 
 | sound and sync | a steady 440 Hz from the FM chip, the tone generator or the sample channel, so that crackles, wobble and a wrong pitch stand out; once a second a flash with a beep. Moving the beep until both seem to come at once measures a delay |
 
 On the N64, B is the A of the Genesis, A the B, and R or C-down the C. With `debug.z64` GENBENCH60 also sees the N64's own load: the
-sliders then stop when the N64 leaves out pictures, the long run notes pictures and sounds that came too late, and the pages name
-the N64's buttons. With `ultragen64.z64`, and on a Genesis, they only see the 68000 being late.
+sliders then stop when the N64 leaves out pictures, the long run notes pictures and sounds that came too late (from its
+second round on), and the pages name the N64's buttons. With `ultragen64.z64`, and on a Genesis, they only see the 68000 being late.
 
 If the 68000 stops with an exception, in the tour or in a tool, a red page names it, with the test, the picture, the address and the registers.
 

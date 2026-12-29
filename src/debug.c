@@ -184,7 +184,7 @@ static COLD void next_span(int k, int was) {       // k: the part, from TENS: te
     if (was < 0) { budget = TICKS_PER_SECOND / (md.pal_tv ? 50 : 60); from_zero(); show_page(METERS); }
     else { if (at >= 0 && span.n > 15) print(&span, was < TENS), row[at] = span; join(&all, &span); if (k < TENS || k >= TOOL) clear(&before, 0); else join(&before, &span); }     // (a few pictures are the way from one page to another)
     at = k < ROWS ? k : k >= TENS && k < TOOL ? (k - TENS) % ROWS : -1; clear(&span, k < TENS ? k + 1 : k - TENS);
-    hidden = k >= TOOL && k != TOOL + 4; over_on = page != OFF && !hidden;        // GENBENCH60's tools have something to say at that place, but for the long run; Z brings the meters back
+    hidden = k >= TOOL && k != TOOL + 4; over_on = page != OFF && !hidden;        // GENBENCH60's tools have something to say at that place, but for the tests of the long run; Z brings the meters back
 }
 static COLD void wrong(const u32 *d, int late, const pic_t *p) { span.repeated += d[0]; span.out += d[1]; span.gaps += d[2]; span.late += late > 0; span.flushes += p->flushed; span.packs += p->packed; }
 static COLD void press(int z) {
@@ -201,7 +201,8 @@ void debug_picture(u32 no, u32 used, int late, int store, const u32 *count, u8 *
     if (p->counts) { span.n++; if (longest(p) > longest(&span.slow)) span.slow = *p; if (p->cpu > span.cpu) span.cpu = p->cpu; if (p->rsp > span.rsp) span.rsp = p->rsp; if (p->rdp > span.rdp) span.rdp = p->rdp; }
     int bench = *(u32 *)ram == 0x42454e43, k = bench ? ram[5] : TENS + no / (md.pal_tv ? 500 : 600), counts = 1; u16 *m = bench ? box(ram) : 0;
     static u16 frame; u16 f = *(u16 *)(ram + 6); int anew = bench && !m && !k && !key && f < frame; frame = f;      // (the title says 0 like the first part, but begins to count anew with that)
-    if (m) { if (m[1] >> 8) k = TOOL + (m[1] >> 8); if (m[1] & 1) counts = 0; anew = m[2] != reset; reset = m[2]; }
+    static int tools; if (m) { if (m[1] >> 8) k = TOOL + (m[1] >> 8) + (m[1] & 2) * 8; if (m[1] & 1) counts = 0; anew = m[2] != reset || (!tools && !at); reset = m[2]; }      // (2: a page, not a test; from the title nothing is kept)
+    tools = m != 0;
     if (anew) counts = 0, join(&all, &span), clear(&before, 0), clear(&span, span.nr);
     if (k == 8 && (key == 16 || key == TOOL + 8)) k = TOOL + 8;      // (the results after the last part say 8 too)
     if (k != key) { if (bench | key < 0) counts = 0; next_span(k, key); key = k; }

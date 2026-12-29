@@ -34,13 +34,13 @@ On the N64 the first loop may leave out a few pictures: the tools and their copi
 
 ## Self-check
 
-38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 2,592 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way. On a European console with 50 pictures a second, whatever depends on that says 50HZ instead of PASS or FAIL.
+38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 2,592 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way. On the N64 that is the first loop of each test, so with `debug.z64` a few pictures may count as left out or repeated there. On a European console with 50 pictures a second, whatever depends on that says 50HZ instead of PASS or FAIL.
 
 FAIL is not always something a game would notice. It is a place where the emulator is known to be different.
 
 ## Long run
 
-Checks and tests, round after round, in another order each time. What an emulator always does differently is the self-check's business; here the first round is the measure, and an error is what comes out differently later on, or a picture that the 68000 finishes late in any round. With `debug.z64`, pictures that the N64 leaves out or repeats count from the second round on. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
+Checks and tests, round after round, in another order each time. What an emulator always does differently is the self-check's business; here the first round is the measure, and an error is what comes out differently later on, or a picture that the 68000 finishes late in any round. With `debug.z64`, pictures that the N64 leaves out or repeats and gaps in the sound count from the second round on. The first error stays on the screen with its round, test and kind, and is kept in the cartridge's battery memory, so it survives a crash or somebody switching off. The menu shows it.
 
 ## Load sliders
 

@@ -50,7 +50,8 @@ static void hold(void) {
     if (out.part == 9) { CTRLL = 0x40020010; DATA = 200; }
     if (out.part == 14) { hlist = (const u16 *)t_clist[(t_tick_ - 1) & 1]; hskip = 54; dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; CTRLL = 0x40020010; DATA = 198; }
 }
-static void out_of(u16 hit) { again = hit & C_; stopped = 0; leave_(); }
+static void keep(int save);
+static void out_of(u16 hit) { again = hit & C_; stopped = 0; if (tool == 4) keep(1); leave_(); }
 // Before the wait for the blank, when it costs the test nothing: START stops and goes on, B shows one more picture, C starts the test again, A leaves it
 void control(void) {
     mail.state = tool << 8 | (stopped != 0); listen(); if (!can) return;
@@ -98,14 +99,14 @@ static void fm_tone(int c, u16 f, int block, u8 level, u8 pan) {      // one ope
 static void psg(int c, u16 period, u8 quiet) { TONES = 0x80 | c << 5 | (period & 15); if (c < 3) TONES = period >> 4 & 63; TONES = 0x90 | c << 5 | quiet; }
 
 // ---- pages of text: plain ground, PASS in green, FAIL in red
-static u16 press(void) { next(); listen(); mail.state = tool << 8; return pad & ~padold; }        // the buttons that went down
+static u16 press(void) { next(); listen(); mail.state = tool << 8 | 2; return pad & ~padold; }        // the buttons that went down
 // the N64's pad has other names: its B is the A of the Genesis, its A the B, and R the C (src/main.c)
 static void a_menu(int y) { put(1, y, n64 ? "B: MENU" : "A: MENU", WHITE); }
 static void curtain(void) {     // takes away whatever was there: results have the free tiles, the scroll table or the table in RAM in them. Interrupts are on again, as after a part of the tour
     reg(0, 4); handler(hint); SR(0x2300); for (int i = 0; i < 448; i++) t_hs[i] = 0; for (int i = 0; i < 40; i++) t_vs[i] = 0; for (int i = 0; i < 1800; i++) t_buf[i] = 0;
     shown = 1; dark(); fill(FREE, 0x1000, 0); busy(); SR(0x2300);
 }
-static void page(const char *title, int kind) {
+static void page(const char *title, int kind) { mail.state = tool << 8 | 2;
     rows = 2; can = 0; stopped = 0; tool = kind; pick = PARTS; pad = 0xff; curtain(); clear(18); res_t first = out.r[0]; static res_t none; begin(0, title); out.r[0] = first; res = &none; none.max = 0; reg(7, 16); line_(1, "", PRIO); text(WIN, 1, 1, "GENBENCH60", PRIO); text(WIN, 13, 1, title, PRIO); press(); press();
     static const u16 tint[4] = { 0x0c0, 0x4e6, 0x22e, 0x88e }; CTRL = 0x8f02;
     for (int i = 0; i < 2; i++) { u32 a = 0xc0000000 + ((i ? 16ul : 48ul) * 2 << 16); CTRLL = a + (12ul * 2 << 16); DATA = tint[i * 2]; CTRLL = a + (15ul * 2 << 16); DATA = tint[i * 2 + 1]; CTRLL = a + (2ul << 16); DATA = 0; }
