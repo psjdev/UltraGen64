@@ -23,6 +23,16 @@ $(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o
 $(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 $(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 $(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
+# with meters on the screen, see src/debug.c: some files are built again for it, and it stands around some functions of the others
+DEBUGGED = main lines z80jit jit
+WRAPPED = z80_run bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init
+$(BUILD_DIR)/debug/src/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CFLAGS) -DDEBUG $(if $(filter-out main,$*),-DSPIKE) -o $@ $<
+$(BUILD_DIR)/debug.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(foreach f,src/main $(filter-out src/fmref src/render_ref,$(basename $(MACHINE))),$(if $(filter $(DEBUGGED),$(notdir $f)),debug/)$f)) $(RCP) $(BUILD_DIR)/src/debug.o
+$(BUILD_DIR)/debug.elf: LDFLAGS += $(patsubst %,--wrap=%,$(WRAPPED))
+debug.z64: N64_ROM_TITLE = "UltraGen64 debug"
+debug.z64: N64_ROM_SAVETYPE = sram256k
 report.z64: N64_ROM_TITLE = "UltraGen64 report"
 genprof.z64: N64_ROM_TITLE = "UltraGen64"
 ultragen64.z64: N64_ROM_TITLE = "UltraGen64"

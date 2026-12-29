@@ -25,6 +25,7 @@ const sidebars: SidebarsConfig = {
     'speed',
     'results',
     'testing',
+    'meters',
     'known-gaps',
     'building',
     'glossary',

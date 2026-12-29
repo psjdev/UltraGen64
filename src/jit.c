@@ -1954,3 +1954,6 @@ void jit_go(void) {
     }
 }
 __attribute__((noinline)) void jit_hot_end(void) { asm volatile(""); }       // see src/hot.txt
+#ifdef DEBUG            // src/debug.c
+u32 jit_code_left(void) { return (u8 *)code_end - (u8 *)code_base - jit_code_used(); }
+#endif

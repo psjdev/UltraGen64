@@ -107,6 +107,9 @@ Needs [libdragon](https://github.com/DragonMinded/libdragon), preview branch (39
     make ultragen64.z64
     python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
 
+`make debug.z64` builds the same with meters on the TV: how busy the three chips are, what the slowest pictures spent their time
+on, pictures shown twice and gaps in the sound. Z switches them; `docs/content/meters.md` explains them.
+
 `bench/Makefile` names what the test game needs. `tests/pc.sh` checks a change on the PC, without libdragon.
 
 ## License
