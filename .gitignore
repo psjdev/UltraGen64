@@ -11,6 +11,7 @@ build/
 *.srm
 !bench/bench.bin
 !tests/sprites/marks.bin
+!tests/sprites/waits.bin
 
 # notes and settings of coding assistants stay on your own machine
 CLAUDE.md
