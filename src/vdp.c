@@ -32,9 +32,10 @@ void vdp_reset(void) {
 }
 #include "vdp_queue.h"
 u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
+static u8 cols_new;         // the column scrolls have changed since they were noted
 void vdp_frame_start(void) {
     frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
-    V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = 1; in_display = 1;
+    V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = cols_new = 1; in_display = 1;
     frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) & 6) == 6 ? 1 | V->odd << 1 : 0; frame->field = R(12) & 2 ? 1 + V->odd : 0;
 }
 static int set_now;        // the plane tables in use
@@ -66,11 +67,11 @@ void vdp_catch_up(int upto) {
         cells = H40 ? 40 : 32; wx = (R(17) & 0x1f) * 2; wy = (R(18) & 0x1f) * 8; if (wx > cells) wx = cells;
     }
     t.pal = frame->npals - 1;
-    if (t.flags & LF_COLS) { int k = frame->ncols; t.cols = k; frame->ncols++;
-        if (frame->interlace) for (int c = 0; c < 40; c++) frame->cols[k][c] = half(V->vsram[c]); else memcpy(frame->cols[k], V->vsram, 80); }
+    if (t.flags & LF_COLS) { int k = frame->ncols; if (!cols_new) t.cols = k - 1; else { t.cols = k; frame->ncols++; cols_new = 0;
+        if (frame->interlace) for (int c = 0; c < 40; c++) frame->cols[k][c] = half(V->vsram[c]); else memcpy(frame->cols[k], V->vsram, 80); } }
     int hm = R(11) & 3; u32 va = V->vsram[0], vb = V->vsram[1]; if (frame->interlace) { va = half(va); vb = half(vb); }
     for (; l < upto; l++) {
-        line_t *o = &frame->line[l]; *o = t;
+        line_t *o = &frame->line[l]; CLAIM(o); *o = t;
         u32 h = hs_base + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4);
         o->hs_a = -VR16(h) & wm; o->hs_b = -VR16(h + 2) & wm;
         o->vs_a = va + l; o->vs_b = vb + l;
@@ -142,11 +143,6 @@ extern u64 vram_dirty; extern u8 copying; void draw_sync(void);
 #define DIRTY(a)
 #endif
 // Whole cache lines are claimed without reading them from memory first.
-#ifdef N64
-#define CLAIM(p) asm volatile("cache 0x0d, 0(%0)" :: "r"(p) : "memory")
-#else
-#define CLAIM(p)
-#endif
 static void vram_set(u32 a, u8 b, u32 n) {
     u64 v = b * 0x0101010101010101ull; for (; n && a & 15; n--) vram[a++] = b;
     for (; n >= 16; n -= 16, a += 16) { u64 *d = (u64 *)(vram + a); CLAIM(d); d[0] = v; d[1] = v; }
@@ -157,11 +153,15 @@ static void vram_copy(u32 a, const u8 *p, u32 n) {
     if (!(((u32)p ^ a) & 7)) {
         for (; n && a & 15; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
         for (; n >= 16; n -= 16, a += 16, p += 16) { u64 *d = (u64 *)(vram + a), x = ((u64 *)p)[0], y = ((u64 *)p)[1]; CLAIM(d); d[0] = x; d[1] = y; }
-        for (; n; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
-        return;
+    } else {                    // a source at another place in its 8 bytes: read with ldl and ldr
+        typedef struct { u64 v; } __attribute__((packed)) any64;
+        for (; n && a & 15; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
+        for (; n >= 16; n -= 16, a += 16, p += 16) { u64 *d = (u64 *)(vram + a), x = ((any64 *)p)[0].v, y = ((any64 *)p)[1].v; CLAIM(d); d[0] = x; d[1] = y; }
     }
-#endif
+    for (; n; n -= 2, a += 2, p += 2) *(u16 *)(vram + a) = *(u16 *)p;
+#else
     memcpy(vram + a, p, n);
+#endif
 }
 static void dirty(u32 a, u32 n) { if (n) for (u32 k = a >> 10; k <= (a + n - 1) >> 10; k++) DIRTY(k << 10); }
 static inline void vram_w16(u32 a, u32 v) {
@@ -174,14 +174,14 @@ static inline void vram_w16(u32 a, u32 v) {
 static __attribute__((noinline)) void color(int i, u32 v) {
     V->cram[i] = v; if (!in_display) return;
     before_change(S_NOW); int n = frame->nchanges; if (n == MAXCHANGE) return;
-    V->pal_dirty = 1; frame->change[n].pal = frame->npals; frame->change[n].i = i; frame->change[n].v = v; frame->nchanges = n + 1;
+    frame->change[n] = (V->pal_dirty ? 0 : CHANGE_NEW) | CHANGE(i, v); V->pal_dirty = 1; frame->nchanges = n + 1;
 }
 static inline void queue_write(void) { if (in_display && R(1) & 0x40) queue_put(H40 != 0, (V->code & 15) == 1); }
 static void data_w(u32 v) {
     switch (V->code & 15) {
     case 1: vram_w16(V->addr, v); break;
     case 3: { int i = V->addr >> 1 & 63; v &= 0xeee; if (V->cram[i] != v) color(i, v); break; }
-    case 5: { int i = V->addr >> 1 & 63; if (i < 40 && V->vsram[i] != (v & 0x7ff)) { before_change(S_VS); V->vsram[i] = v & 0x7ff; } break; }
+    case 5: { int i = V->addr >> 1 & 63; if (i < 40 && V->vsram[i] != (v & 0x7ff)) { before_change(S_VS); V->vsram[i] = v & 0x7ff; cols_new = 1; } break; }
     }
     V->addr += R(15);
 }
@@ -208,10 +208,40 @@ static u32 dma_time(u32 n, int kind) {
         n -= (u64)(end - t) * per / MCLK_LINE; t = end;
     }
 }
+// every other word, or down a column of cells: returns how many were done before the address starts again at 0
+static __attribute__((noinline)) u32 dma_steps(const u8 *p, u32 run, u32 inc) {
+    u32 a = V->addr, m = (0x10000 - a + inc - 1) / inc; if (run > m) run = m;
+    u32 all = run * inc; if (all > 0x10000 - a) all = 0x10000 - a;
+    if (in_display && a < hs_base + 1024 && a + all > hs_base) before_change(S_HS);
+    if (in_display && a < sat_base + 640 && a + all > sat_base) sprites_before();
+    TOUCH(); dirty(a, all); u8 *to = vram + a; u32 n = run;
+#ifdef N64
+    // A line of the cache for each word would be read and written back for two bytes: past the cache, then. (Racing games turn
+    // a picture on its side like that, thousands of words of it.)
+    if (inc >= 16 && !(inc & 15)) {
+        u8 *line = (u8 *)((u32)to & ~15);
+        #define PAST(at) (*(volatile u16 *)((u32)(at) | 0x20000000))
+        #define LEAVE(at) asm volatile("cache 0x15, 0(%0)" :: "r"(at))
+        for (; n >= 4; n -= 4, p += 8, to += inc * 4, line += inc * 4) {
+            u64 v = ((struct { u64 v; } __attribute__((packed)) *)p)->v; LEAVE(line); LEAVE(line + inc); LEAVE(line + inc * 2); LEAVE(line + inc * 3);
+            PAST(to) = v >> 48; PAST(to + inc) = v >> 32; PAST(to + inc * 2) = v >> 16; PAST(to + inc * 3) = v;
+        }
+        for (; n; n--, p += 2, to += inc, line += inc) { LEAVE(line); PAST(to) = *(u16 *)p; }
+    }
+#endif
+    for (; n >= 4; n -= 4, p += 8, to += inc * 4) {
+        u16 a = ((u16 *)p)[0], b = ((u16 *)p)[1], c = ((u16 *)p)[2], d = ((u16 *)p)[3];
+        *(u16 *)to = a; *(u16 *)(to + inc) = b; *(u16 *)(to + inc * 2) = c; *(u16 *)(to + inc * 3) = d;
+    }
+    for (; n; n--, p += 2, to += inc) *(u16 *)to = *(u16 *)p;
+    if (a < sat_base + 640 && a + all > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
+    V->addr += run * inc; return run;
+}
 static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
     u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took);
+    if (md.sram_light && src >> 19 == md.sram_start >> 19) sram_settle();
     // the source counter wraps in 128 KB
     while (n) {
         u32 run = (0x20000 - (src & 0x1ffff)) >> 1; if (run > n) run = n;
@@ -225,7 +255,8 @@ static void dma_68k(void) {
             TOUCH(); dirty(a, run * 2); vram_copy(a, p, run * 2);
             if (a < sat_base + 640 && a + run * 2 > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
             V->addr += run * 2;
-        } else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
+        } else if (p && tgt == 1 && inc && !(inc & 1) && !(V->addr & 1)) run = dma_steps(p, run, inc);
+        else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
         n -= run; src = (src & 0xfe0000) | ((src + run * 2) & 0x1ffff);
     }
     src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;
@@ -300,9 +331,9 @@ void vdp_write32(u32 a, u32 v) {
 #include "jit.h"
 static __attribute__((noinline)) const u16 *row_colours(const u16 *s, int n, int per, u32 clocks) {
     // the same as queue_write() and color() for each, as long as they are for a line that has been noted up to the one before
-    s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, a = V->addr, inc = R(15), pal = frame->npals << 24, on = R(1) & 0x40;
-    u32 end = V->line_done * MCLK_LINE - S_NOW, last = queue[(queue_at + 3) & 3], line = queue_line; int at = queue_at, k = queue_slot, wide = H40, room = MAXCHANGE - frame->nchanges;
-    u32 *note = (u32 *)&frame->change[frame->nchanges], *first = note; if (!V->line_done || end > queue_end) return s;
+    s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, a = V->addr, inc = R(15), fresh = V->pal_dirty ? 0 : CHANGE_NEW, on = R(1) & 0x40;
+    u32 end = V->line_done * MCLK_LINE - S_NOW, last = queue[(queue_at + 3) & 3], line = queue_line; int at = queue_at, k = queue_slot, wide = H40, room = MAXCHANGE - 8 - frame->nchanges;
+    u16 *note = &frame->change[frame->nchanges], *first = note; if (!V->line_done || end > queue_end) return s;
     if (n > room) return s;
     if (wide != queue_wide) k = -1;
     for (int c = per; n--; ) {
@@ -316,7 +347,7 @@ static __attribute__((noinline)) const u16 *row_colours(const u16 *s, int n, int
             const u16 *p = &slots[wide][k]; u32 x = last - line; while (x >= *p) p++, k++;
             queue[at] = last = line + *p; at = (at + 1) & 3;
         } else if (t >= end) break;
-        u32 i = a >> 1 & 63, v = *s++ & 0xeee; a += inc; if (V->cram[i] != v) { V->cram[i] = v; *note++ = pal | i << 16 | v; }
+        u32 i = a >> 1 & 63, v = *s++ & 0xeee; a += inc; if (V->cram[i] != v) { V->cram[i] = v; FRESH(note); *note++ = fresh | CHANGE(i, v); fresh = 0; }
         if (!--c) c = per, cycles -= clocks;
     }
     if (on) queue_at = at, queue_slot = k, queue_line = line, queue_wide = wide;
@@ -352,7 +383,8 @@ static u32 hv(void) {
 }
 static u32 status(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
-    if (V->vint) s |= 0x80;
+    // (a read takes until the end of its instruction: the last one before the interrupt sees its flag already, and Tyrants waits for just that)
+    if (V->vint || queue_end - t - 1 < TO_MCLK(8)) s |= 0x80;
     if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;
@@ -366,6 +398,11 @@ u32 vdp_wait(u32 mask, u32 ago) {
     if (mask & 0x30000) {                                           // the line counter: until the next line, or a given one
         u32 to = l + 1;
         if (mask & 0x10000) { u32 w = mask & 0xff; to = w <= 234 && w > l ? w : w >= 229 && w + 6 > l && w + 6 < LINES ? w + 6 : LINES; }
+        return COUNTS(to) > t ? COUNTS(to) - t : 0;
+    }
+    if (mask & 0x40000) {                                           // both counters against a number: until the line that has it, or one where they jump
+        u32 w = mask >> 8 & 0xff, v = l > 234 ? l - 6 : l, to = LINES; if (v == w) return 0;
+        if (l < 235) to = 235; if (l < 235 && w > l && w < 235) to = w; if (w + 6 > l && w >= 229 && w + 6 < to) to = w + 6;
         return COUNTS(to) > t ? COUNTS(to) - t : 0;
     }
     n -= t;

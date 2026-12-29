@@ -6,11 +6,13 @@
 #include "../src/jit.h"
 #include "../src/md.h"
 #include "../src/render.h"
+#include "../src/z80.h"
 #ifndef FRAMES
 #define FRAMES 100
 #endif
 static frame_t fr; static u8 img[240][320] __attribute__((aligned(16))); static s16 snd[2400] __attribute__((aligned(16)));
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static int quiet;
 void md_vblank(void) { jit_wait_sample(); if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
@@ -40,7 +42,11 @@ int main(void) {
     quiet = 1; for (int i = 0; i < FRAMES; i++) { play(i); md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
     u32 tot = 0;
     for (int i = 0; i < FRAMES; i++) {
-        play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
+        // (moving the busiest code together must not change anything; as often as it goes)
+        extern int jit_share; extern u32 *jit_sample_at; static u32 *so_far; jit_share = 1000;
+        if (i % 40 == 39) { jit_look_around(131); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(); z80_flush(); so_far = 0; }
+        jit_look_around(131); if (so_far) jit_sample_at = so_far;
+        play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; so_far = jit_sample_at; jit_look_around(0); tot += t;
         int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
 
         debugf("F %d %08lx %08lx %d %08lx\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000), frame_colours(&fr));

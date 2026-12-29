@@ -14,11 +14,11 @@ static u8 plane(const planes_t *p, u32 nt, u32 x, u32 y) {
     u32 cx = x >> 3 & p->wmask, cy = y >> 3 & p->hmask; return pix(name(VR16((nt + ((cy << p->wsh) + cx) * 2) & 0xfffe), y >> 15), x & 7, y & 7);
 }
 void frame_palettes(const frame_t *f, u16 (*out)[64]) {
-    int k = 0; for (int p = 0; p < f->npals; p++) { memcpy(out[p], p ? out[p - 1] : f->pal0, 128); for (; k < f->nchanges && f->change[k].pal <= p; k++) out[p][f->change[k].i] = f->change[k].v; }
+    int k = 0, at = 0; for (int p = 0; p < f->npals; p++) { memcpy(out[p], p ? out[p - 1] : f->pal0, 128); for (int c; k < f->nchanges; k++) { c = f->change[k]; if (c & CHANGE_NEW && at++ == p) { at--; break; } out[p][CHANGE_I(c)] = CHANGE_V(c); } }
 }
 // a number for all colours of a picture, to compare builds with
 u32 frame_colours(const frame_t *f) {
-    u32 h = 2166136261u; for (int k = 0; k < 64; k++) h = (h ^ f->pal0[k]) * 16777619u; for (int k = 0; k < f->nchanges; k++) h = (h ^ (f->change[k].pal << 24 | f->change[k].i << 16 | f->change[k].v)) * 16777619u;
+    u32 h = 2166136261u; for (int k = 0; k < 64; k++) h = (h ^ f->pal0[k]) * 16777619u; for (int k = 0, p = 0; k < f->nchanges; k++) { int c = f->change[k]; p += c >> 15; h = (h ^ (p << 24 | CHANGE_I(c) << 16 | CHANGE_V(c))) * 16777619u; }
     for (int l = 0; l < f->height; l++) h = (h ^ (f->line[l].pal << 8 | f->line[l].bg)) * 16777619u; return h;
 }
 // Columns begin where a pair of cells does; what is left of the first one has a height of its own.

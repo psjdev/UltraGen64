@@ -3,9 +3,11 @@
 #include "m68k.h"
 void jit_init(u32 code_bytes);     // 0: takes what memory is left
 void jit_map(const void *rom, u32 rom_size, void *ram);   // physical homes of ROM and work RAM
+int jit_hide(u32 from, u32 to, int on);                              // 1: done. See jit.c
 void jit_window(int w, const void *at);                    // one of its eight 512 KB pieces changes
 void jit_flush(void);
 int jit_ahead(void);
+void jit_look_around(int us); int jit_pack(void); void jit_busy(u32 pc, int n);
 void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so long at most
 void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
@@ -21,7 +23,7 @@ void jit_interp_c(void); void jit_wait_sample(void);
 #define ROM_VA 0x55800000        // as good as no game has something in the upper byte that looks like this
 #define ROM_MOST 0x800000
 const u8 *jit_pages(void *pool, u32 bytes, u32 cart_addr);
-int jit_paged(void); void jit_page_window(int w, const void *at);
+int jit_paged(void); void jit_page_window(int w, const void *at); void jit_page_hide(u32 from, u32 to, int on);
 extern u32 jit_page_loads;
 #endif
 

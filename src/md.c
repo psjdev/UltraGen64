@@ -8,6 +8,7 @@ md_t md;
 
 #ifdef N64
 void z80_poked(u32 a); void z80_flush(void); extern const u8 *z_bankp;  // z80jit.c
+extern u32 jit_x[];
 #else
 #define z80_poked(a)
 #define z80_flush()
@@ -112,9 +113,21 @@ void z80_area_w(u32 a, u32 v) {
     else if (a < 0x6100) set_bank(v);
     else if (a >= 0x7f00) { if (a & 0x10) psg_write(now_mclk(), v); else vdp_write(a & 0x1f, v * 0x101); }
 }
+u32 md_code(u32 pc) {           // a word of the program, without any traces
+    pc &= 0xfffffe; if (pc >= 0xe00000) return md.ram[pc & 0xffff] << 8 | md.ram[(pc + 1) & 0xffff];
+    const u8 *w = pc < 0x400000 ? md.win[pc >> 19] : 0; return w ? w[pc & 0x7ffff] << 8 | w[(pc & 0x7ffff) + 1] : 0xffff;
+}
+// the word behind the instruction that is at work, which the 68000 has fetched already
+static __attribute__((noinline)) u32 last_word(void) {
+    if (md.stepping == 2) return md.seen;       // a read done again by wait.c
+#ifdef N64
+    if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)
+#endif
+    return md_code(cpu68k.pc);
+}
 u32 bus_r8(u32 a) {
     a &= 0xffffff;
-    if (a >= 0xe00000) { if (spy & 1) spy_ram(a); return md.ram[a & 0xffff]; }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a, 0); return md.ram[a & 0xffff]; }
     if (md.sram_on && a - md.sram_start <= md.sram_end - md.sram_start) { spy_bad = 1; return md.sram[(a - md.sram_start) & 0xffff]; }
     if (a < 0x400000) { const u8 *w = md.win[a >> 19]; if (w) return w[a & 0x7ffff]; spy_bad = 1; return mdcart_r8(a); }
     if (spy) return spy_on(0, a, 0);
@@ -122,8 +135,8 @@ u32 bus_r8(u32 a) {
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a);
     if ((a & 0xffff00) == 0xa10000) return io_r(a);
     if ((a & 0xffff00) == 0xa11100) { z80_sync(now_mclk());
-        // only bit 0 is driven; the others show the word fetched last, which is never 0 (Double Dragon waits with tst.b)
-        return a & 1 ? 0x71 : 0x4e | !(md.z80_bus && !md.z80_reset); }
+        // only one bit is driven; the others show the word fetched last (Double Dragon waits with tst.b, Onslaught looks at bit 9)
+        u32 v = last_word(); return a & 1 ? v & 0xff : (v >> 8 & 0xfe) | !(md.z80_bus && !md.z80_reset); }
     return 0xff;
 }
 #ifdef N64
@@ -133,31 +146,37 @@ u32 bus_r8(u32 a) {
 #endif
 u32 bus_r16(u32 a) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) { if (spy & 1) spy_ram(a), spy_ram(a + 1); return BE16(md.ram + (a & 0xffff)); }
+    if (a >= 0xe00000) { if (spy & 1) spy_ram(a, 0), spy_ram(a + 1, 0); return BE16(md.ram + (a & 0xffff)); }
     if (a < 0x400000 && !(md.sram_on && a >= md.sram_start && a <= md.sram_end)) { const u8 *w = md.win[a >> 19]; if (w) return BE16(w + (a & 0x7ffff)); spy_bad = 1; return mdcart_r8(a) << 8 | mdcart_r8(a + 1); }
     if (spy && a >= 0x400000) return spy_on(2, a, 0);
     if (a >= 0xc00000) return vdp_read(a & 0x1f);
     if (a >= 0xa00000 && a < 0xa10000) return z80_area_r(a) * 0x101;
-    if ((a & 0xffff00) == 0xa11100) return bus_r8(a) << 8 | 0x71;
+    if ((a & 0xffff00) == 0xa11100) return bus_r8(a) << 8 | (last_word() & 0xff);
     return bus_r8(a) << 8 | bus_r8(a + 1);
 }
 // Battery memory in the place of cartridge memory. Translated code reads the cartridge directly, so the bytes
 // change places there; what they cover is kept, if there is something.
+static u8 sram_heavy;
 __attribute__((noinline, cold)) void sram_show(int on) {
-    if (on == md.sram_on || md.sram_end <= md.sram_start) return;
+    if ((on == md.sram_on && !sram_heavy) || md.sram_end <= md.sram_start) return;
     if (md.sram_start >= 0x400000 || !md.win[md.sram_start >> 19]) { md.sram_on = on; return; }
-    const u8 *from = md.win[md.sram_start >> 19] + (md.sram_start & 0x7ffff); u32 n = md.sram_end - md.sram_start + 1;
+    // Some games let it in and out again for each byte (World Series Baseball 96), so nothing is moved at first.
+    int w = md.sram_start >> 19; if (md.sram_light) { md.sram_light = 0; md_hide(md.sram_start, md.sram_end, 0); if (!on) { md.sram_on = 0; return; } }
+    else if (on && !sram_heavy && w == (int)(md.sram_end >> 19) && md_hide(md.sram_start, md.sram_end, 1)) { md.sram_light = md.sram_on = 1; return; }
+    const u8 *from = md.win[w] + (md.sram_start & 0x7ffff); u32 n = md.sram_end - md.sram_start + 1;
     for (u32 i = 0, k; i < n; i += k) {
         k = 4096 - ((md.sram_start + i) & 4095); if (k > n - i) k = n - i; u8 *at = md_rom_at(from + i);
         if (on) { if (md.covered) memcpy(md.covered + i, at, k); memcpy(at, md.sram + i, k); } else if (md.covered) memcpy(at, md.covered + i, k); else memset(at, 0xff, k);
     }
     md.sram_on = on;
 }
+// it stays longer: the bytes change places after all
+__attribute__((noinline, cold)) void sram_settle(void) { sram_heavy = 1; sram_show(1); sram_heavy = 0; }
 void bus_w8(u32 a, u32 v) {
     a &= 0xffffff;
-    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a); md.ram[a] = v; return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1); md.ram[a] = v; return; }
     if (spy && a >= 0x400000) { spy_on(1, a, v); return; }
-    if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19]) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
+    if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19] && !md.sram_light) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
     if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v * 0x101); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v); return; }
@@ -171,7 +190,7 @@ void bus_w8(u32 a, u32 v) {
 }
 void bus_w16(u32 a, u32 v) {
     a &= 0xfffffe;
-    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a), spy_ram(a + 1); md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
+    if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1), spy_ram(a + 1, 1); md.ram[a] = v >> 8; md.ram[a + 1] = v; return; }
     if (spy && a >= 0x400000) { spy_on(3, a, v); return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v); return; }
     if (a < 0x400000 && !md.sram_on && a >= 0x200000) { spy_bad = 1; mdcart_w(a, v, 2); return; }
@@ -276,6 +295,6 @@ void md_frame(void) {
     z80_sync(LINES * MCLK_LINE);
     md.z80_t -= LINES * MCLK_LINE; if ((s32)md.z80_t < 0) md.z80_t = 0;
     md.dma_until = md.dma_until > LINES * MCLK_LINE ? md.dma_until - LINES * MCLK_LINE : 0;
-    carry = pos68() - all; vdp.dma_end = 0; md.frames++;
+    carry = pos68() - all; vdp.dma_end = 0; md.frames++; if (md.sram_light) sram_settle();
     u32 lost = z80_rom_reads * 9 / 2; if (lost > 40000) lost = 40000; z80_rom_reads = 0; set_clk(7280 + (7280 * lost >> 17));
 }

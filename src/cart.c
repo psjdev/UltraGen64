@@ -3,10 +3,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include "md.h"
+#include "eeprom.h"
 
 #define L32(o) (md.rom[o] << 24 | md.rom[(o) + 1] << 16 | md.rom[(o) + 2] << 8 | md.rom[(o) + 3])
-enum { NONE, EA, SEGA, ACC16, ACC32, CODE };     // how an EEPROM is wired
-typedef struct { const char *id; u32 sp; u16 sum; u8 wire, bits, page; u16 mask; } board_t;     // bits of the address: 7 (X24C01), 8, 16
+typedef struct { const char *id; u32 sp; u16 sum; u8 how, bits, page; u16 mask; } board_t;     // bits of the address: 7 (X24C01), 8, 16
 // Boards by the serial number in the header (some games have none: then by the first word and the checksum). No mask: no EEPROM, only sockets.
 static const board_t boards[] = {
     { "T-50176", 0, 0, EA, 7, 3, 0x7f }, { "T-50396", 0, 0, EA, 7, 3, 0x7f }, { "T-50446", 0, 0, EA, 7, 3, 0x7f }, { "T-50516", 0, 0, EA, 7, 3, 0x7f }, { "T-50606", 0, 0, EA, 7, 3, 0x7f },
@@ -17,39 +17,9 @@ static const board_t boards[] = {
     { "T-120106", 0, 0, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x168b, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x165e, CODE, 8, 15, 0x7ff }, { "T-120096", 0, 0, CODE, 8, 15, 0x7ff }, { "T-120146", 0, 0, CODE, 16, 63, 0x1fff },
     { "00000000", 0xfffffffc, 0x168b, CODE, 0, 0, 0 }, { "00000000", 0xfffffffc, 0x165e, CODE, 0, 0, 0 }, { "T-120066", 0, 0, CODE, 0, 0, 0 }, { "T-123456", 0, 0, CODE, 0, 0, 0 }, { "XXXXXXXX", 0, 0xdf39, CODE, 0, 0, 0 },
 };
-static int wire, sockets; static u32 file_end;
-static struct { u8 bits, page; u16 mask; u8 sda, scl, out, phase, n, rw, dev; u16 at; u8 shift; } ee;
-enum { IDLE, ADDR7, DEV, HIGH, LOW, WRITE, READ };
-
-// ---- the serial line: things happen as the clock rises (a bit is taken) and falls (the answer changes) ----
-static void ee_line(int scl, int sda) {
-    if (ee.scl && scl) {
-        if (ee.sda && !sda) { ee.phase = ee.bits == 7 ? ADDR7 : DEV; ee.n = 0; ee.out = 1; }        // start
-        else if (!ee.sda && sda) { ee.phase = IDLE; ee.out = 1; }                                    // stop
-    } else if (!ee.scl && scl) {
-        if (ee.phase == IDLE) ;
-        else if (ee.n < 8) { if (ee.phase != READ) ee.shift = ee.shift << 1 | sda; ee.n++; }
-        else { ee.n = 9; if (ee.phase == READ && sda) ee.phase = IDLE; }                             // the console has had enough
-    } else if (ee.scl && !scl && ee.phase != IDLE) {
-        u8 *m = md.sram;
-        if (ee.phase == READ) {
-            if (ee.n == 9) { ee.n = 0; ee.at = (ee.at + 1) & ee.mask; }
-            ee.out = ee.n < 8 ? m[ee.at] >> (7 - ee.n) & 1 : 1;
-        } else if (ee.n == 8) ee.out = 0;       // understood
-        else if (ee.n == 9) {
-            ee.n = 0; ee.out = 1; u8 b = ee.shift;
-            switch (ee.phase) {
-            case ADDR7: ee.at = b >> 1; ee.phase = b & 1 ? READ : WRITE; break;
-            case DEV: ee.dev = b >> 1 & 7; if (b & 1) { if (ee.bits == 8) ee.at = (ee.at & 0xff) | (ee.dev << 8 & ee.mask); ee.phase = READ; } else ee.phase = ee.bits == 16 ? HIGH : LOW; break;
-            case HIGH: ee.at = b << 8 & ee.mask; ee.phase = LOW; break;
-            case LOW: ee.at = ee.bits == 16 ? (ee.at & 0xff00) | b : (ee.dev << 8 | b) & ee.mask; ee.phase = WRITE; break;
-            case WRITE: if (m[ee.at] != b) { m[ee.at] = b; md.sram_dirty = 1; } ee.at = (ee.at & ~ee.page) | ((ee.at + 1) & ee.page); break;
-            }
-            if (ee.phase == READ) ee.out = m[ee.at] >> 7;
-        }
-    }
-    ee.scl = scl; ee.sda = sda;
-}
+static int sockets; static u32 file_end; int cart_wire; eeprom_t ee; u32 cart_quiet, cart_loud;       // below the first address a write does nothing, nor from the second up to 9FFFFF
+#define wire cart_wire
+static __attribute__((noinline)) void line(int scl, int sda) { ee_line(scl, sda); }
 static int ee_out(void) { return ee.phase == IDLE ? ee.sda : ee.out; }
 
 // ---- the ROM's place in the memory map: eight windows of 512 KB ----
@@ -83,16 +53,16 @@ void mdcart_w(u32 a, u32 v, int n) {
     if (a < 0x200000 || !wire) return;
     int low = n == 2 || a & 1;
     switch (wire) {
-    case EA: if (low) ee_line(v >> 6 & 1, v >> 7 & 1); break;
-    case SEGA: if (low) ee_line(v >> 1 & 1, v & 1); break;
-    case ACC16: ee_line(v >> 1 & 1, v & 1); break;
+    case EA: if (low) line(v >> 6 & 1, v >> 7 & 1); break;
+    case SEGA: if (low) line(v >> 1 & 1, v & 1); break;
+    case ACC16: line(v >> 1 & 1, v & 1); break;
     case ACC32: if (a >= 0x300000) break;
         if (n == 2) { for (int w = 4; w < 6; w++) window(w, v & 1 ? bank_at(w) : 0); }              // ROM or EEPROM
-        else if (a & 1) ee_line(ee.scl, v & 1); else ee_line(v & 1, ee.sda);
+        else if (a & 1) line(ee.scl, v & 1); else line(v & 1, ee.sda);
         break;
     case CODE:
         if (a >= 0x380000) { if (sockets) { md.jcart_th = v & 1; pad_edge(2, v & 1); pad_edge(3, v & 1); } }
-        else if (a >= 0x300000 && ee.bits) ee_line(v >> 1 & 1, v & 1);
+        else if (a >= 0x300000 && ee.bits) line(v >> 1 & 1, v & 1);
     }
 }
 
@@ -118,7 +88,7 @@ void mdcart_init(void) {
     for (u32 i = 0; i < sizeof boards / sizeof *boards; i++) {
         const board_t *b = &boards[i]; if (!SERIAL(b->id) || (b->sp && b->sp != sp) || (b->sum && b->sum != sum)) continue;
         if (b->id[0] == ' ' && ra && e > s + 2) continue;       // changed by someone to use plain memory
-        wire = b->wire; ee.bits = b->mask ? b->bits : 0; ee.page = b->page; ee.mask = b->mask; sockets = wire == CODE && !SERIAL("T-120106") && !SERIAL("T-120146"); break;
+        wire = b->how; ee.bits = b->mask ? b->bits : 0; ee.page = b->page; ee.mask = b->mask; sockets = wire == CODE && !SERIAL("T-120106") && !SERIAL("T-120146"); break;
     }
     if (!wire && ra && (md.rom[0x1b2] == 0xe8 || e < s + 2)) { wire = SEGA; ee.bits = 7; ee.page = 3; ee.mask = 0x7f; }
     if (!wire && ra) {
@@ -134,6 +104,8 @@ void mdcart_init(void) {
     md.save_bytes = ee.bits ? ee.mask + 1 : 0;
     if (want && md.sram) { md.sram_start = s & 0xfffffe; md.sram_end = e | 1; }
     if (!wire && !want) md.sram = 0;
+    cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
+    cart_loud = want && md.sram ? md.sram_end + 1 : 0x400000; if (wire && cart_loud < 0x400000) cart_loud = 0x400000;
     // hidden behind ROM until the game asks, unless there is no ROM
     md.sram_show0 = want && (md.sram_start > file_end || SERIAL("T-172026") || SERIAL("T-172116")) && !NAME("SONIC THE HEDGEHOG 3");
     if (want && md.sram_start < md.rom_size && md.sram_start < 0x400000) md.covered = malloc(md.sram_end - md.sram_start + 1);

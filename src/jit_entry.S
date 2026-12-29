@@ -458,18 +458,9 @@ jit_rte:
 
 # after a turn of a loop that writes to the video chip: at = what it does (bulk.c)
     .globl jit_bulk
-    .weak jit_bulk_c, in_display, vdp
+    .weak jit_bulk_c
 jit_bulk:
-    sw v0, X_V0(sp)                 # not while the picture is shown: each write has to wait for its place then
-    lui v0, %hi(in_display)
-    lw v0, %lo(in_display)(v0)
-    beqz v0, 1f
-    lui v0, %hi(vdp+1)
-    lbu v0, %lo(vdp+1)(v0)
-    andi v0, v0, 0x40
-    bnez v0, 2f
-1:  sw ra, X_RET(sp)
-    lw v0, X_V0(sp)
+    sw ra, X_RET(sp)
     SAVE68
     SAVET
     jal jit_bulk_c
@@ -479,8 +470,6 @@ jit_bulk:
     LOADT
     jr ra
     nop
-2:  jr ra
-    lw v0, X_V0(sp)
 
 # a row of moves to the video chip: at = which (jit.c, row_of). Out: at = 1 if they are done
     .globl jit_row
@@ -598,9 +587,9 @@ fast_out:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-9:  lui AT, %hi(jit_c_sh)
-    b slow_in
-    addiu AT, AT, %lo(jit_c_sh)
+9:  j jit_sh_cart
+    nop
+    nop
 jit_s_sw:
     FAST_IN 0xfffc, "usw $3, 0($2)"
     lw a0, X_VAL(sp)
@@ -624,7 +613,7 @@ jit_s_sw:
     addiu AT, AT, %lo(jit_c_sw)
 
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
-    .macro FAST_Z name, fn, pad, slow, ld, st
+    .macro FAST_Z name, fn, pad, slow, ld, st, cart
     .globl \name
 \name:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
@@ -649,14 +638,68 @@ jit_s_sw:
     addiu a0, sp, X_ADDR
     bnez v0, fast_out
     nop
+    .ifnb \cart
+9:  j \cart
+    nop
+    nop                         # (as long as the other two)
+    .else
 9:  lui AT, %hi(\slow)
     b slow_in
     addiu AT, AT, %lo(\slow)
+    .endif
     .endm
     FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
     FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
-    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)"
+    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
 
+    .section .text.jit_cold, "ax", @progbits
+    .macro QUIET                    # a write to the cartridge's ROM: nothing happens (cart_quiet in cart.c)
+    lw v0, X_ADDR(sp)
+    lui AT, %hi(cart_quiet)
+    lw AT, %lo(cart_quiet)(AT)
+    sll v1, v0, 8
+    srl v1, v1, 8
+    sltu AT, v1, AT
+    bnez AT, 2f
+    lui AT, %hi(cart_loud)
+    lw AT, %lo(cart_loud)(AT)
+    sltu AT, v1, AT
+    bnez AT, 1f
+    lui AT, 0xa0
+    sltu AT, v1, AT
+    beqz AT, 1f
+    nop
+2:  li v0, 1
+    j fast_out
+    lw fp, CYC(sp)
+1:  srl v1, v1, 20
+    .endm
+jit_sb_cart:
+    QUIET
+    addiu v1, v1, -2                # an EEPROM?
+    sltiu v1, v1, 2
+    beqz v1, 1f
+    nop
+    jal fast_csb
+    addiu a0, sp, X_ADDR
+    bnez v0, fast_out
+    nop
+1:  lui AT, %hi(jit_c_sb)
+    j slow_in
+    addiu AT, AT, %lo(jit_c_sb)
+jit_sh_cart:
+    QUIET
+    addiu v1, v1, -10               # A10000 to AFFFFF: the Z80's bus?
+    bnez v1, 1f
+    addiu a0, sp, X_ADDR
+    jal fast_bus
+    li a1, 8
+    bnez v0, fast_out
+    nop
+1:
+    lui AT, %hi(jit_c_sh)
+    j slow_in
+    addiu AT, AT, %lo(jit_c_sh)
     .section .text.jit_cold, "ax", @progbits
 # TLB trap: copied to 0x80000000. Memory without a mapping is the Genesis' I/O.
     .globl jit_vec_tlb, jit_vec_tlb_end
@@ -690,6 +733,9 @@ jit_vec_tlb_end:
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
+    andi k1, k0, 0x807c
+    xori k1, k1, 0x8000
+    beqz k1, 2f
     andi k0, k0, 0x7c
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
@@ -703,7 +749,33 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
 1:  la k0, inthandler
     jr k0
     nop
+2:  la k0, jit_sampler
+    jr k0
+    nop
 jit_vec_gen_end:
+# The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
+# would take 30 times as long.
+    .globl jit_sampler
+jit_sampler:
+    lui k1, %hi(jit_sample_at)
+    lw k0, %lo(jit_sample_at)(k1)
+    mfc0 k1, C0_EPC
+    nop
+    sw k1, 0(k0)
+    addiu k0, k0, 4
+    andi k1, k0, 0x1fff
+    beqz k1, 1f             # full
+    lui k1, %hi(jit_sample_at)
+    sw k0, %lo(jit_sample_at)(k1)
+1:  lui k1, %hi(jit_sample_step)
+    lw k1, %lo(jit_sample_step)(k1)
+    mfc0 k0, $9              # COUNT
+    nop
+    addu k0, k0, k1
+    mtc0 k0, $11             # COMPARE
+    nop
+    nop
+    eret
 
 # The same two for a cartridge that is only partly in memory (pages.c). The first: a piece that is there goes into the
 # TLB; with its neighbour, whether that is there or not.
@@ -761,6 +833,9 @@ page_c:                     # C code, at ROM_VA?
 # A piece without an entry: fetch it, wherever we are. (Exceptions stay off, and sp is a stack in translated code too.)
 jit_vec_gen_page:
     mfc0 k0, C0_CAUSE
+    andi k1, k0, 0x807c
+    xori k1, k1, 0x8000
+    beqz k1, 3f
     andi k0, k0, 0x7c
     addiu k0, k0, -48
     beqz k0, 2f
@@ -775,6 +850,9 @@ jit_vec_gen_page:
     jr k0
     nop
 2:  la k0, jit_vec_tlb
+    jr k0
+    nop
+3:  la k0, jit_sampler
     jr k0
     nop
 jit_vec_gen_page_end:

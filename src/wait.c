@@ -5,6 +5,7 @@
 #include <string.h>
 #include "md.h"
 #include "wait.h"
+#include "z80.h"
 #ifdef N64
 #include "jit.h"
 #define STEP() jit_interp_c()
@@ -20,6 +21,8 @@ static u32 access(int kind, u32 a, u32 v) {
     if (kind & WRITE) { if (kind & WIDE) bus_w16(a, v); else bus_w8(a, v); return v; }
     return kind & WIDE ? bus_r16(a) : bus_r8(a);
 }
+// one of the turn's accesses once more
+static u32 again(const struct wait_op *o) { md.stepping = 2; md.seen = o->kind & WIDE ? o->v : o->v * 0x101; u32 v = access(o->kind, o->a, o->v); md.stepping = 0; return v; }
 // a controller that has been asked often shows the same each time: see pad_edge() in md.c
 static int is_still(const struct wait_op *o) {
     int r = o->a >> 1 & 15, p = r >= 1 && r <= 3 ? r - 1 : r >= 4 && r <= 6 ? r - 4 : -1;
@@ -40,15 +43,31 @@ u32 spy_on(int kind, u32 a, u32 v) {
     return v;
 }
 // what each byte of memory was when the turn first met it
-void spy_ram(u32 a) {
+void spy_ram(u32 a, int set) {
     a &= 0xffff; for (int k = 0; k < W->nlog; k++) if (W->log[k].a == a) return;
     if (spy == 3 || W->nlog >= WAIT_LOG) spy_bad = 1;
-    if (W->nlog < WAIT_LOG + 64) W->log[W->nlog].a = a, W->log[W->nlog++].was = md.ram[a];
+    if (W->nlog < WAIT_LOG + 64) W->log[W->nlog].a = a, W->log[W->nlog].set = set, W->log[W->nlog++].was = md.ram[a];
 }
+// Later on: is what it reads the same? What it only writes may be something else (an interrupt has used the stack below its own
+// place); the turn would write it again.
+static int same_input(void);
+int wait_input(wait_t *w) { W = w; return same_input(); }
+static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!W->log[k].set && md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
+static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (W->log[k].set) md.ram[W->log[k].a] = W->log[k].was; }
 static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
 static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
-static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; access(W->op[k].kind, W->op[k].a, W->op[k].v); } }
+// The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
+// a register of its own doesn't change what the loop does.
+static __attribute__((noinline)) u32 regs_of(u32 pc) {
+    u32 op = md_code(pc), top = op >> 12, mode = op >> 3 & 7, m = 0x101u << (op >> 9 & 7) | 0x101u << (op & 7);
+    if ((op & 0xfb80) == 0x4880 && mode) return 0xffff;                    // MOVEM
+    if (mode == 6 || (op & 63) == 0x3b || (top && top < 4 && (op >> 6 & 7) == 6)) for (int k = 1; k < 5; k++) m |= 1u << (md_code(pc + k * 2) >> 12);     // an index
+    return m;
+}
+int wait_regs(const wait_t *w) { u32 d = 0; for (int k = 0; k < 16; k++) d |= (w->r[k] != cpu68k.r[k]) << k; return !(d & w->regs); }
+static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
 
+static int hands_of(wait_t *w);
 // does a turn go the same way if the status has other bits set, or not set? (it isn't done, only tried)
 static int try(u32 set, u32 clear) {
     m68k_t was = cpu68k; ones = set; zeros = clear; at = 0; spy_bad = 0; spy = 3; int n = wait_steps, nlog = W->nlog;
@@ -58,30 +77,76 @@ static int try(u32 set, u32 clear) {
     W->nlog = nlog; cpu68k = was; return ok;
 }
 // one turn: runs the interpreter, and fills W; as wait_skip()
-static int note(void) {
+static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
-    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; spy_bad = 0; spy = 1; int ram = 0;
+    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0;
     for (int k = 0; ; k++) {
         if (k == WAIT_STEPS) { spy = 0; return 0; }
-        if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; ram |= cpu68k.pc >> 23 & 1;
-        STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
+        if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; u32 from = cpu68k.pc;
+        regs |= regs_of(cpu68k.pc); STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
+        if (from >> 23 & 1 && !spy_bad) {       // a loop in memory: its code belongs to what has to be the same
+            u32 n = cpu68k.pc - from; if (n > 10) n = 6; if (W->nlog + n <= WAIT_LOG) while (n--) spy_ram(from + n, 0); else ram = 1;
+        }
         if (spy_bad || cpu68k.cycles <= 0 || md.held || cpu68k.stopped || cpu68k.irq > cpu68k.imask) { spy = 0; return spy_bad ? 0 : -1; }
-        if (cpu68k.pc == W->pc && same_state()) break;
+        if (cpu68k.pc == W->pc) {
+            if (same_state()) break;
+            if (++back > 8) { spy = 0; return 0; }
+            // the first time around only the way in was another one (the flags that an interrupt or the code before left)
+            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = 0; regs = 0x8000; ram = 0; k = -1; }
+        }
     }
     spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || !same_memory()) return 0;
-    W->len = len; W->once = ram; W->bits = 0;
+    W->len = len; W->regs = regs; W->once = ram; W->bits = 0; W->hands = hands_of(W);
     for (int k = 0; k < W->nops; k++) if (W->op[k].sort == STATUS) {
         if (cpu68k.cycles <= len) { W->once = 1; return 1; }
         W->bits = try(0xfff7, 0) && try(0, 0xfff7) ? 8 : try(0xfff5, 0) && try(0, 0xfff5) ? 10 : 0; if (!W->bits) { W->len = 0; return 0; } break;
     }
     return 1;
 }
+// Loops that take the Z80's bus, look into its memory and give the bus back, over and over: each access as in md.c, but only what
+// matters of it. Returns the clocks left when a turn has begun that brings something new, or when the last one that fits is over.
+enum { TAKE = 1, GIVE, ASK, LOOK };
+static int hands_of(wait_t *w) {
+    if (md.z80_reset) return 0;
+    for (int k = 0; k < w->nops; k++) {
+        struct wait_op *o = &w->op[k]; u32 a = o->a;
+        if ((a & 0xffff00) == 0xa11100) o->z = !(o->kind & WRITE) ? ASK : a & 1 ? 0 : (o->kind & WIDE ? o->v >> 8 : o->v) & 1 ? TAKE : GIVE;
+        else o->z = a >= 0xa00000 && a < 0xa10000 && !(o->kind & WRITE) && (a & 0x7fff) < 0x4000 ? LOOK : 0;
+        if (!o->z || (u16)o->cost > 255 || o->at > 0x7fff) return 0;
+    }
+    return w->nops > 0;
+}
+static int met;             // the access that brought it, -1: none
+static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
+    s32 len = w->len, base = md.slice_end - md.held; u8 bus = md.z80_bus; met = -1; int n = w->nops;
+    struct { s16 at; u8 z, cost; u16 a, v; } ops[WAIT_OPS], *end = ops + n;       // (close together: the Z80 needs the data cache too)
+    for (int k = 0; k < n; k++) { struct wait_op *o = &w->op[k]; ops[k].at = o->at; ops[k].z = o->z; ops[k].cost = o->cost; ops[k].a = o->a & 0x1fff; ops[k].v = o->v & 0xff; }
+    for (; left > len; left -= len)
+        for (typeof(&ops[0]) o = ops; o < end; o++) {
+            s32 at = left - o->at, c = o->z == LOOK ? at - 1 : at, cost = at - c;
+            if (!bus) {
+                cpu68k.cycles = c; z80_sync(TO_MCLK(base - c)); cost = at - cpu68k.cycles; if (o->z == TAKE) bus = md.z80_bus = 1;
+            } else if (o->z == GIVE) {      // it stood still, and its clock is put right as it goes on
+                u32 t = TO_MCLK(base - c); if (t > md.z80_t) md.z80_t = t; bus = md.z80_bus = 0;
+            }
+            if (cost != o->cost || (o->z == LOOK && z80_ram[o->a] != o->v)) {
+                struct wait_op *p = &w->op[met = o - ops]; if (o->z == LOOK) p->v = z80_ram[o->a] * (p->kind & WIDE ? 0x101 : 1);
+                p->cost = cost; return left;
+            }
+        }
+    return left;
+}
 // 1: up to the next event nothing more can happen here; 0: it isn't such a loop; -1: the clocks ran out first
 int wait_skip(wait_t *w) {
     if (cpu68k.irq > cpu68k.imask || cpu68k.stopped || cpu68k.trace || md.held || md.irq_late) return -1;
-    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && same_state() && same_memory();     // else it is noted anew
+    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && wait_regs(w) && w->othersp == cpu68k.othersp && w->sr == m68k_sr() && same_input();     // else it is noted anew
     if (!full) { int v = note(); if (v <= 0) return v; }
     s32 left = cpu68k.cycles, len = w->len; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
+    if (full && left > len) write_again();
+    if (w->hands) {
+        left = turns(w, left); cpu68k.cycles = left; if (met < 0) return 1;
+        w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
+    }
     for (; left > len; left -= len) {
         // a turn in full, until the controllers have been asked often enough
         if (w->bits && live) full = 1;
@@ -95,7 +160,7 @@ int wait_skip(wait_t *w) {
         }
         for (int k = 0; k < w->nops; k++) {
             struct wait_op *o = &w->op[k]; if (o->sort && !full) continue;
-            cpu68k.cycles = left - o->at; u32 v = access(o->kind, o->a, o->v); s32 cost = left - o->at - cpu68k.cycles;
+            cpu68k.cycles = left - o->at; u32 v = again(o); s32 cost = left - o->at - cpu68k.cycles;
             u32 look = o->sort == STATUS ? o->kind & WIDE || o->a & 1 ? w->bits : 0 : ~0u;
             if (!((v ^ o->v) & look) && cost == o->cost) continue;
             // something new: this turn is done up to here with what was already answered

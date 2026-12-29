@@ -13,7 +13,7 @@
 #define ROM_AT 0x10200000
 #define PAGED_FROM 0x200000      // cartridges above this stay where they are, and this much of them is in memory
 #define PAGED (1280 * 1024)
-static frame_t fr; static u8 *pix[2]; static u16 *fbs[3]; static int cur;
+static frame_t fr PLACE(first); static u8 *pix[2]; static u16 *fbs[3]; static int cur;
 
 // ---- sound: finished frames wait in a ring; the AI holds two more ----
 #define ABUFS 6
@@ -54,7 +54,18 @@ static void vblank(void *arg) {
     } else if (shown >= 0) { repeats++; if (fbfield[shown]) show(shown); }
 }
 
+// When pictures are full: where the processor is, 25 times a picture for a second, and what it's busy with moves together
+// (jit_pack). Again when it gets late, and else less and less often.
+static void look_where(u32 used, int late) {
+    static int looks, full, rest = 60, wait = 60;
+    if (rest) rest--; if (late > 0 && rest > 60) rest = 60, wait = 60;
+    if (looks) { if (--looks) return; jit_look_around(0); wait = jit_pack() ? 120 : wait < 1800 ? wait * 2 : wait; rest = wait; return; }
+    full = used > TICKS_PER_SECOND / 60 / 4 * 3 ? full + 1 : full ? full - 1 : 0; if (full < 8 || rest) return;
+    full = 0;
+    looks = 60; jit_look_around(661);
+}
 void md_window(int w, const u8 *at) { jit_window(w, at); }
+int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static u32 skipped, slips; static int skip;
 extern u32 snd_count; u32 draw_t; static u32 t_frame, t_cpu, t_wait;
@@ -124,6 +135,49 @@ static u32 rom_length(void) {
 void *sbrk_top(int bytes);
 static u8 *hole, *hole_end;     // left over behind the game
 static u8 *place(void) { u8 *a = (u8 *)(((u32)hole + 0xffff) & ~0xffff); if (a + 0x10000 > hole_end) return memalign(0x10000, 0x10000); hole = a + 0x10000; return a; }
+#ifdef REPORT           // src/report.c
+static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], per_frame;
+#define DPC(r) (((volatile u32 *)0xA4100000)[r])
+// fills a picture four times; `also`: something for the processor to do meanwhile
+static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *took) {
+    static u64 list[12] __attribute__((aligned(16))); u64 *q = UncachedAddr(list), *e = q;
+    *e++ = 0x3full << 56 | 2ull << 51 | 319ull << 32 | PhysicalAddr(fb); *e++ = 0x2dull << 56 | 1280ull << 12 | 960; *e++ = 0x2full << 56 | 3ull << 52; *e++ = 0x37ull << 56 | 0x08430843;
+    for (int k = 0; k < 4; k++) *e++ = 0x36ull << 56 | (u64)(319 << 2) << 44 | (u64)(239 << 2) << 32, *e++ = 0x27ull << 56;
+    e[-1] = 0x29ull << 56; MEMORY_BARRIER(); rcp_ticks[2] = ~0; u32 t = TICKS_READ(); DPC(3) = 0x15; DPC(0) = PhysicalAddr(list); DPC(1) = PhysicalAddr(list) + (u32)(e - q) * 8;
+    if (also) *took = also(p); while (*(volatile u32 *)&rcp_ticks[2] == ~0u && TICKS_READ() - t < 4687500) ; return TICKS_READ() - t;
+}
+static u32 read_words(const void *p) { volatile u32 *a = UncachedAddr(p); u32 t = TICKS_READ(); for (int k = 0; k < 4096; k++) (void)a[k * 9]; return TICKS_READ() - t; }
+static u32 read_lines(const void *p) { volatile const u8 *a = p; u32 t = TICKS_READ(); for (int k = 0; k < 8192; k++) (void)a[k * 16]; return TICKS_READ() - t; }
+static u32 sp_copies(void *p) {
+    volatile u32 *sp = (u32 *)0xA4040000; u32 t = TICKS_READ();
+    for (int k = 0; k < 32; k++) { while (sp[5]) ; sp[0] = 0; sp[1] = PhysicalAddr(p) + k * 4096; sp[2] = 4095; } while (sp[6]) ; return TICKS_READ() - t;
+}
+static void measure(void) {
+    u32 v = vis; while (vis == v) ; u32 t = TICKS_READ(); v = vis + 30; while (vis != v) ; per_frame = (TICKS_READ() - t) / 30;
+    void *a = fbs[1]; data_cache_hit_writeback_invalidate(a, 320 * 240 * 2); disable_interrupts();
+    mem[0] = read_words(a); mem[1] = read_lines(a); mem[2] = sp_copies(a); enable_interrupts();
+    mem[3] = rdp_fills(fbs[2], 0, 0, 0); data_cache_hit_writeback_invalidate(a, 320 * 240 * 2);
+    mem[4] = rdp_fills(fbs[2], read_lines, a, &mem[5]); mem[6] = rdp_fills(fbs[2], read_words, a, &mem[7]); memset(fbs[2], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[2], 320 * 240 * 2);
+}
+static void report(void) {
+    rcp_wait_rdp(); set_AI_interrupt(0); vi_uninstall_vblank_handler(vblank, 0); u16 *f = fbs[0]; surface_t s = surface_make_linear(f, FMT_RGBA16, 320, 240); static char b[80]; int y = 14;
+    for (int i = 0; i < 320 * 240; i++) f[i] = 1;
+#define LINE(c, ...) do { sprintf(b, __VA_ARGS__); graphics_set_color(c, 0); graphics_draw_text(&s, 14, y, b); y += 8; } while (0)
+    u32 white = graphics_make_color(255, 255, 255, 255), gold = graphics_make_color(255, 210, 80, 255), red = graphics_make_color(255, 110, 90, 255);
+    LINE(gold, "ULTRAGEN64 REPORT 1   %% OF A PICTURE"); LINE(gold, "PT CPU MAX DRAW MAX FM RDP MAX LOST"); u32 lost = 0;
+#define PC(v) (int)(((u64)(v) * 100 + per_frame / 2) / per_frame)
+    for (int k = 0; k < 17; k++) {
+        typeof(rep[0]) *r = &rep[k]; if (!r->n) { LINE(red, "%2d -", k + 1); continue; } lost += r->lost;
+        LINE(r->lost ? red : white, "%2d %3d %3d %4d %3d %2d %3d %3d %4ld", k + 1, PC(r->cpu / r->n), PC(r->max), PC(r->draw / r->n), PC(r->dmax), PC(r->fm / r->n), PC(r->rdp / r->n), PC(r->rmax), r->lost);
+    }
+    y += 3; LINE(gold, "MEMORY %d MB    LOST %ld    FRAME %ld", get_memory_size() >> 20, lost, per_frame);
+#define NS(v, n) (int)((u64)(v) * 64 / 3 * 10 / (n))      // tenths of a nanosecond
+#define T(v, n) NS(v, n) / 10, NS(v, n) % 10
+    LINE(white, "WORD %d.%d LINE %d.%d RSP 4K %d.%d NS", T(mem[0], 4096), T(mem[1], 8192), T(mem[2], 32));
+    LINE(white, "RDP FILL %d.%d US", T(mem[3], 4000)); LINE(white, " WITH LINES %d.%d US  LINE %d.%d NS", T(mem[4], 4000), T(mem[5], 8192)); LINE(white, " WITH WORDS %d.%d US  WORD %d.%d NS", T(mem[6], 4000), T(mem[7], 4096));
+    data_cache_hit_writeback(f, 320 * 240 * 2); vi_set_origin(f, 320, 16); vi_set_xscale(320); debugf("report: lost %ld\nDONE\n", lost); for (;;) ;
+}
+#endif
 int main(void) {
     debug_init_isviewer(); joypad_init();
     // The game lies at the end of the memory, at a place for large pages; the console's own memories fit behind it. What
@@ -143,6 +197,9 @@ int main(void) {
     vi_init(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
     // the chip's own rate: 53267 samples a second, a hair less because the N64 shows 59.83 pictures instead of 59.92
     AI(4) = 914; AI(5) = 15; register_AI_handler(ai_irq); set_AI_interrupt(1);
+#ifdef REPORT
+    measure();
+#endif
     jit_first(size, 3 * TICKS_PER_SECOND);
     slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
     for (;;) {
@@ -153,11 +210,11 @@ int main(void) {
         t_wait = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
         alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k);
-        t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0;
+        t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();
         // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
         // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
         int aq = aqueued(); AI(4) = aq > 2 ? 913 : aq > 1 ? 915 : 922;      // (0.8% slower: nobody hears that)
-        int late = (int)(vis - slot), was_skipped = skip; skip = 0; if (late < 1) while (vis == slot) if (!jit_ahead()) wait_ticks(100);  // (and leave the memory to the others)
+        int late = (int)(vis - slot), was_skipped = skip; skip = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) wait_ticks(100);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
         slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
@@ -166,6 +223,10 @@ int main(void) {
 #endif
         // the test game (bench/) tells which part it is in
         static struct { u32 n, cpu, max, draw, dmax, fm, skip, gaps, rep; } pt; static int was = -1; int now = *(u32 *)ram == 0x42454e43 ? ram[5] : -1;
+#ifdef REPORT
+        { static u32 lost0; if (now == was && was >= 0) { typeof(rep[0]) *r = &rep[was]; r->n++; r->cpu += used; if (used > r->max) r->max = used; u32 d = rcp_ticks[0], q = rcp_ticks[2]; r->draw += d; if (d > r->dmax) r->dmax = d; r->fm += rcp_ticks[1]; r->rdp += q; if (q > r->rmax) r->rmax = q; r->lost = repeats - lost0; }
+          else { lost0 = repeats; if (was == 16) report(); } }
+#endif
         if (now != was) { if (was >= 0 && pt.n) debugf("part %d: %ld frames, cpu avg %ldk max %ldk of 1562k; drawing avg %ldk max %ldk, FM %ldk of 1043k; pictures repeated %ld, left out %ld, sound gaps %ld\n", was + 1, pt.n, pt.cpu / pt.n * 2 / 1000, pt.max * 2 / 1000, pt.draw / pt.n * 4 / 3000, pt.dmax * 4 / 3000, pt.fm / pt.n * 4 / 3000, repeats - pt.rep, skipped - pt.skip, underruns - pt.gaps); memset(&pt, 0, sizeof pt); pt.skip = skipped; pt.rep = repeats; pt.gaps = underruns; was = now; }
         else { pt.n++; pt.cpu += used; if (used > pt.max) pt.max = used; pt.draw += rcp_ticks[0]; if (rcp_ticks[0] > pt.dmax) pt.dmax = rcp_ticks[0]; pt.fm += rcp_ticks[1]; }
 #ifdef PROF
