@@ -23,8 +23,9 @@ void z80_sync(u32 t) {
     if (md.z80_bus || md.z80_reset) { md.z80_t = t; return; }
     s32 n = (t - md.z80_t) / 15; if (n <= 0) return;
     // the clock starts at the target, so that hooks can tell the time from what is left
+    // (z80_lim is only touched when it is needed: it shares a place in the data cache with the stack of the fault handler)
     u32 w = !md.lockstep && md.dma_until > md.z80_t; md.z80_t += n * 15; if (w) z80_lim = (s32)(md.z80_t - md.dma_until) / 15;
-    z80_run(n); md.z80_t -= z80.cycles * 15; z80_lim = Z80_NOLIM;    // cycles is 0 or below
+    z80_run(n); md.z80_t -= z80.cycles * 15; if (w) z80_lim = Z80_NOLIM;    // cycles is 0 or below
 }
 static inline u32 z80_now(void) { return md.z80_t - z80.cycles * 15; }
 
