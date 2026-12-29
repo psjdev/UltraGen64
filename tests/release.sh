@@ -13,8 +13,8 @@ sed -i "s/^BEFORE = .*/BEFORE = 'v0.2.4', 'HEAD~99'/" tools/release.py; commit "
 for i in $(seq 905); do : > "$T/games/Game $i.bin"; done; : > "$T/games/Add-on.bin"
 table() {     # table VERSION [DIGITS]: every game played with it, one that isn't
     local g=$(sum $1 genprof $2) u=$(sum $1 ultragen64 $2)
-    printf 'file\tn64\tn64_dropped\tn64_note\tgenprof.z64\tultragen64.z64\n'; for i in $(seq 904); do printf 'Game %d.bin\tfull\t0\t\t%s\t%s\n' $i $g $u; done
-    printf 'Game 905.bin\tdrops\t3\t\t%s\t%s\nAdd-on.bin\tnone\t\tneeds an add-on\t\t\n' $g $u; }
+    printf 'file\tn64\tn64_dropped\tn64_note\tgenprof.z64\tultragen64.z64\tgopher64\n'; for i in $(seq 904); do printf 'Game %d.bin\tfull\t0\t\t%s\t%s\n' $i $g $u; done
+    printf 'Game 905.bin\tdrops\t3\t\t%s\t%s\t%s\nAdd-on.bin\tnone\t\tneeds an add-on\t\t\n' $g $u $u; }
 yes() { local n=$1; shift; "$@" > $T/log 2>&1 && echo "ok: $n" || { echo "WRONG, refused: $n"; cat $T/log; bad=1; }; }
 no() { local n=$1 why=$2; shift 2; if "$@" > $T/log 2>&1; then echo "WRONG, let through: $n"; bad=1; elif grep -q "NO RELEASE.*$why" $T/log; then echo "ok, refused: $n"
     else echo "WRONG, refused for another reason: $n"; cat $T/log; bad=1; fi; }
@@ -37,12 +37,14 @@ other "Game 7.bin${t}full$t$t$t$x$t$u"; no "a game played with another genprof.z
 other "Game 7.bin${t}full$t$t$t$g$t$x"; no "a game played with another ultragen64.z64" "not complete, 1 " $rec
 other "Game 7.bin${t}full$t$t$t$g$t"; no "a game that doesn't name its ROMs" "not complete, 1 " $rec
 other "Game 7.bin${t}full$t$t$t${g:0:4}$t$u"; no "too few digits" "not complete, 1 " $rec
+other "Game 7.bin${t}full$t$t$t$g$t$u$t$x"; no "another ROM in gopher64" "not complete, 1 " $rec
 other "Game 7.bin${t}ful$t$t$t$g$t$u"; no "a result that is none" "not complete, 1 " $rec
 other "Game 7.bin"; no "a row that was cut off" "not complete, 1 " $rec
 sed "s/needs an add-on//" $T/all > $T/table; no "a game left out without a reason" "not complete, 1 " $rec
 sed "s/${t}full$t.*/${t}none$t${t}no time$t$t/" $T/all > $T/table; no "most games left out" "only 1 games" $rec
 cut -f1-5 $T/all > $T/table; no "a table without the ROM's sum" "no column ultragen64.z64" $rec
 : > $T/table; no "an empty table" "no column" $rec
+cut -f1-6 $T/all > $T/table; yes "a run without gopher64" $rec; grep -q '"gopher64": 0' releases/v0.2.5.json || { echo "WRONG: counts gopher64"; bad=1; }; git checkout -q releases
 mkdir $T/few; cp $T/games/Game\ [1-9].bin $T/few; grep "^file\|^Game [1-9].bin" $T/all > $T/table; no "a few games only" "only 9 games" $R record v0.2.5 $T/table $T/few
 no "after runs that were refused" "library has not been run" $check
 sed "s/\t$g/\t${g^^}/; s/drops/ drops /; 1s/^/\xef\xbb\xbf/" $T/all > $T/table; yes "a complete run, with spaces and capitals" $rec; commit "Library"
@@ -53,6 +55,7 @@ printf 'New: a test.\n' > releases/v0.2.5.md; commit "Notes"; cp -r . $T/ready
 [ "$(cd $T/out/files; ls | tr '\n' ' ')" = "SHA256SUMS genbench60-n64.z64 genbench60.bin pack.py ultragen64.z64 " ] || { echo "WRONG: other files"; ls $T/out/files; bad=1; }
 (cd $T/out/files; sha256sum --quiet -c SHA256SUMS) || bad=1
 for l in "New: a test." "| no picture lost, no gap in the sound | 904 |" "| pictures lost or gaps in the sound | 1 |" "| not played: needs an add-on | 1 |"; do grep -qxF "$l" $T/out/files.md || { echo "WRONG, not in the text: $l"; cat $T/out/files.md; bad=1; }; done
+grep -q "not on a real console. 1 of the games were played in gopher64 too. The run" $T/out/files.md || { echo "WRONG about gopher64"; cat $T/out/files.md; bad=1; }
 changes() { [ "$(grep '^- \|^## All' $T/out/files.md)" = "$1" ] || { echo "WRONG changes, not $1:"; cat $T/out/files.md; bad=1; }; }
 changes "## All changes since v0.2.4
 - Second

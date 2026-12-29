@@ -7,8 +7,9 @@
                                            fit, and put the release's files into OUT and its text into OUT.md
 
 TABLE is separated by tabs. Its first line names the columns, in any order: file; n64 (full, drops, fails or none); n64_note, which says
-why for none; genprof.z64 and ultragen64.z64, the SHA-256 of the ROMs that the game was played with, or the first 16 digits or more, in
-every row but those with none. Other columns are left alone.
+why for none; genprof.z64, the SHA-256 of the ROM that the game was played with in ares, or its first 16 digits or more; ultragen64.z64,
+the same for the ROM that it was started with in ares for some seconds. Only rows with none leave these empty. A column gopher64 may name
+the ultragen64.z64 that a game was played with in gopher64 too, and is empty for the others. Further columns are left alone.
 """
 import datetime, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 TOP = pathlib.Path(__file__).resolve().parent.parent
@@ -88,9 +89,10 @@ def record(v, table, games):
             if not r['n64_note']: bad.append(f'{r["file"]}: not played, and no note says why')
         elif other := [f for f in ROMS if len(r[f]) < 16 or not d['roms'][f].startswith(r[f].lower())]:
             bad.append(f'{r["file"]}: played with another {other[0]} ({r[other[0]] or "no sum"})')
+        elif (g := r.get('gopher64')) and (len(g) < 16 or not d['roms'][ROMS[0]].startswith(g.lower())): bad.append(f'{r["file"]}: another ROM in gopher64 ({g})')
     if bad: refuse(f'the run is not complete, {len(bad)} faults\n' + '\n'.join(bad[:20]))
     d['library'] = {'date': datetime.date.today().isoformat(), 'table': sha(pathlib.Path(table)), **{k: sum(r['n64'] == k for r in rows) for k in RESULTS},
-                    'why none': sorted({r['n64_note'] for r in rows if r['n64'] == 'none'})}
+                    'why none': sorted({r['n64_note'] for r in rows if r['n64'] == 'none'}), 'gopher64': sum(bool(r.get('gopher64')) for r in rows)}
     complete(d['library']); save(v, d); print(json.dumps(d['library'], indent=2))
 
 def complete(l):
@@ -99,9 +101,10 @@ def complete(l):
 
 def text(v, d):
     l = d['library']; old, since = last('-' not in v); site = f'https://github.com/{os.environ.get("GITHUB_REPOSITORY", "psjdev/UltraGen64")}'
+    also = f'{l["gopher64"]} of the games were played in gopher64 too. ' if l['gopher64'] else ''
     out = [(RELEASES / f'{v}.md').read_text().strip(), '', '## The library with this version', '',
-           f'The whole test library was run with exactly this build, by a robot in emulators of the N64, not on a real console. The run was '
-           f'finished on {l["date"]}.', '',
+           f'The whole test library was run with exactly this build, by a robot in ares, an emulator of the N64, not on a real console. '
+           f'{also}The run was finished on {l["date"]}.', '',
            '| Result | Games |', '|---|---:|', *(f'| {RESULTS[k]}{": " + ", ".join(l["why none"]) if k == "none" else ""} | {l[k]} |' for k in RESULTS if l[k])]
     out += ['', f'## All changes since {old}', '', git('log', '--no-merges', '--format=- %s', f'{since}..HEAD', '--', '.', ':!releases', check=True), '',
             f'[Compare the files]({site}/compare/{since}...{v})']
