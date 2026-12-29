@@ -1605,7 +1605,7 @@ static u32 target_of(u32 w) { return ((u32)code_base & 0xf0000000) | (w & 0x3fff
 static int calls(u32 w, void (*f)(void)) { return w == (3u << 26 | ((u32)f >> 2 & 0x3ffffff)); }
 // between two pictures, when the 68000 isn't running; 0: nothing to gain
 u32 *jit_unlate(void), jit_is_late;
-static struct late { u32 ra, gen, pc; block_t *o; int k, at, sum, rest; } lates[8];       // where they came from lately
+struct late lates[64];
 int jit_pack(void) {
     memset(lates, 0, sizeof lates); if (jit_is_late) { s32 c = cpu68k.cycles; jit_unlate(); cpu68k.cycles = c; }
     enum { MOST = 80 }; typedef struct { block_t *b; int n; u32 size; } busy_t; static busy_t h[MOST]; busy_t x; static u32 gen; static int times;
@@ -1715,10 +1715,12 @@ static __attribute__((noinline)) void late_find(struct late *l, u32 ra) {
     u32 *home = (u32 *)(ra - 8); while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c) - 1;
     block_t *o = block_at(home); int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, to = home - o->start, at = marks[-o->mark] & 0x7fff, sum = 0, k = 0; u32 pc = o->pc & ~1;
     for (; o->mark + k + 1 < end; k++) { u32 m = marks[-(o->mark + k + 1)]; if (at + (int)(m & 255) > to) break; pc += STEP(marks[-(o->mark + k)]); at += m & 255; sum += m >> 7 & 0xfe; }
-    l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = o->len ? o->first - sum : -9999;
+    l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = -9999;
+    // the last place of the stretch where it could stop: with more clocks left than up to there nothing needs to be done
+    for (int to = sum; o->len && marks[-(o->mark + k)] >> 20 && o->mark + ++k < end; ) { u32 m = marks[-(o->mark + k)]; to += m >> 7 & 0xfe; if (!(m >> 15 & 1)) l->rest = to - sum + 1; }
 }
 void jit_late(u32 ra) {
-    struct late *l = &lates[ra >> 4 & 7]; if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
+    struct late *l = LATE_OF(ra); if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
     if (cpu68k.cycles >= l->rest) return;
     block_t *o = l->o; int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, at = l->at, sum = l->sum, k = l->k, best = -1, best_at = 0, best_sum = 0; u32 pc = l->pc, best_pc = 0;
     int left = cpu68k.cycles + sum;

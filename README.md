@@ -39,7 +39,7 @@ Controllers 1 and 2 work, as six-button pads.
 - Double-height pictures (Sonic 2's two player mode) go to the TV interlaced, as from a Genesis: 480 lines, every second one
   in each picture.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
-- Code, small variables and translated code have fixed places in the caches, so that they do not push each other out.
+- Code, small variables and translated code have fixed places in the caches, so that they do not push each other out. A search over recordings of about 180 games found the places of the code (`tools/places/`).
 - When pictures get full, a timer looks for a second where the processor is, and the busiest translated code moves together, so that none of it pushes other parts out (`jit_pack()` in `src/jit.c`). The sound program's code is packed the same way once the game has settled.
 - Lists that are written from end to end (colours, lines, sound) take over cache lines without reading them from memory first.
 
@@ -64,7 +64,7 @@ Controllers 1 and 2 work, as six-button pads.
 | 12 tilting | 44% | 73% | 0 of 243 |
 | 13 fire and arms | 48% | 51% | 0 of 243 |
 | 14 searchlight | 72% | 45% | 0 of 244 |
-| 15 chase | 82% | 45% | 0 of 260 |
+| 15 chase | 83% | 45% | 0 of 260 |
 | 16 rotation | 50% | 53% | 0 of 244 |
 | 17 more colours | 29% | 82% | 0 of 243 |
 

@@ -94,7 +94,7 @@ z_smc:
     OUT
     jal z_code_written
     sh $2, Z_PC($3)
-    b z_out
+    j z_out
     li $4, 0
     .section .text.z80_entry, "ax", @progbits
 # memory that isn't the Z80's own: a0 = address (kept), a1 = value (kept), a2 = cycles to add for the time; result v0
@@ -216,5 +216,5 @@ z_idle:
     sh $2, Z_PC($3)
     jal zc_idle
     nop
-    b z_out
+    j z_out
     li $4, 0

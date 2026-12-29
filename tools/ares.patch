@@ -61,7 +61,7 @@ index 2da6bde..f5afec9 100644
    platform->input(y);
    platform->input(up);
 diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
-index 41964d4..abbf698 100644
+index 41964d4..b86ab5e 100644
 --- a/ares/n64/cpu/cpu.cpp
 +++ b/ares/n64/cpu/cpu.cpp
 @@ -4,6 +4,18 @@
@@ -83,7 +83,16 @@ index 41964d4..abbf698 100644
  #include "context.cpp"
  #include "dcache.cpp"
  #include "tlb.cpp"
-@@ -169,6 +181,7 @@ auto CPU::instruction() -> bool {
+@@ -133,6 +145,8 @@ auto CPU::interruptPoll() -> void {
+   }
+ }
+ 
++//test-only: N64_LINES names a file for the code lines (32 bytes) in the order they ran, while the profile is on
++static FILE* lnFile = getenv("N64_LINES") ? fopen(getenv("N64_LINES"), "wb") : nullptr; static u32 lnLast = 0;
+ auto CPU::instruction() -> bool {
+   if(auto interrupts = scc.cause.interruptPending & scc.status.interruptMask) {
+     if(scc.status.interruptEnable && !scc.status.exceptionLevel && !scc.status.errorLevel) {
+@@ -169,6 +183,7 @@ auto CPU::instruction() -> bool {
          s64 capBudget = min<s64>(Accuracy::CPU::JitInterleaving, min(timerDelta, queueDelta));
          jitClockTarget = Thread::clock + capBudget;
        }
@@ -91,6 +100,14 @@ index 41964d4..abbf698 100644
        block->execute(*this);
        return Thread::clock >= jitClockTarget;
      }
+@@ -185,6 +200,7 @@ auto CPU::instruction() -> bool {
+ }
+ 
+ auto CPU::instructionPrologue(u64 address, u32 instruction) -> void {
++  if(instruction == 0xffffffff) { if(profOn && lnFile) { u32 w = (address & 0x7fffff) >> 5; if(w != lnLast) lnLast = w, fwrite(&w, 4, 1, lnFile); } return; }
+   debugger.instruction(address, instruction);
+ }
+ 
 diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
 index b51000d..e9fe9fd 100644
 --- a/ares/n64/cpu/cpu.hpp
@@ -168,7 +185,7 @@ index f362ef6..f00ded2 100644
    u32 paddr = access.paddr;
    if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
 diff --git a/ares/n64/cpu/recompiler.cpp b/ares/n64/cpu/recompiler.cpp
-index 8158048..050cea6 100644
+index 8158048..e563a88 100644
 --- a/ares/n64/cpu/recompiler.cpp
 +++ b/ares/n64/cpu/recompiler.cpp
 @@ -257,7 +257,7 @@ auto CPU::Recompiler::computeStateKey() const -> u64 {
@@ -180,7 +197,15 @@ index 8158048..050cea6 100644
    stateKey.setRdramMapIdentity(rdram.mapIdentity);
    return stateKey;
  }
-@@ -822,8 +822,8 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+@@ -726,6 +726,7 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
+         resetCompiler();
+         return nullptr;
+       }
++      static const bool lines = getenv("N64_LINES"); if(lines) callf(&CPU::instructionPrologue, imm64(ii.address), imm(0xffffffff));  //test-only, see cpu.cpp
+       const u32 lineIndex = u32(ii.vaddr >> 5) & 0x1ffu;
+       const u32 expectedTagKey = (ii.address & ~0xfffu) | 1u;
+       cmp32(IcacheTagKeyMem(lineIndex), imm(expectedTagKey), set_z);
+@@ -822,8 +823,8 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
          const sljit_sw ramDataField = sdram ? (sljit_sw)(uintptr_t)&aleck64.sdram.data
                                               : (sljit_sw)(uintptr_t)&rdram.ram.data;
          const u32 ramByteOff = sdram ? (burst & 0xffffffu) : burst;
