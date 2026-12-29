@@ -12,7 +12,10 @@ void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so lon
 void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
 extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];   // by the address' bits 1-14
-extern u8 jit_want_flush, jit_one_step; extern u8 *jit_ram; extern const u8 *jit_rom;
+extern u32 jit_x[16];         // words that jit_entry.S has at hand
+#define jit_want_flush (((u8 *)jit_x)[52])      // before the next stretch: forget all translated code, do one instruction alone
+#define jit_one_step (((u8 *)jit_x)[53])
+extern u8 *jit_ram; extern const u8 *jit_rom;
 void jit_run(s32 cycles);          // cpu68k.cycles counts down from here
 extern int jit_max_insns;          // block length limit (tests set 1)
 extern u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
