@@ -30,7 +30,7 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
-extern u8 jit_wary; extern void jit_enter(void *); extern void *jit_lookup(u32);
+extern u8 jit_wary; void jit_old(u32); extern void jit_enter(void *); extern void *jit_lookup(u32);
 
 static int ealen(int ea, int sz) { int m = ea >> 3 & 7; return m < 5 ? 0 : m < 7 ? 1 : (ea & 7) == 1 ? 2 : (ea & 7) == 4 ? (sz == 2 ? 2 : 1) : 1; }
 static void ea_ext(u16 **p, int ea, int sz) {
@@ -178,7 +178,7 @@ int main(void) {
             static struct { u32 pc, n, end; } last[12]; static int nl; last[nl].pc = (u8 *)s - rom; last[nl].n = n; last[nl++].end = (u8 *)end - rom;
             if (nl == 12) {
                 static int k; nl = 0; if (k++ % 12) continue;
-                jit_look_around(1000000); jit_look_around(0); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
+                jit_look_around(1000000); jit_look_around(0); jit_old(last[k & 3].pc); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
                 packs += jit_pack();
                 for (int again = 0; again < 3; again++) for (int i = 0; i < 12; i++) { one(last[i].pc, last[i].n, last[i].end); total++; }
             }

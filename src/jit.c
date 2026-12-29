@@ -1616,7 +1616,13 @@ void jit_look_around(int us) {              // every so many microseconds from n
     if (us) { sample_gen = jit_flushes; jit_sample_at = samples; }
     C0_WRITE_COMPARE(TICKS_READ() + jit_sample_step); C0_WRITE_STATUS(us ? C0_STATUS() | 0x8000 : C0_STATUS() & ~0x8000); enable_interrupts();
 }
-void jit_busy(u32 pc, int n) { block_t *b = find(pc); while (b && n--) *jit_sample_at++ = (u32)b->start; }     // (for the tests)
+// For the tests: a stretch that is to be made again, and one that is busy (made to be made again, it starts with a jump, and
+// the timer can find the processor behind that too)
+static void again_later(block_t *b); void jit_old(u32 pc) { block_t *b = find(pc); if (b) again_later(b); }
+void jit_busy(u32 pc, int n) {
+    block_t *b = find(pc); u32 a = b ? (u32)b->start : 0; if (b && *b->start >> 26 == 2) a = ((u32)code_base & 0xf0000000) | (*b->start & 0x3ffffff) << 2;
+    while (b && n--) *jit_sample_at++ = a;
+}
 static u32 *home_of(u32 *a) { while (IS_THUNK(a)) a = (u32 *)*(u32 *)((u32)a | 0x3c); return a; }
 static u32 extent(const block_t *b) { for (const block_t *q = b + 1; q < blocks + nblocks; q++) if (LANE(q->start) == LANE(b->start)) return (u8 *)q->start - (u8 *)b->start; return 0; }
 static struct { u32 from, len, to; } moves[80 + 16]; static int nmoves;
@@ -1766,7 +1772,7 @@ static int go_on(u32 pc) {
 // whoever comes next has the block made again (what runs now has to stay)
 static void again_later(block_t *b) {
     if (b->src) { block_t *f = find(b->pc); if (f) f->redo = 1; }
-    u32 *old = b->code, *save = cp, *t = new_thunk(old); cp = t; li(AT, b->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(t, 16);
+    u32 *old = b->code, *save = cp, *t = new_thunk(old); cp = t; li(AT, b->pc); jmp(jit_leave_stale_entry()); nop(); t[15] = (u32)(old + 1); cp = save; flush_icache(t, 64);
     old[0] = 2u << 26 | ((u32)t >> 2 & 0x3ffffff); old[1] = 0; flush_icache(old, 8);
 }
 // at such a place: 1 if the 68000 isn't there any more
