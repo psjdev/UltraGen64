@@ -17,16 +17,38 @@ static frame_t fr PLACE(first); static u8 *pix[2]; static u16 *fbs[3]; static in
 
 // ---- sound: finished frames wait in a ring; the AI holds two more ----
 #define ABUFS 6
-static s16 *abuf[ABUFS]; static int alen[ABUFS]; static volatile int ahead, atail; static volatile u32 underruns;
+static s16 *abuf[ABUFS]; static int alen[ABUFS]; static volatile int ahead, atail; static volatile u32 underruns, overruns;     // (either is a fault that can be heard)
 #define AI(r) (((volatile u32 *)0xA4500000)[r])
 static void ai_feed(void) {
+    static u8 began;
     while (!(AI(3) & 0x80000000) && atail != ahead) {
+        if (!(AI(3) & 0x40000000)) { if (began) underruns++; began = 1; }      // it has run dry (its interrupt comes when a piece begins, so that can't tell)
         int k = atail; AI(0) = PhysicalAddr(abuf[k]); MEMORY_BARRIER(); AI(1) = alen[k] * 4 & ~7; MEMORY_BARRIER(); AI(2) = 1; atail = (k + 1) % ABUFS;
     }
 }
-static void ai_irq(void) { if (atail == ahead && !(AI(3) & 0x40000000)) underruns++; ai_feed(); }
-static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; ai_feed(); }
+static void ai_irq(void) { ai_feed(); }
+static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; if (ahead == atail) atail = (atail + 1) % ABUFS, overruns++; ai_feed(); }
 static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
+
+// ---- time: the N64's picture and its sound are counted by one clock, so one fixed sound rate fits a picture's length ----
+// The rate stays as it is while a game runs: a converter that is told a new one clicks (gopher64's does). What the pictures
+// are longer or shorter than the Genesis' goes into the number of samples instead, by master clocks (see snd_stretch()).
+static int stretch;
+static void sound_time(int laced) {
+    static const u32 clocks[] = { [TV_PAL] = 49656530, [TV_NTSC] = 48681812, [TV_MPAL] = 48628322 }; int tv = get_tv_type();
+    u32 line = md.pal_tv ? tv == TV_PAL ? 3178 : clocks[tv] / 15554 : tv == TV_PAL ? 3156 : tv == TV_MPAL ? 3091 : 3094, mclk = LINES * MCLK_LINE;
+    u64 v = (u64)line * (md.pal_tv ? 626 - laced : 526 - laced) / 2 * 1008; u32 per = v / mclk;     // rounded down, so that stretch isn't negative
+    stretch = v / per - mclk; AI(4) = per - 1; AI(5) = per / 66 - 1;
+}
+// European games have 50 pictures a second and the others 60, on every console.
+static void picture_time(void) {
+    static vi_timing_preset_t p; int tv = get_tv_type();
+    if (md.pal_tv && tv != TV_PAL) {
+        p = tv == TV_NTSC ? VI_TIMING_NTSC : VI_TIMING_MPAL; u32 line = (tv == TV_NTSC ? 48681812 : 48628322) / 15554;
+        p.vi_h_total = line - 1; p.vi_h_total_leap = (line - 1) << 16 | (line - 1); p.vi_v_total = VI_V_TOTAL_SET(626); p.vi_v_burst = VI_V_BURST_SET(14, 616); p.display.y0 += 48; vi_set_timing_preset(&p);
+    } else if (!md.pal_tv && tv == TV_PAL) vi_set_timing_preset(&VI_TIMING_PAL60);
+    sound_time(0);
+}
 
 // ---- picture ----
 // Each frame has its place in time, slot, and is shown LAG pictures later, so that one that takes long isn't seen.
@@ -38,9 +60,9 @@ static volatile int ready[3], nready; static volatile u32 repeats;
 static volatile u8 fbfield[3], beat = 2;    // beat: is field 0 at even times or at odd ones, 2 unknown
 static void show(int b) {
     static u8 on; int f = fbfield[b], low = 0;
-    if (on != !!f) { on = !!f; vi_set_interlaced(on); beat = 2; }
+    if (on != !!f) { on = !!f; vi_set_interlaced(on); sound_time(on); beat = 2; }
     else if (on) { int k = *VI_V_CURRENT & 1; beat = (vis ^ k) & 1; low = !k; }
-    vi_set_origin((u8 *)fbs[b] - (low ? 640 : 0), 320, 16); vi_write_masked(VI_Y_SCALE, 0x3ff0000, low ? 0x2000000 : 0); vi_set_xscale(fbh40[b] ? 320 : 256); shown = b;
+    vi_set_origin((u8 *)fbs[b] - (low ? 640 : 0), 320, 16); vi_write_masked(VI_Y_SCALE, 0x3ff0000, low ? 0x2000000 : 0); vi_write_masked(VI_X_SCALE, 0xfff, fbh40[b] ? 512 : 410); shown = b;   // (no floats: this is an interrupt)
 }
 static void vblank(void *arg) {
 #ifdef PROF
@@ -80,9 +102,10 @@ void md_vblank(void) {
     if (skip) { skipped++; return; }
     // a buffer that is neither shown nor about to be
     int b; for (t = TICKS_READ();;) {
-        disable_interrupts(); int busy = 0; if (shown >= 0) busy |= 1 << shown; if (rdp_fb >= 0) busy |= 8 | 1 << rdp_fb; for (int i = 0; i < nready; i++) busy |= 1 << ready[i]; enable_interrupts();
+        ARM(); disable_interrupts(); int busy = 0; if (shown >= 0) busy |= 1 << shown; if (rdp_fb >= 0) busy |= 8 | 1 << rdp_fb; for (int i = 0; i < nready; i++) busy |= 1 << ready[i]; enable_interrupts();
         if (!(busy & 8) && !(rcp_running() & 5) && busy != 7) { b = busy & 1 ? busy & 2 ? 2 : 1 : 0; break; }
-        if (busy & 8 && !(rcp_running() & 4) && nready < 2) { disable_interrupts(); if (rdp_fb >= 0) { ready[nready++] = rdp_fb; rdp_fb = -1; } enable_interrupts(); }
+        if (busy & 8 && !(rcp_running() & 4) && nready < 2) { disable_interrupts(); if (rdp_fb >= 0) { ready[nready++] = rdp_fb; rdp_fb = -1; } enable_interrupts(); continue; }
+        SLEEP();
     }
     t_wait += TICKS_READ() - t; due[b] = slot;
     cur ^= 1; fbh40[b] = fr.h40; fbfield[b] = fr.field; rcp_picture(&fr, pix[cur], fbs[b], 320); { extern u32 draw_t; u32 t1 = TICKS_READ(); draw_frame(&fr, pix[cur]); draw_t += TICKS_READ() - t1; } rdp_fb = b;
@@ -190,17 +213,17 @@ int main(void) {
     memset(sr, 0xff, 0x10000);
     for (int i = 0; i < 2; i++) { pix[i] = memalign(16, 320 * 240 + 64); memset(pix[i], 0, 320 * 240); data_cache_hit_writeback_invalidate(pix[i], 320 * 240 + 64); }
     for (int i = 0; i < 3; i++) { fbs[i] = memalign(64, 320 * 240 * 2); memset(fbs[i], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[i], 320 * 240 * 2); }
-    for (int i = 0; i < ABUFS; i++) { abuf[i] = memalign(16, 1100 * 4); memset(abuf[i], 0, 4400); data_cache_hit_writeback_invalidate(abuf[i], 4400); }
+    for (int i = 0; i < ABUFS; i++) { abuf[i] = memalign(16, (SND_MAX + 64) * 4); memset(abuf[i], 0, SND_MAX * 4); data_cache_hit_writeback_invalidate(abuf[i], SND_MAX * 4); }
     draw_init(928 * 1024); z80_flush(); jit_init(0); jit_map(rom, size, ram);
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
-    vi_init(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
-    // the chip's own rate: 53267 samples a second, a hair less because the N64 shows 59.83 pictures instead of 59.92
-    AI(4) = 914; AI(5) = 15; register_AI_handler(ai_irq); set_AI_interrupt(1);
+    vi_init(); picture_time(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
+    register_AI_handler(ai_irq); set_AI_interrupt(1);
 #ifdef REPORT
     measure();
 #endif
     jit_first(size, 3 * TICKS_PER_SECOND);
+    alen[0] = alen[1] = LINES * MCLK_LINE / 1008 & ~1; atop = 2; disable_interrupts(); sound_done(); sound_done(); enable_interrupts();      // two silent pieces, so that the first pictures may take longer
     slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
     for (;;) {
         u32 t0 = TICKS_READ();
@@ -209,12 +232,12 @@ int main(void) {
         joypad_poll(); for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
         t_wait = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
-        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k);
+        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(q > 2 ? 0 : q > 1 ? stretch : stretch + 7000); }   // (0.8% more until there is enough in store: nobody hears that)
         t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();
         // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
         // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
-        int aq = aqueued(); AI(4) = aq > 2 ? 913 : aq > 1 ? 915 : 922;      // (0.8% slower: nobody hears that)
-        int late = (int)(vis - slot), was_skipped = skip; skip = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) wait_ticks(100);  // (and leave the memory to the others)
+        int aq = aqueued();
+        int late = (int)(vis - slot), was_skipped = skip; skip = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
         slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
@@ -227,7 +250,7 @@ int main(void) {
         { static u32 lost0; if (now == was && was >= 0) { typeof(rep[0]) *r = &rep[was]; r->n++; r->cpu += used; if (used > r->max) r->max = used; u32 d = rcp_ticks[0], q = rcp_ticks[2]; r->draw += d; if (d > r->dmax) r->dmax = d; r->fm += rcp_ticks[1]; r->rdp += q; if (q > r->rmax) r->rmax = q; r->lost = repeats - lost0; }
           else { lost0 = repeats; if (was == 16) report(); } }
 #endif
-        if (now != was) { if (was >= 0 && pt.n) debugf("part %d: %ld frames, cpu avg %ldk max %ldk of 1562k; drawing avg %ldk max %ldk, FM %ldk of 1043k; pictures repeated %ld, left out %ld, sound gaps %ld\n", was + 1, pt.n, pt.cpu / pt.n * 2 / 1000, pt.max * 2 / 1000, pt.draw / pt.n * 4 / 3000, pt.dmax * 4 / 3000, pt.fm / pt.n * 4 / 3000, repeats - pt.rep, skipped - pt.skip, underruns - pt.gaps); memset(&pt, 0, sizeof pt); pt.skip = skipped; pt.rep = repeats; pt.gaps = underruns; was = now; }
+        if (now != was) { if (was >= 0 && pt.n) debugf("part %d: %ld frames, cpu avg %ldk max %ldk of 1562k; drawing avg %ldk max %ldk, FM %ldk of 1043k; pictures repeated %ld, left out %ld, sound gaps %ld\n", was + 1, pt.n, pt.cpu / pt.n * 2 / 1000, pt.max * 2 / 1000, pt.draw / pt.n * 4 / 3000, pt.dmax * 4 / 3000, pt.fm / pt.n * 4 / 3000, repeats - pt.rep, skipped - pt.skip, underruns + overruns - pt.gaps); memset(&pt, 0, sizeof pt); pt.skip = skipped; pt.rep = repeats; pt.gaps = underruns + overruns; was = now; }
         else { pt.n++; pt.cpu += used; if (used > pt.max) pt.max = used; pt.draw += rcp_ticks[0]; if (rcp_ticks[0] > pt.dmax) pt.dmax = rcp_ticks[0]; pt.fm += rcp_ticks[1]; }
 #ifdef PROF
 #ifdef STEPS
@@ -237,8 +260,8 @@ int main(void) {
 #endif
         if (n % 60 == 0 && was < 0) {
             debugf("frame %ld: cpu avg %ldk max %ldk of 1562k; drawing max %ldk, FM %ldk of 1043k RSP; RDP %ldk; late %ld, repeated %ld, left out %ld, sound gaps %ld, blocks %ld faults %ld\n", n, t_cpu / 60 * 2 / 1000, tmax * 2 / 1000,
-                rcp_ticks[3] * 4 / 3000, rcp_ticks[4] * 4 / 3000, rcp_ticks[2] * 4 / 3000, (u32)late, repeats, skipped, underruns, jit_blocks, jit_faults);
-            t_cpu = tmax = 0; rcp_ticks[3] = rcp_ticks[4] = 0; skipped = 0; underruns = 0; repeats = 0;
+                rcp_ticks[3] * 4 / 3000, rcp_ticks[4] * 4 / 3000, rcp_ticks[2] * 4 / 3000, (u32)late, repeats, skipped, underruns + overruns, jit_blocks, jit_faults);
+            t_cpu = tmax = 0; rcp_ticks[3] = rcp_ticks[4] = 0; skipped = 0; underruns = overruns = 0; repeats = 0;
         }
     }
 }

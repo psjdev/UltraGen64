@@ -10,7 +10,7 @@ static u32 seed = 99; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >>
 static void wr(u32 t, int b, int r, int v) { fm_write(t, b * 2, r); fm_write(t, b * 2 + 1, v); }
 void md_run68k(s32 c) {} void md_vblank(void) {}
 int main(void) {
-    debug_init_isviewer(); rcp_init(); snd_reset(); fmref_reset();
+    debug_init_isviewer(); jit_init(256 * 1024); rcp_init(); snd_reset(); fmref_reset();   // (jit_init: its interrupts wake SLEEP())
     int bad = 0; u32 tmax = 0, ttot = 0, frames = 300;
     for (int f = 0; f < frames; f++) {
         u32 t = 0;

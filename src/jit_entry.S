@@ -780,7 +780,7 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     nop
 1:  la k0, inthandler
     jr k0
-    nop
+    move k1, zero           # wakes SLEEP()
 2:  la k0, jit_sampler
     jr k0
     nop
@@ -806,7 +806,7 @@ jit_sampler:
     addu k0, k0, k1
     mtc0 k0, $11             # COMPARE
     nop
-    nop
+    move k1, zero           # wakes SLEEP()
     eret
 
 # The same two for a cartridge that is only partly in memory (pages.c). The first: a piece that is there goes into the
@@ -880,7 +880,7 @@ jit_vec_gen_page:
     nop
 1:  la k0, inthandler
     jr k0
-    nop
+    move k1, zero           # wakes SLEEP()
 2:  la k0, jit_vec_tlb
     jr k0
     nop

@@ -3,6 +3,12 @@
 #define RCP_H
 #include "md.h"
 extern u32 rcp_ticks[5];
+// Asleep until an interrupt: ARM(), look whether there is anything to wait for, SLEEP(), and again. Every interrupt leaves k1
+// at 0 (jit_vec_gen), so one that comes between the look and the sleep isn't missed. A branch to itself with a nop behind it
+// needs no memory, and emulators that work through every instruction know it and skip to the next interrupt.
+#define ARM() asm volatile("li $27, 1" ::: "memory")
+#define SLEEP() asm volatile(".set push; .set noreorder; 1: bnez $27, 1b; nop; .set pop" ::: "memory")
+#define SLEEP_WHILE(c) do { ARM(); if (!(c)) break; SLEEP(); } while (1)
 void rcp_init(void);
 int  rcp_running(void);             // 1 drawing, 2 FM, 4 RDP
 void rcp_wait(void);                // until the RSP has nothing left to do
