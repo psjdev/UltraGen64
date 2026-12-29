@@ -25,6 +25,13 @@ These games started without trouble in the automatic tests, so more games may ha
 | SSG-EG envelopes of the FM chip | rare |
 | 50 pictures a second on an old TV | European games run at their own 50 pictures a second on every console; an old NTSC TV may not be able to show that |
 | Saves on flash chips | rare |
+| Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 and the self-check of GENBENCH60 |
+| "Queue full" of the video chip, after many quick writes | hardly anybody |
+| The exception for an access to an odd address | programs with a mistake, and some copy protections |
+| `TAS` on RAM, which reads but doesn't write on a Genesis | a few games depend on it |
+| The sound processor's interrupt, which lasts for a whole line | sound programs whose interrupt routine is shorter than that |
+
+The last five were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
 
 ## Written, not tested yet
 

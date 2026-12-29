@@ -9,7 +9,7 @@ An emulator can be wrong in ways that nobody notices for months. UltraGen64 is c
 ```mermaid title="What is compared with what"
 flowchart LR
   N[N64 build<br/>translators, RSP]:::rsp -->|same picture and sound,<br/>bit for bit| P[PC build<br/>interpreters, plain C]:::cpu
-  P -->|same as before,<br/>5,200 pictures| G[(Stored list)]:::mem
+  P -->|same as before,<br/>5,200 pictures and<br/>8,300 of the tools| G[(Stored list)]:::mem
   P -->|900 pictures each<br/>of about 920 games| X[Genesis Plus GX]:::ext
   P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::ext
 ```
@@ -24,7 +24,7 @@ That catches mistakes in the translators and in the RSP code. It does not catch 
 
 | Command | What it checks | Needs |
 |---|---|---|
-| `tests/pc.sh` | 5,200 pictures of the test game with their sound, against a stored list | gcc |
+| `tests/pc.sh` | 5,200 pictures of the test game's tour with their sound, and 8,300 of its tools, against stored lists | gcc |
 | `tests/n64.sh` | the N64 build against the PC build for 100 pictures, and random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | that the screen after a crash says what happened and where, for 13 ways to crash | the same |
 | `tests/no_games.sh` | that no cartridge images are in the repository | |
@@ -36,6 +36,10 @@ GitHub runs the first and the last for every pull request and builds the ROM. `t
 **Nuked-MD** simulates the Genesis from photographs of its chips. It is hundreds of times too slow to play on, but the closest thing to a real console that runs on a PC. The test game gives the same results there and here. Measured times agree within a few lines. Settled pictures are equal pixel for pixel, except at the left edge of lines where a colour changes.
 
 **Genesis Plus GX** is fast enough for a whole library. The pictures of about 920 games were compared, 900 of each. In many games every picture is found in both. Where one isn't, it is mostly an animation that started a moment earlier, or something random.
+
+## On the console itself
+
+GENBENCH60 brings its own tools: a self-check that compares the chips' answers with a Genesis's, a long run that keeps the first error, load sliders, a sound and sync test, and any test picture by picture. They are described in [Tools in GENBENCH60](test-tools.md). `debug.z64` adds what the N64's own chips are doing, see [Meters on the screen](meters.md).
 
 ## Random programs
 
