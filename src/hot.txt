@@ -14,6 +14,7 @@ md_lines
 vdp_write
 vdp_catch_up
 color
+@12192
 jit_hot_end
 snd_frame_end
 jit_run
