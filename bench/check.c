@@ -1,5 +1,5 @@
 // The self-check: each one makes the chips do something and gives a number. The wanted numbers come from Nuked-MD, which is made
-// from photos of the chips; tests/tools.sh says how. `timed` ones depend on 60 pictures a second.
+// from photos of the chips (README.md). `timed` ones depend on 60 pictures a second.
 static u16 mark;
 static u16 since(void) { u16 v = HV >> 8; return v >= 0xe0 ? v - 0xe0 + 6 : v + 38; }        // lines since the picture's end, from the 12th on
 static void at_line(u16 n) { sync(); while ((HV >> 8) != n) ; mark = n; }

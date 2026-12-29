@@ -1,13 +1,20 @@
 #!/bin/bash
-# pc.sh [update]: builds the emulator for the PC and plays the test game, a picture and its sound at a time. Every one must
-# be what it was before (tests/golden/genbench60.txt). A change that is meant to show or sound different makes the list again
-# with "update", and says why.
+# pc.sh [update]: builds the emulator for the PC and plays the test game, a picture and its sound at a time: the tour, then the
+# tools behind START. Every one must be what it was before (tests/golden/genbench60.txt and tools.txt). A change that is meant
+# to show or sound different makes the lists again with "update", and says why.
 cd "$(dirname "$0")/.." && T=$(mktemp -d) && trap 'rm -r "$T"' EXIT || exit 1
 ${CC:-gcc} -O2 -w tests/host.c src/{m68k,z80,vdp,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/host || exit 1
 ${CC:-gcc} -O2 -w tests/marks.c src/{m68k,z80,vdp,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/marks && $T/marks || exit 1
-HASH=1 $T/host bench/bench.bin 5200 $T/x 100000 > $T/now & HASH=1 WAITS=1 $T/host bench/bench.bin 5200 $T/y 100000 > $T/waits; wait
-if [ "$1" = update ]; then cp $T/now tests/golden/genbench60.txt; echo "list made again"; exit; fi
+play() { HASH=1 $T/host bench/bench.bin $2 $T/$1 100000 "$3"; }        # play NAME PICTURES KEYS
+# the tools: the self-check with all 17 tests; then sound and sync, the sliders, and some tests stopped and moved on by single pictures
+CHECK=$(python3 tests/keys.py "w60 S w40 D S w300 S")
+ROUND=$(python3 tests/keys.py "w60 S w40 D4 S w70 R w70 R3 w70 R U4 w70 C w20 A w40 U S w40 R10 D R D hR40 D R9 D R12 D R4 U2 C w200 A w40 R D4 S w40 S w20 B3 hB40 w20 C w60 S A w30 D3 S w60 S B3 S w10 A w30 D S w60 S B3 A w30 D4 S w60 S B2 S w30 S A w30 D S w60 S B2 A w30 U8 L S w100")
+play tour 5200 > $T/now & WAITS=1 play waits 5200 > $T/waits & play check 5800 "$CHECK" > $T/check & play round 2500 "$ROUND" > $T/round; wait; cat $T/check $T/round > $T/tools
+if [ "$1" = update ]; then cp $T/now tests/golden/genbench60.txt; cp $T/tools tests/golden/tools.txt; echo "lists made again"; exit; fi
 cmp -s $T/now $T/waits || { echo "not the same with waiting loops left out (src/wait.c)"; exit 1; }
-cmp -s $T/now tests/golden/genbench60.txt && { echo "$(grep -c ^F $T/now) pictures and their sound are the same"; exit; }
-paste -d' ' $T/now tests/golden/genbench60.txt | awk '/^F/ && ($3 != $7 || $4 != $8) { n++; if (n <= 10) print "picture " $2 ":" ($3 != $7 ? " looks" : "") ($4 != $8 ? " sounds" : "") " different" } END { print n + 0 " pictures differ" }'
-exit 1
+bad=0
+for l in "now genbench60" "tools tools"; do set -- $l
+    cmp -s $T/$1 tests/golden/$2.txt && { echo "$2: $(grep -c ^F $T/$1) pictures and their sound are the same"; continue; }; bad=1
+    paste -d' ' $T/$1 tests/golden/$2.txt | awk '/^F/ && ($3 != $7 || $4 != $8) { n++; if (n <= 10) print "picture " $2 ":" ($3 != $7 ? " looks" : "") ($4 != $8 ? " sounds" : "") " different" } END { print "'$2': " n + 0 " pictures differ" }'
+done
+exit $bad

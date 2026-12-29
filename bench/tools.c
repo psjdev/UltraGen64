@@ -57,9 +57,10 @@ void control(void) {
     u16 hit = t_pad & ~t_padold; if (hit & (A_ | C_)) out_of(hit);
     if (hit & (START | B_)) stopped = 1;
     if (!stopped) return;
-    mail.state |= 1; hud();
-    for (u16 held = 0;;) {
-        hold(); t_padold = t_pad; t_pad = rdpad(); hit = t_pad & ~t_padold;
+    mail.state |= 1;
+    for (u16 held = 0, new = 1;; new = 0) {
+        hold(); if (new) hud();        // only in the blank: a line interrupt would come in between and take the writes elsewhere
+        t_padold = t_pad; t_pad = rdpad(); hit = t_pad & ~t_padold;
         if (hit & (A_ | C_)) out_of(hit);
         if (hit & START) { stopped = 0; hud(); return; }
         held = t_pad & B_ ? held + 1 : 0; if (hit & B_ || (held > 24 && !(held & 3))) return;
