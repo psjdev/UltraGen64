@@ -37,7 +37,8 @@ static struct crash {
     int code, part, frame, ncalls; u32 pictures, seconds, from, m68, z80, line;
     char game[36], what[100], call[7][72];
 } *c;      // at the lower end of the stack's 64 KB
-static volatile u8 step; static u32 bad_address;
+static volatile u8 step, quiet; static u32 bad_address;      // quiet: the log is being written, or was when it crashed again
+static const char version[25] = VERSION;                      // (always as long, so that there is room for it)
 
 // ---- what happened ----
 static void look(reg_block_t *r, int code) {
@@ -120,13 +121,14 @@ static void calls(void) {
 // Called from translated 68000 code? That has the frame in jit_entry.S as its stack, and the assembly in between notes the way back
 // there; a backtrace can't follow it.
 static void game_code(void) {
-    u32 sp = c->r[29], v = jit_crash_pc(jit_x[8] - 8); if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(c->call[c->ncalls - 1], "TRANSLATED")) return;
+    const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "jit_do_fault") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
+    if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(last, "TRANSLATED")) return;
     if (c->ncalls > 6) c->ncalls = 6; snprintf(c->call[c->ncalls++], 72, "LAST ACCESS BY 68000 CODE AT %06lX", v);
 }
 
 // ---- on the screen ----
 static int text(surface_t *to, int x, int y, int sx, int sy, u16 color, const char *s) {
-    static u16 cell[64] __attribute__((aligned(16))); surface_t one = surface_make_linear(cell, FMT_RGBA16, 8, 8); u16 *fb = to->buffer; graphics_set_color(0xffffffff, 0x00010001);
+    u16 cell[64]; surface_t one = surface_make_linear(cell, FMT_RGBA16, 8, 8); u16 *fb = to->buffer; graphics_set_color(0xffffffff, 0x00010001);
     for (; *s && x + 8 * sx <= W; s++, x += 8 * sx) {
         graphics_draw_character(&one, 0, 0, *s);
         for (int v = 0; v < 8 * sy; v++) for (int u = 0; u < 8 * sx; u++) if (cell[v / sy * 8 + u / sx] == 0xffff) fb[(y + v) * W + x + u] = color;
@@ -140,13 +142,13 @@ static void page(surface_t *to, exception_t *ex, joypad_buttons_t *keys) {
     if (c->part >= 0) snprintf(b, sizeof b, "TEST %d FRAME %d", c->part + 1, c->frame); else snprintf(b, sizeof b, "PICTURE %lu", c->pictures);
     text(to, LEFT, y, 4, 2, YELLOW, b); y += 19;
     text(to, LEFT, y, 2, 1, WHITE, c->game); y += 10;
-    text(to, LEFT, y, 2, 1, WHITE, "ULTRAGEN64 " VERSION); y += 13;
+    text(to, text(to, LEFT, y, 2, 1, WHITE, "ULTRAGEN64 "), y, 2, 1, WHITE, version); y += 13;
     const char *s = c->what; for (int k = 0; k < 3 && *s; k++) {     // in lines of 36, between words where that can be
         int n = strlen(s); if (n > 36) { n = 36; while (n > 20 && s[n] != ' ') n--; } memcpy(b, s, n); b[n] = 0; text(to, LEFT, y, 2, 1, YELLOW, b); y += 9; s += n; while (*s == ' ') s++;
     }
     y += 3; for (int i = 0; i < c->ncalls; i++, y += 9) text(to, LEFT, y, strlen(c->call[i]) > 36 ? 1 : 2, 1, i ? WHITE : GREEN, c->call[i]);
     y = H - 12 - 7 * 9;
-    snprintf(b, sizeof b, "68000 %06lX  Z80 %04lX  LINE %lu  PICTURE %lu  %lu S  SR %08lX  CAUSE %02lX", c->m68 & 0xffffff, c->z80, c->line, c->pictures, c->seconds, c->sr, c->cause >> 2 & 31); text(to, LEFT, y, 1, 1, WHITE, b); y += 9;
+    snprintf(b, sizeof b, "68000 %06lX Z80 %04lX LINE %lu PICTURE %lu %lu S SR %08lX CAUSE %02lX", c->m68 & 0xffffff, c->z80, c->line, c->pictures, c->seconds, c->sr, c->cause >> 2 & 31); text(to, LEFT, y, 1, 1, WHITE, b); y += 9;
     static const char names[30][3] = { "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "gp", "sp", "fp", "ra", "va" };
     for (int i = 0; i < 30; i++) { snprintf(b, sizeof b, "%08lX", i == 29 ? c->bad : c->r[i < 25 ? i + 1 : i + 3]); text(to, text(to, LEFT + i % 6 * 97, y, 1, 1, GREY, names[i]) + 6, y, 1, 1, WHITE, b); if (i % 6 == 5) y += 9; }
     text(to, LEFT, y - 1, 1, 1, WHITE, "PLEASE TAKE A PHOTO OF THIS.   L OR R: MORE PAGES");
@@ -160,33 +162,33 @@ static void show(void) {
 }
 static void wait_for_a_button(void) {
     int hit = 0; for (u32 was = ~0;;) {      // and until it's let go: libdragon's pages would take it for the next one
-        u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.raw; }
+        u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.l | b.r; }
         if (now & ~was) hit = 1; if (hit && !now) return; was = now; wait_ms(10);
     }
 }
 
 // ---- in the log ----
 static void log_it(void) {
-    debugf("\nCRASH %s: at %08lx, %s; %s, ", VERSION, c->pc, c->what, c->game); if (c->part >= 0) debugf("test %d frame %d, ", c->part + 1, c->frame);
+    debugf("\nCRASH %s: at %08lx, %s; %s, ", version, c->pc, c->what, c->game); if (c->part >= 0) debugf("test %d frame %d, ", c->part + 1, c->frame);
     debugf("picture %lu, %lu s; 68000 %06lx z80 %04lx line %lu; sr %08lx cause %08lx va %08lx\n", c->pictures, c->seconds, c->m68 & 0xffffff, c->z80, c->line, c->sr, c->cause, c->bad);
     for (int i = 0; i < 32; i++) debugf("%s%08lx%s", i & 7 ? "" : "CRASH r: ", c->r[i], (i & 7) == 7 ? "\n" : " ");
 }
 static void log_calls(void) { for (int i = 0; i < c->ncalls; i++) debugf("CRASH  %s\n", c->call[i]); debugf("CRASH end\n"); }
 
 static void crash(reg_block_t *regs, int code) {
-    if (step) debugf("CRASH: and another one at %08lx in step %d\n", regs->epc, step);
+    if (step && !quiet) quiet = 1, debugf("CRASH: and another one at %08lx in step %d\n", regs->epc, step), quiet = 0;
     for (;;) switch (step++) {
         case 0: look(regs, code); break;
         case 1: explain(); break;
         case 2: machine(); break;
         case 3: show(); break;
-        case 4: log_it(); break;
+        case 4: if (!quiet) quiet = 1, log_it(), quiet = 0; break;
         case 5: calls(); break;         // (this can take a second)
         case 6: game_code(); break;
-        case 7: log_calls(); break;
+        case 7: if (!quiet) quiet = 1, log_calls(), quiet = 0; break;
         case 8: show(); break;
         case 9: wait_for_a_button(); break;
-        case 10: { int n = 0; while (n < 15 && inspector_pages[n]) n++; inspector_pages[n] = page; if (c->code) return; __real___onCriticalException(regs); } break;       // libdragon's pages, and this one with L
+        case 10: { int n = 0; while (n < 15 && inspector_pages[n]) n++; inspector_pages[n] = page; regs = (reg_block_t *)c->was; if (c->code) __real___onSyscallException(regs); else __real___onCriticalException(regs); } break;       // libdragon's pages, and this one with L
         case 11: show(); break;
         default: step = 12; wait_ms(100);
     }

@@ -15,6 +15,6 @@ lane() {      # DISPLAY NUMBER...
 }
 odd=() even=(); for n in "$@"; do ((n & 1)) && odd+=($n) || even+=($n); done; lane 51 ${odd[@]} & lane 52 ${even[@]} & wait
 for n in "$@"; do
-    if grep -a "^CRASH" $T/$n | tr '\n' ' ' | grep -q "${says[n]}.*CRASH end"; then echo "$n as it should be: ${says[n]%%[.+]*}"; else echo "$n WRONG"; grep -a "^CRASH" $T/$n; bad=1; fi
+    if ! grep -qa "^CRASH: and another one" $T/$n && grep -a "^CRASH" $T/$n | tr '\n' ' ' | grep -q "${says[n]}.*CRASH end"; then echo "$n as it should be: ${says[n]%%[.+]*}"; else echo "$n WRONG"; grep -a "^CRASH" $T/$n; bad=1; fi
 done
 exit $bad

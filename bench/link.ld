@@ -7,8 +7,8 @@ SECTIONS {
   .data 0xff0000 : AT(_data_rom) { _data = .; *(.data*) . = ALIGN(2); }
   _data_len = SIZEOF(.data);
   .bss : { *main.o(.bss .bss.* COMMON) }
-  /* not at 0x80000, because 0008 is in many instructions, which then look like addresses of the tools (hidden.py) */
-  .tools 0x90000 : AT(0x90000) { _tools_code = .; *tests.o(.text .text.*) *tools*.o(.text .text.*) _tools_code_end = .; *tests.o(.rodata .rodata.*) *tools*.o(.rodata .rodata.*) . = ALIGN(4); }
+  /* from 0x90000 on, because 0008 is in many instructions, which then look like addresses of the tools; the Makefile looks for a place */
+  .tools TOOLS_AT : AT(TOOLS_AT) { _tools_code = .; *tests.o(.text .text.*) *tools*.o(.text .text.*) _tools_code_end = .; *tests.o(.rodata .rodata.*) *tools*.o(.rodata .rodata.*) . = ALIGN(4); }
   /* they never run at the same time, so the tools' variables lie where the tour's own are: behind the few that both use come those
      of the tests, then what the tools keep; the rest of the tools' lies in the tests' largest table */
   .tools_bss vints + 2 (NOLOAD) : { _tools_bss = .; *tests.o(.bss COMMON) *tools_c.o(.bss.keep) . = ALIGN(2); _tools_end = .; }

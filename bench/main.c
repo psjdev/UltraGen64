@@ -564,7 +564,7 @@ int main(void) {
     // battery memory: how often it has been started
     volatile u8 *sv = (volatile u8 *)0x200001; *(volatile u8 *)0xa130f1 = 1; u16 runs = sv[0] == 'B' && sv[2] == '6' ? sv[4] << 8 | sv[6] : 0; runs++; sv[0] = 'B'; sv[2] = '6'; sv[4] = runs >> 8; sv[6] = runs; runs = sv[4] << 8 | sv[6]; *(volatile u8 *)0xa130f1 = 0;
 #ifdef AUTO
-    __asm__ volatile("jsr tools");
+    LEVEL;
 #endif
     for (;;) {
         clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);

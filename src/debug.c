@@ -117,7 +117,7 @@ static COLD void join(span_t *s, const span_t *o) {
 }
 
 // ---- the pages ----
-static u32 percent(u32 ticks) { return ticks > 40000000 ? 999 : (ticks * 100 + budget / 2) / budget; }
+static u32 percent(u32 ticks) { u32 q = ticks > 40000000 ? 999 : (ticks * 100 + budget / 2) / budget; return q > 999 ? 999 : q; }
 static u32 cpu68k_time(const pic_t *p) { u32 r = p->z80 + p->lists + p->sound + p->made; return p->cpu > r ? p->cpu - r : 0; }
 static const u8 even[8] = { 8, 12, 16, 20, 24, 28, 32, 36 }, tight[8] = { 12, 16, 19, 22, 25, 29, 33, 36 };      // where the columns end: of the meters, of the table
 static void times(const pic_t *p, int c) {      // a line of the meters
@@ -179,11 +179,12 @@ static COLD void talk(u16 *m, const pic_t *p, int store) {
     m[10] = most(l.repeated); m[11] = most(l.late); m[12] = most(l.out); m[13] = most(l.gaps); m[14] = store; m[15] = 1; m[16] = l.store; m[3]++;
 }
 static COLD void from_zero(void) { clear(&before, 0); clear(&all, 0); clear(&span, span.nr); for (int i = 0; i < ROWS; i++) clear(&row[i], -1); }
-static COLD void next_span(int k, int was) {       // k: the part, 256 and more: ten seconds of another game, 512 and more: one of GENBENCH60's tools
+enum { TENS = 256, TOOL = 1 << 24 };
+static COLD void next_span(int k, int was) {       // k: the part, from TENS: ten seconds of another game, from TOOL: one of GENBENCH60's tools
     if (was < 0) { budget = TICKS_PER_SECOND / (md.pal_tv ? 50 : 60); from_zero(); show_page(METERS); }
-    else { if (at >= 0) print(&span, was < 256), row[at] = span; join(&all, &span); if (k < 256 || k > 511) clear(&before, 0); else join(&before, &span); }
-    at = k < ROWS ? k : k < 512 ? (k - 256) % ROWS : -1; clear(&span, k < 256 ? k + 1 : k - 256);
-    hidden = k > 511 && k != 512 + 4; over_on = page != OFF && !hidden;        // GENBENCH60's tools have something to say at that place, but for the long run; Z brings the meters back
+    else { if (at >= 0 && span.n > 15) print(&span, was < TENS), row[at] = span; join(&all, &span); if (k < TENS || k >= TOOL) clear(&before, 0); else join(&before, &span); }     // (a few pictures are the way from one page to another)
+    at = k < ROWS ? k : k >= TENS && k < TOOL ? (k - TENS) % ROWS : -1; clear(&span, k < TENS ? k + 1 : k - TENS);
+    hidden = k >= TOOL && k != TOOL + 4; over_on = page != OFF && !hidden;        // GENBENCH60's tools have something to say at that place, but for the long run; Z brings the meters back
 }
 static COLD void wrong(const u32 *d, int late, const pic_t *p) { span.repeated += d[0]; span.out += d[1]; span.gaps += d[2]; span.late += late > 0; span.flushes += p->flushed; span.packs += p->packed; }
 static COLD void press(int z) {
@@ -198,11 +199,11 @@ void debug_picture(u32 no, u32 used, int late, int store, const u32 *count, u8 *
     n->no = no; n->cpu = used; n->ints = debug_ints - ints; ints = debug_ints; n->flushed = jit_flushes != flushes; flushes = jit_flushes; n->packed = packs != npacks; npacks = packs;
     p->rsp = rcp_was[1] + (!p->drawn ? 0 : n->drawn ? rcp_was[0] : rcp_ticks[0]); p->rdp = !p->drawn ? 0 : n->drawn ? rcp_was[2] : rcp_ticks[2];
     if (p->counts) { span.n++; if (longest(p) > longest(&span.slow)) span.slow = *p; if (p->cpu > span.cpu) span.cpu = p->cpu; if (p->rsp > span.rsp) span.rsp = p->rsp; if (p->rdp > span.rdp) span.rdp = p->rdp; }
-    int bench = *(u32 *)ram == 0x42454e43, k = bench ? ram[5] : 256 + no / (md.pal_tv ? 500 : 600), counts = 1; u16 *m = bench ? box(ram) : 0;
-    if (m) { if (m[1] >> 8) k = 512 + (m[1] >> 8); if (m[1] & 1) counts = 0; if (m[2] != reset) reset = m[2], counts = 0, clear(&before, 0), clear(&span, span.nr); }
-    if (k == 8 && (key == 16 || key == 512 + 8)) k = 512 + 8;      // (the results after the last part say 8 too)
+    int bench = *(u32 *)ram == 0x42454e43, k = bench ? ram[5] : TENS + no / (md.pal_tv ? 500 : 600), counts = 1; u16 *m = bench ? box(ram) : 0;
+    if (m) { if (m[1] >> 8) k = TOOL + (m[1] >> 8); if (m[1] & 1) counts = 0; if (m[2] != reset) reset = m[2], counts = 0, join(&all, &span), clear(&before, 0), clear(&span, span.nr); }
+    if (k == 8 && (key == 16 || key == TOOL + 8)) k = TOOL + 8;      // (the results after the last part say 8 too)
     if (k != key) { if (bench | key < 0) counts = 0; next_span(k, key); key = k; }
-    u32 d[3]; for (int i = 0; i < 3; i++) d[i] = count[i] >= was[i] ? count[i] - was[i] : count[i], was[i] = count[i];     // (main.c sets them to zero now and then)
+    u32 d[3]; for (int i = 0; i < 3; i++) d[i] = count[i] >= was[i] ? count[i] - was[i] : count[i], was[i] = !bench && no % 60 == 0 ? 0 : count[i];     // (main.c sets them to zero, then in other games, with the part in this one)
     if (counts) { if (store < span.store) span.store = store; if (d[0] | d[1] | d[2] | late > 0 | n->flushed | n->packed) wrong(d, late, n); }
     n->counts = counts; if (m) talk(m, p, store);
     if (!(no & 3)) press(joypad_get_buttons_held(JOYPAD_PORT_1).z);

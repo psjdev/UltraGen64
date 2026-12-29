@@ -1,6 +1,6 @@
 """hidden.py GAME.bin MAP: does anything in the game look like the address of a tools' function that stands behind the end of another
 one? UltraGen64 (hunt_step in src/jit.c) would then translate the tools before the tour, in the room that the tour needs. It is a
-function without the nop before it, or a number that happens to look like an address: then move .tools in link.ld."""
+function without the nop before it, or a number that happens to look like an address: then the Makefile tries another place."""
 import re, sys
 d = open(sys.argv[1], 'rb').read(); m = open(sys.argv[2]).read()
 lo, hi = (int(re.search(r'0x([0-9a-f]+) +' + n + r' = \.', m)[1], 16) for n in ('_tools_code', '_tools_code_end'))

@@ -24,13 +24,15 @@ GENBENCH60 plays a tour of 17 tests by itself. START on its title opens a menu w
 | begin the test anew | C | R or C-down |
 | back to the menu | A | B |
 
+In the level, all three jump, and START goes back to the menu.
+
 ## One test again and again
 
 The third line on the screen shows the loop, the number of the picture that took the 68000 longest, and how the last loop came out: PASS, LATE, RESULT (something else was computed) or TIME (computed right, but faster or slower than a real Genesis). A stopped test keeps its line effects, so its picture can be compared at leisure.
 
 ## Self-check
 
-38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 4,000 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way.
+38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 2,592 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way.
 
 FAIL is not always something a game would notice. It is a place where the emulator is known to be different.
 
