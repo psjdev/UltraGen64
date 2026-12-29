@@ -56,15 +56,15 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 
 ## Commercial games
 
-A robot that presses buttons played the whole library for 15 seconds each. 832 games have a measured speed:
+A robot that presses buttons played the whole library for 15 seconds each. 839 games have a measured speed:
 
 | Result | Games |
 |---|---:|
-| no picture dropped, among them Comix Zone and Thunder Force IV | 590 |
-| fewer than 1 in 100 dropped | 197 |
+| no picture dropped, among them Comix Zone and Thunder Force IV | 593 |
+| fewer than 1 in 100 dropped | 201 |
 | 1 in 100 or more dropped | 45 |
 
-The slowest are Kawasaki Superbike Challenge and Super H.Q., which drop about one picture in ten. Every game is on the [compatibility](/compatibility) page.
+The slowest are OutRunners and Kawasaki Superbike Challenge, which drop about one picture in ten. Every game is on the [compatibility](/compatibility) page.
 
 ## Accuracy
 
