@@ -62,6 +62,7 @@
 #define X_EPC  (X + 28)
 #define X_RET  (X + 32)
 #define X_CSP  (X + 36)
+#define X_LATE (X + 40)
 
     .section .bss.jitframe, "aw", @nobits
     .balign 16
@@ -674,6 +675,37 @@ jit_s_sw:
     lw fp, CYC(sp)
 1:  srl v1, v1, 20
     .endm
+# a write to the video chip had to wait and few clocks are left: queue_put() has the call come back here instead
+    .globl fast_late
+fast_late:
+    sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp); sw a0, X_A0(sp)
+    lw a0, X_LATE(sp)
+    SAVET
+    jal jit_late
+    sw a0, X_RET(sp)
+    LOADT
+    lw ra, X_RET(sp)
+    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
+    jr ra
+    lw a0, X_A0(sp)
+# the stop that jit_late() put there; it was for another turn if there are clocks left
+    .globl jit_stop_late
+jit_stop_late:
+    SAVET
+    jal jit_unlate
+    nop
+    LOADT
+    lui AT, %hi(jit_stop_pc)
+    lw AT, %lo(jit_stop_pc)(AT)
+    lui v1, %hi(jit_late_cyc)
+    lw v1, %lo(jit_late_cyc)(v1)
+    subu v1, fp, v1
+    bgtz v1, 1f
+    nop
+    j jit_leave
+    move fp, v1
+1:  jr v0
+    nop
 jit_sb_cart:
     QUIET
     addiu v1, v1, -2                # an EEPROM?
@@ -941,14 +973,15 @@ jit_fault:
     lw a1, X_ADDR(sp)
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp); lw a0, X_A0(sp)
     LOADT
+    # back to the (now patched) place without a free register: through EPC. (Not with k0: an interrupt between these
+    # three lines leaves something else in it, and with that as the status none ever comes again.)
+    mfc0 ra, C0_STATUS
+    ori ra, ra, 2
+    mtc0 ra, C0_STATUS      # EXL: no interrupts from here
+    nop
+    nop
+    nop
     lw ra, X_EPC(sp)
-    # back to the (now patched) place without a free register: through EPC
-    mfc0 k0, C0_STATUS
-    ori k0, k0, 2
-    mtc0 k0, C0_STATUS      # EXL: no interrupts from here
-    nop
-    nop
-    nop
     mtc0 ra, C0_EPC
     lw ra, X_RA(sp)
     nop

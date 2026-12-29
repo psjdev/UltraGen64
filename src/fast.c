@@ -47,7 +47,7 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
         if (!--n) break;
         v <<= 16;
     }
-    if (on) queue_at = at, queue_slot = k, queue_line = line, cpu68k.cycles = cycles;
+    if (on) { queue_at = at, queue_slot = k, queue_line = line; cpu68k.cycles = cycles; WAITED(); }
     if (note != first) f->nchanges += note - first, vdp.pal_dirty = 1;
     vdp.addr = a; vdp.pending = 0; return 1;
 }
