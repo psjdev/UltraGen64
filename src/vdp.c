@@ -352,7 +352,8 @@ static u32 hv(void) {
 }
 static u32 status(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
-    if (V->vint) s |= 0x80;
+    // (a read takes until the end of its instruction: the last one before the interrupt sees its flag already, and Tyrants waits for just that)
+    if (V->vint || queue_end - t - 1 < TO_MCLK(8)) s |= 0x80;
     if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;

@@ -1525,7 +1525,13 @@ void *jit_leave_stale_entry(void) { return stale_code; }
 static void go(u32 *from, void *to) { from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
 static void make_again(block_t **h) {       // h: where the hash has it
     block_t *b = *h; u32 fl = jit_flushes, pc = b->pc; *h = b->next; for (int k = 0; k < 64; k++) if (stops[k].of == b) stops[k].pc = 1;
-    for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_leave_stale_entry()); nop(); cp = save; flush_icache(q->start, 16); }
+    for (block_t *q = b->more, *nx; q; q = nx) { nx = q->more; q->more = 0; 
+        // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
+        // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
+        block_t **p = &hash[q->pc >> 1 & (HASH - 1)]; while (*p && *p != q) p = &(*p)->next; if (*p) *p = q->next;
+        jit_table[q->pc >> 1 & 0x3fff].pc = 1; for (int k = 0; k < 64; k++) if (stops[k].of == q) stops[k].pc = 1;
+        u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_jump); nop(); cp = save; flush_icache(q->start, 16);
+    }
     void *nc = compile(pc)->code; if (fl == jit_flushes) { go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1; }
 }
 void jit_drop(u32 pc) {

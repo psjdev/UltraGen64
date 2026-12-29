@@ -30,6 +30,9 @@ void md_vblank(void) { render_ref(&fr, img[0], 320); }
 static u32 hash(const u8 *p, int n, int snd) { u32 h = 2166136261u; for (; n > 0; n -= 4, p += 4) { u32 w = snd ? (u32)p[1] << 24 | p[0] << 16 | p[3] << 8 | p[2] : (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; h = (h ^ w) * 16777619u; } return h; }
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); u8 *rom = calloc(1, 0x800000); int n = fread(rom, 1, 0x800000, f); fclose(f);
+    if (n % 16384 == 512 && rom[8] == 0xaa && rom[9] == 0xbb) {      // a dump of a Super Magic Drive, as in tools/pack.py
+        u8 *r = calloc(1, 0x800000); n -= 512; for (int i = 0; i < n; i++) r[i] = rom[512 + (i & ~16383) + ((i & 16383) >> 1) + (i & 1 ? 0 : 8192)]; free(rom); rom = r;
+    }
     int frames = atoi(v[2]), every = c > 4 ? atoi(v[4]) : 60; char *in = c > 5 ? v[5] : 0; char nm[300];
     memset(sr, 0xff, 65536); frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
     if (getenv("PADS")) { char *q = getenv("PADS"); for (int i = 0; i < 4 && *q; i++) { md.pad[i] = strtoul(q, &q, 16); if (*q == ',') q++; } }
