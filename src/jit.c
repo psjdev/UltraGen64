@@ -541,7 +541,7 @@ static int idle_loop(ins_t *t, int n) {
     u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0; idle_mask = 0;
     for (int k = 0; k < n; k++) {
         u16 op = t[k].op; int ea = op & 63, m = ea >> 3, r = op >> 12, sz;
-        if (t[k].kind == K_COND || op == 0x4e71 || (op & 0xff00) == 0x6000) { if (r == 5) return 0; continue; }
+        if (t[k].kind == K_COND || op == 0x4e71 || (op & 0xff00) == 0x6000 || (t[k].kind == K_END && (op & 0xfffe) == 0x4ef8)) { if (r == 5) return 0; continue; }     // (also jmp to a fixed address)
         if (r == 7 && t[k].kind == K_NORMAL && !(op & 0x100)) { loaded |= 1 << (op >> 9 & 7); known[op >> 9 & 7] = (s8)op; masked |= 1 << (op >> 9 & 7); continue; }     // moveq, and the and below
         if ((op & 0xffc0) == 0x44c0 && (m == 2 || m == 5) && kind == 1) {                   // the chip's status into the flags
             u32 nx = code16(t[k].pc + t[k].len); kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + 2) : 0;
@@ -1263,6 +1263,13 @@ extern void jit_wait(void);
 #define TURNS 8
 static struct { u32 pc; u16 rest; u8 fails; u8 span; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
 static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
+// does this stretch wait in a way that idle_loop() knows, going back to its start at the end?
+static int idles(ins_t *t, int n) {
+    ins_t *i = &t[n - 1]; u16 op = i->op; u32 to;
+    if ((op & 0xf000) == 0x6000) to = i->pc + 2 + (op & 0xff ? (s8)op : (s16)code16(i->pc + 2));
+    else if (op == 0x4ef9) to = code32(i->pc + 2); else if (op == 0x4ef8) to = (s16)code16(i->pc + 2); else return 0;
+    return to == t[0].pc && idle_loop(t, n);
+}
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
     again: take_room();
@@ -1273,7 +1280,7 @@ static block_t *compile(u32 pc) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
         p += t[n].len; n++;
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || ends_here(&t[n - 1])) break;
-        if (!single && find(p)) break;                     // (games jump into the middle of long rows of instructions)
+        if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
         // an endless or backward conditional loop ends the stretch
         if (t[n - 1].kind == K_COND) {
             u16 op = t[n - 1].op; u32 tgt = t[n - 1].pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(t[n - 1].pc + 2));
@@ -1333,7 +1340,7 @@ static block_t *compile(u32 pc) {
         patch(over, cp);
     }
     block_code = cp; if (!in_ram) b->code = cp;
-    if (nwaits && !single && wait_no(pc) < nwaits) { li(AT, pc); jal(jit_wait); nop(); }
+    if (nwaits && !single && wait_no(pc) < nwaits && !idles(t, n)) { li(AT, pc); jal(jit_wait); nop(); }
     // the last instruction must find clocks left, as if they were counted one by one
     int first = 1; b->first = 1; if (!single) for (int k = 0; k < n - 1; k++) first += t[k].cyc + (t[k].kind == K_STEP ? 134 : t[k].dyn);
     b->first = first; u32 *miss = cp + (first > 1);
@@ -1384,6 +1391,7 @@ static block_t *compile(u32 pc) {
             if (op >> 12 == 6) {
                 u32 tgt = i->pc + 2 + (op & 0xff ? (s8)op : (s16)code16(i->pc + 2));
                 if (op & 0x100) push_const(i->pc + i->len);
+                else if (!single && idles(t, n)) { exits[nexits++] = (exit_t){ cp, tgt, cyc }; w(BEQ(ZR, ZR)); nop(); break; }
                 emit_exit(tgt, cyc);
             } else if (op == 0x4e75) {
                 IT(LWL, AT, AR(7), 0); IT(LWR, AT, AR(7), 3); addiu(AR(7), AR(7), 4); exit_jump(cyc);
@@ -1393,6 +1401,7 @@ static block_t *compile(u32 pc) {
                 int jsr = !(op & 0x40); u32 tgt = 0; int known = 0;
                 if (ea == 0x39) tgt = code32(xpc), known = 1; else if (ea == 0x38) tgt = (s16)code16(xpc), known = 1;
                 else if (ea == 0x3a) tgt = xpc + (s16)code16(xpc), known = 1;
+                if (known && !jsr && !single && idles(t, n)) { exits[nexits++] = (exit_t){ cp, tgt, cyc }; w(BEQ(ZR, ZR)); nop(); break; }
                 if (known) { if (jsr) push_const(i->pc + i->len); emit_exit(tgt, cyc); }
                 else {
                     raw_ea = 1; a = ea_addr(ea, 2, V0); raw_ea = 0; addiu(V0, a.base, a.off);
