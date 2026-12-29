@@ -1,12 +1,12 @@
 #!/bin/bash
-# order.sh OUT IN [OFFSET]: libdragon's linker script with the functions of src/hot.txt first, and the small variables
-# (@N there: on to place N of the 16 KB instruction cache; .text begins at 0x400)
+# order.sh OUT IN [OFFSET]: libdragon's linker script with the functions of src/hot.txt first (its order comes from tools/places), and the small variables
+# (@N there: on to place N of the 16 KB instruction cache, or just on if that is less than 1 KB back; .text begins at 0x400)
 # that every line needs side by side, at a place in the data cache (8 KB) that games' variables and stack use least:
 # those are at the start and end of the Genesis' 64 KB, which are aligned here. The initialised small ones come just
 # before them: left to chance they pushed the 68000's registers out of the cache, for a quarter of Thunder Force IV's time.
 mkdir -p "$(dirname "$1")"
 awk -v off="${3:-${HOT_AT:-0x1400}}" '
-/\*\(\.text\)/ { while ((getline l < "src/hot.txt") > 0) { n = split(l, a, " "); for (i = 1; i <= n; i++) if (a[i] ~ /^@/) printf "        . = ALIGN(. - %d, 0x4000) + %d;\n", (substr(a[i], 2) + 15360) % 16384, (substr(a[i], 2) + 15360) % 16384; else print "        *(.text." a[i] " .text." a[i] ".*)" } }
+/\*\(\.text\)/ { while ((getline l < "src/hot.txt") > 0) { n = split(l, a, " "); for (i = 1; i <= n; i++) if (a[i] ~ /^@/) { p = (substr(a[i], 2) + 15360) % 16384; printf "        . = (. + 0x4000 - %d) %% 0x4000 < 0x400 ? . : ALIGN(. - %d, 0x4000) + %d;\n", p, p, p } else print "        *(.text." a[i] " .text." a[i] ".*)" } }
 /^ *\.rodata : \{/ { print "    . = ALIGN(. - 0xa98, 0x2000) + 0xa98;" }     # the tables of the Z80, away from its registers and memory
 /\.sdata : \{/ { print "    . = ALIGN(0x2000) + " off " - 0x200;" }
 /\.sbss : \{/ { print "    . = ALIGN(0x2000) + " off ";" }

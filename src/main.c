@@ -89,8 +89,8 @@ void md_vblank(void) {
 }
 static u32 pads(int p) {
 #ifdef PROF
-    // plays by itself: through the menus with start and the buttons, then to the right, jumping and shooting
-    static u32 n; if (p) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
+    // plays by itself (but for the test game, which goes on without): through the menus with start and the buttons, then to the right, jumping and shooting
+    static u32 n; if (p || !memcmp(jit_rom + 0x120, "GENBENCH", 8)) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
     return (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
 #endif
     joypad_buttons_t b = joypad_get_buttons_held(p); joypad_inputs_t in = joypad_get_inputs(p); u32 r = 0;
