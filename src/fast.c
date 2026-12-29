@@ -24,8 +24,8 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
     frame_t *f = frame; int at = queue_at, on = R(1) & 0x40; s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, t = TO_MCLK(base - cycles);
     if (on) { u32 q = queue[(at + n - 1) & 3]; if (q < t) q = t; if ((s32)(q + 30 + MCLK_LINE - (3326 + 1280)) >= vdp.line_done * MCLK_LINE || q + 30 >= queue_end) return 0; }
     else if ((s32)(t + MCLK_LINE - (3326 + 1280)) >= vdp.line_done * MCLK_LINE) return 0;
-    if (f->nchanges > MAXCHANGE - 2) return 0;
-    u32 *note = (u32 *)&f->change[f->nchanges], *first = note, pal = f->npals << 24, last = queue[(at + 3) & 3], line = queue_line; int k = queue_slot, wide = R(12) & 1;
+    if (f->nchanges > MAXCHANGE - 10) return 0;
+    u16 *note = &f->change[f->nchanges], *first = note; u32 fresh = vdp.pal_dirty ? 0 : CHANGE_NEW, last = queue[(at + 3) & 3], line = queue_line; int k = queue_slot, wide = R(12) & 1;
     if (on && wide != queue_wide) k = -1, queue_wide = wide;
     for (;;) {
         if (on) {
@@ -37,7 +37,7 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
             queue[at] = last = line + *s; at = (at + 1) & 3; if (w) t = TO_MCLK(base - cycles);
         }
         u32 i = a >> 1 & 63, c = v >> 16 & 0xeee; a += inc;
-        if (vdp.cram[i] != c) { vdp.cram[i] = c; *note++ = pal | i << 16 | c; }
+        if (vdp.cram[i] != c) { vdp.cram[i] = c; FRESH(note); *note++ = fresh | CHANGE(i, c); fresh = 0; }
         if (!--n) break;
         v <<= 16;
     }

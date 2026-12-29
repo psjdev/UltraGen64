@@ -690,6 +690,9 @@ jit_vec_tlb_end:
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
+    andi k1, k0, 0x807c
+    xori k1, k1, 0x8000
+    beqz k1, 2f
     andi k0, k0, 0x7c
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
@@ -703,7 +706,33 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
 1:  la k0, inthandler
     jr k0
     nop
+2:  la k0, jit_sampler
+    jr k0
+    nop
 jit_vec_gen_end:
+# The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
+# would take 30 times as long.
+    .globl jit_sampler
+jit_sampler:
+    lui k1, %hi(jit_sample_at)
+    lw k0, %lo(jit_sample_at)(k1)
+    mfc0 k1, C0_EPC
+    nop
+    sw k1, 0(k0)
+    addiu k0, k0, 4
+    andi k1, k0, 0x1fff
+    beqz k1, 1f             # full
+    lui k1, %hi(jit_sample_at)
+    sw k0, %lo(jit_sample_at)(k1)
+1:  lui k1, %hi(jit_sample_step)
+    lw k1, %lo(jit_sample_step)(k1)
+    mfc0 k0, $9              # COUNT
+    nop
+    addu k0, k0, k1
+    mtc0 k0, $11             # COMPARE
+    nop
+    nop
+    eret
 
 # The same two for a cartridge that is only partly in memory (pages.c). The first: a piece that is there goes into the
 # TLB; with its neighbour, whether that is there or not.
@@ -761,6 +790,9 @@ page_c:                     # C code, at ROM_VA?
 # A piece without an entry: fetch it, wherever we are. (Exceptions stay off, and sp is a stack in translated code too.)
 jit_vec_gen_page:
     mfc0 k0, C0_CAUSE
+    andi k1, k0, 0x807c
+    xori k1, k1, 0x8000
+    beqz k1, 3f
     andi k0, k0, 0x7c
     addiu k0, k0, -48
     beqz k0, 2f
@@ -775,6 +807,9 @@ jit_vec_gen_page:
     jr k0
     nop
 2:  la k0, jit_vec_tlb
+    jr k0
+    nop
+3:  la k0, jit_sampler
     jr k0
     nop
 jit_vec_gen_page_end:

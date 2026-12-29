@@ -6,6 +6,7 @@ void jit_map(const void *rom, u32 rom_size, void *ram);   // physical homes of R
 void jit_window(int w, const void *at);                    // one of its eight 512 KB pieces changes
 void jit_flush(void);
 int jit_ahead(void);
+void jit_look_around(int us); int jit_pack(void); void jit_busy(u32 pc, int n);
 void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so long at most
 void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
