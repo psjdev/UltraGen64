@@ -1,7 +1,8 @@
 OUTPUT_FORMAT("elf32-m68k") OUTPUT_ARCH(m68k) ENTRY(start)
 SECTIONS {
-  /* the tour, at the places it always had; the tools behind it, in the second half */
-  .text 0 : { *(.boot) *boot.o(.text .rodata) *main.o(.text .text.* .rodata .rodata.*) . = ALIGN(131072); *(.b) . = ALIGN(131072); *(.c) . = ALIGN(131072); *(.song) *(.d) . = ALIGN(4); }
+  /* the tour, every function at the place that it always had, because the speed on the N64 depends on places: moved by 80 KB, tests
+     10, 14 and 15 were 8% slower on average and lost pictures. The tools lie behind it, in the second half */
+  .text 0 : { *(.boot) *boot.o(.text) *main.o(.text .text.*) *boot.o(.rodata) *main.o(.rodata .rodata.*) . = ALIGN(131072); *(.b) . = ALIGN(131072); *(.c) . = ALIGN(131072); *(.song) *(.d) . = ALIGN(4); }
   _data_rom = .;
   .data 0xff0000 : AT(_data_rom) { _data = .; *(.data*) . = ALIGN(2); }
   _data_len = SIZEOF(.data);

@@ -11,7 +11,7 @@
 { 181, 218, 0, 0, 0xa5fa6212 },
 { 173, 197, 0, 0, 0x552f9f15 },
 { 89, 99, 0, 0, 0x7e12a57c },
-{ 205, 228, 0, 0, 0xf4b5bd3a },
+{ 205, 228, 0, 0, 0x0b6bab85 },      // (in the tour, where the scroll table still has lines of the test before in it, 0xf4b5bd3a)
 { 196, 244, 0, 0, 0xf679b479 },
 { 80, 89, 0, 0, 0x00000000 },
 { 177, 251, 0, 0, 0x794fbe57 },

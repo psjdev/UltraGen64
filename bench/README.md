@@ -39,7 +39,7 @@ The first 120 bytes of the work RAM hold the part, the picture's number and the 
 |---|---|
 | the 17 tests | plays one again and again. START stops the picture and goes on, B shows one more picture (held: slow motion), C begins anew, A goes back. The third line shows the loop, the picture that took longest, and whether the last loop came out as on a real Genesis |
 | self-check | 38 small checks of the chips: sprite marks, counters, interrupts, copies, video memory, the 68000's sums and flags, exceptions, the sound side. Each gives a number and PASS or FAIL. START goes on with the 17 tests and a table |
-| long run | checks and tests round after round, from the second round on in another order each time, for as long as it is left on. It counts errors, and the first one stays on the screen and in battery memory: round, test and kind |
+| long run | checks and tests round after round, from the second round on in another order each time, for as long as it is left on. The first round is the measure: an error is what comes out differently later on, or a picture that is late in any round. The first one stays on the screen and in battery memory: round, test and kind |
 | load sliders | sprites and their size, lines with an interrupt, sound channels, processor work and copying, one by one or together. C turns the chosen one up by itself until pictures are lost, and shows the limit |
 | sound and sync | a steady 440 Hz from the FM chip, the tone generator or the sample channel, so that crackles, wobble and a wrong pitch stand out; once a second a flash with a beep. Moving the beep until both seem to come at once measures a delay |
 

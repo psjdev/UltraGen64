@@ -18,7 +18,7 @@ The test game in `bench/` is already built, as `bench/bench.bin`. `bench/Makefil
 
 ## Without an N64 toolchain
 
-Much of the emulator can be worked on with nothing but gcc. This builds it for the PC and checks 13,500 pictures and their sound:
+Much of the emulator can be worked on with nothing but gcc. This builds it for the PC and checks 14,700 pictures and their sound:
 
 ```bash
 tests/pc.sh
