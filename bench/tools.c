@@ -7,7 +7,7 @@
 #define PAGES
 #include "main.c"
 #define KEEP __attribute__((section(".bss.keep")))
-extern u16 t_rast[2][512], t_pad, t_padold, t_tick_; extern u32 t_clist[2][102 * 3]; extern u16 t_hs[448], t_vs[40]; extern int tests(void);
+extern u16 t_rast[2][512], t_pad, t_padold, t_tick_; extern u32 t_buf[1800]; extern u32 t_clist[2][102 * 3]; extern u16 t_hs[448], t_vs[40]; extern int tests(void);
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, B_ = 16, C_ = 32, A_ = 64, START = 128 };
 enum { WHITE = P0 | PRIO, RED = P1 | PRIO, GREEN = P3 | PRIO };        // on the tools' own pages
 extern void hcount(void), hplace(void), hsome(void), leave_(void), start(void);
@@ -23,8 +23,8 @@ static void listen(void) { u16 b = mail.beat; n64 = mail.version && b != beat_ ?
 static u16 n64_lost(void) { return mail.repeated + mail.left + mail.gaps; }
 
 KEEP static u8 tool, can, again, tuned; KEEP static u16 stopped, loop_, cur, verdict_; KEEP static const char *doing;
-static const char *const kinds[] = { "PASS", "LATE", "RESULT", "TIME", "REPEATED", "LEFT OUT", "SOUND GAP", "CHECK", "STOPPED" };
-enum { PASS, LATE, RESULT, TIME, REPEATED, LEFT_OUT, GAP, CHECK, HALTED };
+static const char *const kinds[] = { "PASS", "LATE", "RESULT", "TIME", "REPEATED", "LEFT OUT", "SOUND GAP", "CHECK", "STOPPED", "50HZ" };
+enum { PASS, LATE, RESULT, TIME, REPEATED, LEFT_OUT, GAP, CHECK, HALTED, FIFTY };
 static struct { u16 rounds, minutes, errors, round, test, kind, value; } run_ KEEP;
 
 static void line_(int y, const char *s, u16 at) { char t[41]; int i = 0; while (s[i] && i < 40) t[i] = s[i], i++; while (i < 40) t[i++] = ' '; t[40] = 0; text(WIN, 0, y, t, at); }
@@ -38,9 +38,9 @@ void hud(void) {      // the third row of the window
     if (rows < 3) return;
     win(0, "                                        ");
     if (tool == 4) {
-        win(1, "ROUND"); win_(7, run_.rounds, 4); win(12, "ERRORS"); win_(19, run_.errors, 4);
-        if (run_.kind) { win(24, "R"); win_(25, run_.round, 4); win_(30, run_.test, 2); win(33, kinds[run_.kind]); }
-    } else if (stopped) { win(1, "PICTURE"); win_(9, t_tick_, 3); win(14, n64 ? "A:STEP  R:AGAIN  B:MENU" : "B:STEP  C:AGAIN  A:MENU"); }
+        win(1, "ROUND"); win_(7, run_.rounds, 4); win(12, "ERR"); win_(16, run_.errors, 4);
+        if (run_.kind) { win(21, "R"); win_(22, run_.round, 4); win_(27, run_.test, 2); win(30, kinds[run_.kind]); }
+    } else if (stopped) { win(1, "PICTURE"); win_(9, t_tick_, 3); win(14, doing ? n64 ? "A:STEP           B:MENU" : "B:STEP           A:MENU" : n64 ? "A:STEP  R:AGAIN  B:MENU" : "B:STEP  C:AGAIN  A:MENU"); }
     else if (doing) win(1, doing);
     else { win(1, "LOOP"); win_(6, loop_, 3); if (loop_ > 1) { win(11, "MAX AT"); win_(18, maxat, 3); win(24, kinds[verdict_]); } }
 }
@@ -50,18 +50,18 @@ static void hold(void) {
     if (out.part == 9) { CTRLL = 0x40020010; DATA = 200; }
     if (out.part == 14) { hlist = (const u16 *)t_clist[(t_tick_ - 1) & 1]; hskip = 54; dma(pals + 14 * 64 + 17, 0xc0220000, 15); CTRLL = 0xc0000000; DATA = pals[14 * 64 + 16]; CTRLL = 0x40020010; DATA = 198; }
 }
-static void out_of(u16 hit) { again = hit & C_ && !doing; stopped = 0; leave_(); }
+static void out_of(u16 hit) { again = hit & C_; stopped = 0; leave_(); }
 // Before the wait for the blank, when it costs the test nothing: START stops and goes on, B shows one more picture, C starts the test again, A leaves it
 void control(void) {
     mail.state = tool << 8 | (stopped != 0); listen(); if (!can) return;
-    u16 hit = t_pad & ~t_padold; if (hit & (A_ | C_)) out_of(hit);
-    if (hit & (START | B_)) stopped = 1;
-    if (!stopped) return;
+    KEEP static u16 held; const u16 out_ = doing || tool == 4 ? A_ : A_ | C_; u16 hit = t_pad & ~t_padold; if (hit & out_) out_of(hit);
+    if (hit & (START | B_)) stopped = 1, held = 0;
+    if (!stopped || !t_tick_) return;       // (at the start of a test there is no picture yet)
     mail.state |= 1;
-    for (u16 held = 0, new = 1;; new = 0) {
+    for (u16 new = 1;; new = 0) {
         hold(); if (new) hud();        // only in the blank: a line interrupt would come in between and take the writes elsewhere
         t_padold = t_pad; t_pad = rdpad(); hit = t_pad & ~t_padold;
-        if (hit & (A_ | C_)) out_of(hit);
+        if (hit & out_) out_of(hit);
         if (hit & START) { stopped = 0; hud(); return; }
         held = t_pad & B_ ? held + 1 : 0; if (hit & B_ || (held > 24 && !(held & 3))) return;
     }
@@ -72,15 +72,16 @@ static volatile u8 *const z80 = (volatile u8 *)0xa00000;
 #define BUS (*(volatile u16 *)0xa11100)
 #define RESET (*(volatile u16 *)0xa11200)
 #define TONES (*(volatile u8 *)0xc00011)
+static u8 fmn;
 static void bus(void) { BUS = 0x100; while (BUS & 0x100) ; }
 static void hush(void) { for (u8 v = 0x9f; ; v += 0x20) { TONES = v; if (v == 0xff) break; } }
 static void driver(const u8 *p, const u8 *e) {
-    RESET = 0x100; bus(); volatile u8 *z = z80; while (p < e) *z++ = *p++; hush();
+    fmn = 0; RESET = 0x100; bus(); volatile u8 *z = z80; while (p < e) *z++ = *p++; hush();
     u16 bank = (u32)song >> 15; z80[0x1ff0] = bank; z80[0x1ff1] = bank >> 8; z80[0x1ff4] = 0; z80[0x1f00] = 0;
     RESET = 0; for (int i = 0; i < 50; i++) __asm__ volatile("nop"); RESET = 0x100; BUS = 0; tuned = p == z80_code_end;
 }
 static void tune(void) { if (!tuned) driver(z80_code, z80_code_end); tuned = 1; }
-static u8 fmlist[240], fmn;
+static u8 fmlist[240];
 static void fm(u8 port, u8 r, u8 v) { fmlist[fmn++] = port; fmlist[fmn++] = r; fmlist[fmn++] = v; }
 static void fm_go(void) {       // hands the list to the driver
     if (!fmn) return;
@@ -100,17 +101,18 @@ static void psg(int c, u16 period, u8 quiet) { TONES = 0x80 | c << 5 | (period &
 static u16 press(void) { next(); listen(); mail.state = tool << 8; return pad & ~padold; }        // the buttons that went down
 // the N64's pad has other names: its B is the A of the Genesis, its A the B, and R the C (src/main.c)
 static void a_menu(int y) { put(1, y, n64 ? "B: MENU" : "A: MENU", WHITE); }
-static void curtain(void) {     // takes away whatever was there: results have the free tiles or the scroll table in them. Interrupts are on again, as after a part of the tour
-    reg(0, 4); handler(hint); SR(0x2300); for (int i = 0; i < 448; i++) t_hs[i] = 0; for (int i = 0; i < 40; i++) t_vs[i] = 0;
+static void curtain(void) {     // takes away whatever was there: results have the free tiles, the scroll table or the table in RAM in them. Interrupts are on again, as after a part of the tour
+    reg(0, 4); handler(hint); SR(0x2300); for (int i = 0; i < 448; i++) t_hs[i] = 0; for (int i = 0; i < 40; i++) t_vs[i] = 0; for (int i = 0; i < 1800; i++) t_buf[i] = 0;
     shown = 1; dark(); fill(FREE, 0x1000, 0); busy(); SR(0x2300);
 }
 static void page(const char *title, int kind) {
-    rows = 2; can = 0; stopped = 0; tool = kind; pad = 0xff; curtain(); clear(18); res_t first = out.r[0]; static res_t none; begin(0, title); out.r[0] = first; res = &none; none.max = 0; reg(7, 16); line_(1, "", PRIO); text(WIN, 1, 1, "GENBENCH60", PRIO); text(WIN, 13, 1, title, PRIO); press(); press();
+    rows = 2; can = 0; stopped = 0; tool = kind; pick = PARTS; pad = 0xff; curtain(); clear(18); res_t first = out.r[0]; static res_t none; begin(0, title); out.r[0] = first; res = &none; none.max = 0; reg(7, 16); line_(1, "", PRIO); text(WIN, 1, 1, "GENBENCH60", PRIO); text(WIN, 13, 1, title, PRIO); press(); press();
     static const u16 tint[4] = { 0x0c0, 0x4e6, 0x22e, 0x88e }; CTRL = 0x8f02;
     for (int i = 0; i < 2; i++) { u32 a = 0xc0000000 + ((i ? 16ul : 48ul) * 2 << 16); CTRLL = a + (12ul * 2 << 16); DATA = tint[i * 2]; CTRLL = a + (15ul * 2 << 16); DATA = tint[i * 2 + 1]; CTRLL = a + (2ul << 16); DATA = 0; }
     CTRLL = 0xc0200000; DATA = 0x400; 
 }
 static void wait_(u16 n) { while (n--) next(); }
+static void rest(u16 n) { while (n--) if (press() & A_) out_of(A_); }
 
 // ---- the 17 tests, by number, and what they come to on a real Genesis
 static void one(int n) { if (n < PARTS) curtain(); else while (rdpad() & START) ; t_pad = t_padold = 0xff; pick = n; tests(); }       // (the level begins only once START is up, and waits for that with the picture on)
@@ -119,12 +121,13 @@ static const res_t refs[PARTS] = {
 };
 static res_t *result(int n) { return n < OLD ? &out.r[n] : &out.x[n - OLD]; }
 static int near_(u16 a, u16 b, u16 d) { return a - b + d <= d * 2u && a + d >= b && b + d >= a; }
-static u16 verdict(int n) {
-    const res_t *r = result(n), *w = &refs[n]; if (r->lost > w->lost) return LATE;
+static u16 against(int n, const res_t *w) {
+    const res_t *r = result(n); if (r->lost > w->lost) return LATE;
     if (!n) return near_(r->score, w->score, w->score >> 7) ? PASS : TIME;      // as many rounds as fit: the time is the result
     if (r->check != w->check || (r->score != w->score && n != 1)) return RESULT;      // the copying test's score is a time as well
     return near_(r->avg, w->avg, 3) && near_(r->max, w->max, 6) && (n != 1 || near_(r->score, w->score, 3)) ? PASS : TIME;
 }
+static u16 verdict(int n) { u16 v = against(n, &refs[n]); return v == TIME && CTRL & 1 ? FIFTY : v; }      // (in Europe there is more time for a picture)
 static void picker(int n) {
     tune(); rows = 3; can = 1; tool = 0; doing = 0; verdict_ = PASS; mail.reset++;
     for (loop_ = 1;; loop_ = loop_ == 999 ? 2 : loop_ + 1) { one(n); verdict_ = verdict(n); }
@@ -133,7 +136,7 @@ static void table(const char *title, int kind) {
     page(title, kind); put(1, 3, "TEST              AVG MAX LOST SCORE", WHITE);
     for (int i = 0; i < PARTS; i++) {
         res_t *r = result(i); int y = 4 + i; u16 v = verdict(i); number(1, y, i + 1, 2, WHITE); put(4, y, names[i], WHITE);
-        number(19, y, r->avg, 3, WHITE); number(23, y, r->max, 3, WHITE); number(28, y, r->lost, 3, WHITE); put(32, y, kinds[v], v ? RED : GREEN);
+        number(19, y, r->avg, 3, WHITE); number(23, y, r->max, 3, WHITE); number(28, y, r->lost, 3, WHITE); put(32, y, kinds[v], v == FIFTY ? WHITE : v ? RED : GREEN);
     }
 }
 
@@ -141,9 +144,9 @@ static void table(const char *title, int kind) {
 #include "check.c"
 KEEP static u16 failed; KEEP volatile u16 gave[CHECKS]; KEEP static u16 usual[CHECKS]; KEEP static u8 firstbad;
 static void checks(const char *title, int kind) {
-    page(title, kind); reg(1, 0x74); failed = 0; firstbad = 0;
+    page(title, kind); reg(1, 0x74); failed = 0; firstbad = 0; u8 up = 0;       // up: A was up since the page began, which it may have opened
     for (int i = 0; i < CHECKS; i++) {
-        if (rdpad() & A_) out_of(A_);
+        if (!(rdpad() & A_)) up = 1; else if (up) out_of(A_);
         int x = 1 + (i & 1) * 20, y = 4 + (i >> 1); put(x, y, check[i].name, WHITE); next(); u16 v = gave[i] = check[i].f(); SR(0x2300); reg(0, 4); reg(15, 2); int pal = CTRL & 1, ok = near_(v, check[i].want, check[i].slack);
         number(x + 9, y, v, 5, WHITE); if (check[i].timed && pal) put(x + 15, y, "50HZ", WHITE); else { put(x + 15, y, ok ? "PASS" : "FAIL", ok ? GREEN : RED); if (!ok) failed++; }
         if (kind == 4) { if (run_.rounds == 1) usual[i] = v; else if (!near_(v, usual[i], check[i].slack) && !firstbad) firstbad = i + 1; }
@@ -154,7 +157,7 @@ static void selfcheck(void) {
     checks("SELF-CHECK", 3); put(1, 25, "START: THE 17 TESTS TOO, 80 SECONDS", WHITE); a_menu(26);
     for (;;) { u16 h = press(); if (h & A_) return; if (h & (START | B_ | C_)) break; }
     tune(); doing = n64 ? "SELF-CHECK    B:MENU" : "SELF-CHECK    A:MENU"; for (int i = 0; i < PARTS; i++) { rows = 3; can = 1; tool = 0; one(i); }
-    can = 0; doing = 0; table("SELF-CHECK", 3); u16 bad = 0; for (int i = 0; i < PARTS; i++) bad += verdict(i) != 0;
+    can = 0; doing = 0; table("SELF-CHECK", 3); u16 bad = 0; for (int i = 0; i < PARTS; i++) { u16 v = verdict(i); bad += v && v != FIFTY; }
     number(1, 23, PARTS - bad, 2, bad ? RED : GREEN); put(4, 23, "OF 17 AS ON A REAL GENESIS", WHITE); a_menu(26); while (!press()) ;
 }
 
@@ -177,28 +180,27 @@ static void first(int y) {
     if (run_.kind) { put(1, y + 1, "FIRST: ROUND      TEST", WHITE); number(14, y + 1, run_.round, 4, RED); number(24, y + 1, run_.test, 2, RED); put(27, y + 1, kinds[run_.kind], RED); put(37, y + 1, num(run_.value > 999 ? 999 : run_.value, 3), RED); }
 }
 static void longrun(void) {
-    u32 pictures = 0; KEEP static u8 order[PARTS]; KEEP static struct { u16 score, kind; u32 check; } first_[PARTS]; for (int i = 0; i < 7; i++) ((u16 *)&run_)[i] = 0;
-    for (int i = 0; i < PARTS; i++) order[i] = i;
+    u32 pictures = 0; KEEP static u8 order[PARTS]; KEEP static res_t first_[PARTS]; for (int i = 0; i < 7; i++) ((u16 *)&run_)[i] = 0;
+    for (int i = 0; i < PARTS; i++) order[i] = i, first_[i].avg = 0;
     for (;;) {
-        run_.rounds++; keep(1); checks("LONG RUN", 4); if (firstbad) error(0, CHECK, firstbad); wait_(60); can = 1;
+        run_.rounds++; keep(1); checks("LONG RUN", 4); if (firstbad) error(0, CHECK, firstbad); rest(60);
         for (int i = 0; i < PARTS; i++) {
-            int n = order[i]; rows = 3; tool = 4; can = 1; mail.reset++; one(n); u16 v = verdict(n); const res_t *q = result(n);
-            if (run_.rounds == 1) { first_[n].score = q->score; first_[n].check = q->check; first_[n].kind = v; }
-            if (v != LATE && v == first_[n].kind && (v != RESULT || (q->score == first_[n].score && q->check == first_[n].check))) v = 0;
+            int n = order[i]; rows = 3; tool = 4; can = 1; mail.reset++; one(n); const res_t *q = result(n); u16 v = LATE;
+            if (!q->lost) { if (!first_[n].avg) first_[n] = *q; v = against(n, &first_[n]); }      // the first time that it wasn't late is the measure
             if (v) error(n + 1, v, v == LATE ? q->lost : maxat);
             if (n64 && mail.repeated) error(n + 1, REPEATED, mail.repeated); if (n64 && mail.left) error(n + 1, LEFT_OUT, mail.left); if (n64 && mail.gaps) error(n + 1, GAP, mail.gaps);
-            pictures += n == 7 ? 495 : 255; while (pictures >= 3600) { pictures -= 3600; run_.minutes++; }
+            pictures += n == 7 ? 495 : 255; const u16 minute = CTRL & 1 ? 3000 : 3600; while (pictures >= minute) { pictures -= minute; run_.minutes++; }
         }
-        keep(1); table("LONG RUN", 4); first(23); can = 1; wait_(300); pictures += 600;
+        keep(1); table("LONG RUN", 4); first(23); rest(300); pictures += 600;
         seed = run_.rounds * 77; for (int i = PARTS - 1; i > 0; i--) { int k = modu(rnd(), i + 1); u8 t = order[i]; order[i] = order[k]; order[k] = t; }
     }
 }
 
 // ---- loads to turn up by hand or by themselves
-static const struct { const char *name; u16 step, top; } load_[6] = { { "SPRITES", 4, 80 }, { "THEIR SIZE", 8, 32 }, { "LINE EFFECTS", 16, 224 }, { "SOUND CHANNELS", 1, 10 }, { "PROCESSOR, LINES", 10, 250 }, { "COPIED, BYTES", 512, 7168 } };
+static const struct { const char *name; u16 step, top; } load_[6] = { { "SPRITES", 4, 80 }, { "THEIR SIZE", 8, 32 }, { "LINE EFFECTS", 16, 224 }, { "SOUND CHANNELS", 1, 10 }, { "PROCESSOR, LINES", 10, 260 }, { "COPIED, BYTES", 512, 7168 } };
 KEEP static u16 val[6];
 static void work(u16 n) {       // n times 10 lines of sums, shifts, products and memory
-    while (n--) __asm__ volatile("lea %0, %%a0\n moveq #22, %%d0\n 1: move.l (%%a0), %%d1\n add.l %%d0, %%d1\n rol.l #3, %%d1\n move.l %%d1, (%%a0)+\n move.w %%d1, %%d2\n mulu.w #181, %%d2\n eor.w %%d2, %%d1\n and.w #255, %%d1\n lsr.w #2, %%d1\n add.w %%d1, (%%a0)\n dbf %%d0, 1b" : : "m"(buf.l[0]) : "d0", "d1", "d2", "a0", "memory", "cc");
+    while (n--) __asm__ volatile("lea %0, %%a0\n moveq #32, %%d0\n 1: move.l (%%a0), %%d1\n add.l %%d0, %%d1\n rol.l #3, %%d1\n move.l %%d1, (%%a0)+\n move.w %%d1, %%d2\n mulu.w #181, %%d2\n eor.w %%d2, %%d1\n and.w #255, %%d1\n lsr.w #2, %%d1\n add.w %%d1, (%%a0)\n dbf %%d0, 1b" : : "m"(buf.l[0]) : "d0", "d1", "d2", "a0", "memory", "cc");
 }
 static void voices(u16 n) {     // as many as wanted: six of the FM chip, then the tone generator's four
     static const u16 f[6] = { 644, 811, 965, 644, 811, 965 };
@@ -216,15 +218,19 @@ static void sliders(void) {
     static struct { s16 x, y, dx, dy; } o[80]; for (int i = 0; i < 80; i++) { o[i].x = modu(rnd(), 288) << 4; o[i].y = (modu(rnd(), 170) + 16) << 4; u16 r = rnd(); o[i].dx = r & 1 ? 16 : -16; o[i].dy = r & 2 ? 16 : -16; }
     for (int k = 0; k < 2; k++) for (int y = 0; y < 232; y++) { rast[k][y * 2] = skies[NIGHT * 261 + y]; rast[k][y * 2 + 1] = 0; }
     put(1, 17, "UP DOWN: WHICH  LEFT RIGHT: HOW MUCH", WHITE); put(1, 18, n64 ? "R: UP BY ITSELF UNTIL PICTURES ARE LOST" : "C: UP BY ITSELF UNTIL PICTURES ARE LOST", WHITE); put(1, 19, n64 ? "A: ALL DOWN TO 0   B: MENU" : "B: ALL DOWN TO 0   A: MENU", WHITE);
+    static const char *const chip[4] = { "68000", "N64 PROCESSOR", "N64 RSP", "N64 GRAPHICS" }, *const count[4] = { "LATE", "LOST", "GAPS", "" };
+    for (int i = 0; i < (n64 ? 4 : 1); i++) { put(1, 23 + i, chip[i], WHITE); put(19, 23 + i, "%  MOST", WHITE); put(30, 23 + i, "%", WHITE); put(33, 23 + i, count[i], WHITE); }
+    if (!n64) put(1, 24, "THE N64'S SHARE: PLAY IT WITH DEBUG.Z64", WHITE);
     for (int i = 0; i < 6; i++) bar(i, i == at);
-    u16 up = 0, clock = 0, held = 0, fresh = 3;        // fresh: pictures until the counts begin anew, after a change
+    u16 up = 0, clock = 0, held = 0, fresh = 3, l = 0;        // fresh: pictures until the counts begin anew, after a change
     for (;;) {
-        // what the blank has to do: the copy, and line interrupts for as many lines as wanted
+        // One of the numbers below in each picture, so that they cost nearly nothing. It is made ready before the blank, where the copy
+        // needs all the time that there is
+        u16 q = tick_ & 3, y = tick_ >> 2 & 3, v = y == 0 ? divu(mulu(q == 0 ? l : res->max, 100), 262) : divu(q == 0 ? mail.load[y - 1] : mail.most[y - 1], 10);
+        if (q == 2) v = y == 0 ? over : y == 1 ? mail.repeated + mail.left : mail.gaps;
+        const u16 at_ = (q == 2 && v) || (q == 1 && y && v > 100) ? RED : WHITE; const char *digits = num(v > 999 ? 999 : v, 3); u16 hit = press();
         if (val[5]) dma(large, VW(T_CUBE * 32), val[5] >> 1);
-        if (val[2]) { left = val[2]; reg(10, 0); handler(hsome); reg(0, 0x14); }
-        static const u16 size[5] = { 0, 0, 5, 10, 15 }, tile[5] = { T_SPR + S_LAMP, T_SPR + S_LAMP, T_SPR + S_COIN, T_SPR + S_BUG, T_SPR + S_BALL }; u16 k = val[1] >> 3;
-        for (u16 i = 0; i < val[0]; i++) { s16 x = o[i].x += o[i].dx, y = o[i].y += o[i].dy; if (x < 0 || x > 4736) o[i].dx = -o[i].dx; if (y < 128 || y > 3200) o[i].dy = -o[i].dy; spr_(x >> 4, y >> 4, size[k], P2 | tile[k]); }
-        work(divu(val[4], 10)); u16 l = vints ? 262 : line(); u16 hit = press(); reg(0, 4);
+        if (q < 3 && (y == 0 || n64) && !(y == 3 && q == 2)) put(q == 0 ? 16 : q == 1 ? 27 : 37, 23 + y, digits, at_);
         if (hit & A_) { voices(0); return; }
         held = pad & (LEFT | RIGHT) ? held + 1 : 0; int d = hit & RIGHT || (held > 20 && !(held & 3) && pad & RIGHT) ? 1 : hit & LEFT || (held > 20 && !(held & 3) && pad & LEFT) ? -1 : 0;
         if (hit & (UP | DOWN)) { int b = at; at = modu(at + (hit & UP ? 5 : 1), 6); bar(b, 0); bar(at, 1); up = 0; put(1, 21, "                                      ", WHITE); }
@@ -235,19 +241,16 @@ static void sliders(void) {
         if (up && !fresh && ++clock == 60) {       // a second without a loss: one more
             clock = 0; u16 lost = over, far = n64 ? n64_lost() : 0;
             if (lost || far) { put(1, 21, "THE LIMIT IS", GREEN); d = -1; up = 0; put(20, 21, lost ? "THE 68000 IS LATE" : "THE N64 IS LATE  ", RED); }
-            else if (val[at] >= load_[at].top) { up = 0; put(1, 21, "NO LIMIT: NOTHING WAS LOST AT ", GREEN); number(31, 21, val[at], 4, GREEN); }
+            else if (val[at] >= load_[at].top) { up = 0; put(1, 21, "NO LIMIT: NOTHING WAS LOST AT ", GREEN); number(31, 21, val[at], 4, GREEN); fresh = 3; }
             else d = 1;
             if (d < 0) number(14, 21, val[at] ? val[at] - load_[at].step : 0, 4, GREEN);
         }
         if (d && (d > 0 ? val[at] < load_[at].top : val[at] >= load_[at].step + (at == 1 ? 8 : 0))) { val[at] += d * load_[at].step; bar(at, 1); if (at == 3) voices(val[3]); fresh = 3; }
-        if (!(tick_ & 15)) {
-            static const char *const chip[3] = { "N64 PROCESSOR", "N64 RSP", "N64 GRAPHICS" };
-            put(1, 23, "68000", WHITE); number(16, 23, divu(mulu(l, 100), 262), 3, WHITE); put(19, 23, "%  MOST", WHITE); number(27, 23, divu(mulu(res->max, 100), 262), 3, WHITE); put(30, 23, "%  LATE", WHITE); number(38 - 1, 23, over > 999 ? 999 : over, 3, over ? RED : WHITE);
-            if (n64) for (int i = 0; i < 3; i++) {
-                put(1, 24 + i, chip[i], WHITE); number(16, 24 + i, divu(mail.load[i], 10), 3, WHITE); put(19, 24 + i, "%  MOST", WHITE); number(27, 24 + i, divu(mail.most[i], 10), 3, mail.most[i] > 1000 ? RED : WHITE); put(30, 24 + i, i == 0 ? "%  LOST" : i == 1 ? "%  GAPS" : "%", WHITE);
-                if (i < 2) { u16 v = i ? mail.gaps : mail.repeated + mail.left; number(37, 24 + i, v > 999 ? 999 : v, 3, v ? RED : WHITE); }
-            } else put(1, 24, "THE N64'S SHARE: PLAY IT WITH DEBUG.Z64", WHITE);
-        }
+        // line interrupts for as many lines as wanted
+        if (val[2]) { left = val[2]; reg(10, 0); handler(hsome); reg(0, 0x14); }
+        static const u16 size[5] = { 0, 0, 5, 10, 15 }, tile[5] = { T_SPR + S_LAMP, T_SPR + S_LAMP, T_SPR + S_COIN, T_SPR + S_BUG, T_SPR + S_BALL }; u16 k = val[1] >> 3;
+        for (u16 i = 0; i < val[0]; i++) { s16 x = o[i].x += o[i].dx, y = o[i].y += o[i].dy; if (x < 0 || x > 4736) o[i].dx = -o[i].dx; if (y < 128 || y > 3200) o[i].dy = -o[i].dy; spr_(x >> 4, y >> 4, size[k], P2 | tile[k]); }
+        work(divu(val[4], 10)); l = vints ? 262 : line(); reg(0, 4);
     }
 }
 
@@ -310,7 +313,7 @@ void crashed(u32 no, u16 *sp) {
     static const char *const what[12] = { "", "", "BUS ERROR", "ADDRESS ERROR", "ILLEGAL INSTRUCTION", "DIVISION BY ZERO", "CHK", "TRAPV", "PRIVILEGE VIOLATION", "TRACE", "LINE A", "LINE F" };
     static const char *const where[6] = { "", "LOAD SLIDERS", "SOUND AND SYNC", "SELF-CHECK", "LONG RUN", "MENU" };
     u16 f = out.frame, was = tool, inside = out.vram != 0, p = inside ? pick : out.part; u32 regs[16]; for (int i = 0; i < 16; i++) regs[i] = crash_regs[i]; regs[15] = (u32)sp; u16 st[8]; for (int i = 0; i < 8; i++) st[i] = (u32)(sp + i) >= 0xff0000 ? sp[i] : 0; int long_ = no == 2 || no == 3;
-    RESET = 0; CTRL = 0x8f02; reg(0, 4); reg(1, 0x14); reg(2, PA >> 10); reg(3, WIN >> 10); reg(4, PB >> 13); reg(5, SAT >> 9); reg(11, 0); reg(12, 0x81); reg(13, HS >> 10); reg(16, 1); reg(17, 0); reg(18, 0); reg(7, 0);
+    RESET = 0; hush(); CTRL = 0x8f02; reg(0, 4); reg(1, 0x14); reg(2, PA >> 10); reg(3, WIN >> 10); reg(4, PB >> 13); reg(5, SAT >> 9); reg(11, 0); reg(12, 0x81); reg(13, HS >> 10); reg(16, 1); reg(17, 0); reg(18, 0); reg(7, 0);
     fill(PA, 0x1000, 0); fill(PB, 0x1000, 0); fill(HS, 0x400, 0); fill(SAT, 0x280, 0); busy(); CTRL = 0x8f02; CTRLL = 0x40000010; for (int i = 0; i < 20; i++) DATAL = 0; load(font, T_FONT, 96);
     CTRLL = 0xc0000000; for (int i = 0; i < 64; i++) DATA = (i & 15) == 0 ? 0x006 : (i & 15) == 1 ? 0 : 0xeee;
     put(2, 3, "THE 68000 STOPPED", P0); put(2, 5, no < 12 ? what[no] : no >= 32 ? "TRAP" : "INTERRUPT", P0); put(30, 5, "NO", P0); number(33, 5, no, 2, P0);
@@ -318,6 +321,6 @@ void crashed(u32 no, u16 *sp) {
     u16 *q = long_ ? sp + 4 : sp; put(2, 10, "PC", P0); put(5, 10, hex((u32)q[1] << 16 | q[2], 8), P0); put(15, 10, "SR", P0); put(18, 10, hex(q[0], 4), P0); if (long_) { put(24, 10, "AT", P0); put(27, 10, hex((u32)sp[1] << 16 | sp[2], 8), P0); }
     for (int i = 0; i < 8; i++) { put(2, 12 + i, "D", P0); number(3, 12 + i, i, 1, P0); put(5, 12 + i, hex(regs[i], 8), P0); put(17, 12 + i, "A", P0); number(18, 12 + i, i, 1, P0); put(20, 12 + i, hex(regs[8 + i], 8), P0); put(32, 12 + i, hex(st[i], 4), P0); }
     put(2, 22, "ROM", P0); put(6, 22, hex(*(volatile u16 *)0x18e, 4), P0); put(12, 22, "A PHOTO OF THIS HELPS", P0);
-    if (inside && was == 4) { error(p + 1, HALTED, no); keep(1); put(2, 24, "THE LONG RUN'S FIRST ERROR IS KEPT", P0); }
+    if (inside && was == 4) { error(p < PARTS ? p + 1 : 0, HALTED, no); keep(1); put(2, 24, "THE LONG RUN'S FIRST ERROR IS KEPT", P0); }
     reg(1, 0x54);
 }

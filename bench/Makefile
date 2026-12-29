@@ -12,8 +12,8 @@ bench.bin: boot.s main.c tools.c check.c wanted.h refs.h tools.s link.ld hidden.
 	$(P)gcc $(CFLAGS) -c boot.s -o build/boot.o
 	$(P)gcc $(CFLAGS) -c main.c -o build/main.o
 	$(P)gcc $(CFLAGS) $(HIDDEN) -DTOOLS -Wno-maybe-uninitialized -c main.c -o build/tests_all.o
-	$(P)objcopy $(foreach v,rast pad padold tick_ clist wide hs vs,--redefine-sym $(v)=t_$(v) --globalize-symbol=t_$(v)) build/tests_all.o build/tests_all.o
-	$(P)objcopy $(foreach v,tests t_rast t_pad t_padold t_tick_ t_clist t_wide t_hs t_vs,-G $(v)) build/tests_all.o build/tests.o
+	$(P)objcopy $(foreach v,rast pad padold tick_ clist wide hs vs buf,--redefine-sym $(v)=t_$(v) --globalize-symbol=t_$(v)) build/tests_all.o build/tests_all.o
+	$(P)objcopy $(foreach v,tests t_rast t_pad t_padold t_tick_ t_clist t_wide t_hs t_vs t_buf,-G $(v)) build/tests_all.o build/tests.o
 	$(P)gcc $(CFLAGS) $(HIDDEN) -Wno-unused -Wno-array-bounds -c tools.c -o build/tools_all.o
 	$(P)objcopy $(foreach v,tools_main crashed hud control trap_to trap_sp trap_got crash_regs hits left maxat pick shows rows mail,-G $(v)) build/tools_all.o build/tools_c.o
 	$(P)gcc $(CFLAGS) -c tools.s -o build/tools_s.o
