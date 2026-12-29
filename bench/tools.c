@@ -136,7 +136,7 @@ static void table(const char *title, int kind) {
 
 // ---- the self-check: what the chips do, in numbers
 #include "check.c"
-KEEP static u16 failed, gave[CHECKS]; KEEP static u8 firstbad;
+KEEP static u16 failed; KEEP volatile u16 gave[CHECKS]; KEEP static u8 firstbad;
 static void checks(const char *title, int kind) {
     page(title, kind); reg(1, 0x74); failed = 0; firstbad = 0;
     for (int i = 0; i < CHECKS; i++) {

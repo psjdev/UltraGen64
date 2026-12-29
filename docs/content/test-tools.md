@@ -30,7 +30,7 @@ The third line on the screen shows the loop, the number of the picture that took
 
 ## Self-check
 
-38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 4,000 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. START then plays all 17 tests and compares their results in the same way.
+38 small checks ask the chips for something and get a number: whether two sprites that touch are noticed, how many lines a copy takes, what 4,000 sums with their flags add up to, how fast the sound processor counts. The number has to be the one that Nuked-MD gives, which simulates the Genesis from photographs of its chips. Speeds may be 3% off. START then plays all 17 tests and compares their results in the same way.
 
 FAIL is not always something a game would notice. It is a place where the emulator is known to be different.
 

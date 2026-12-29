@@ -49,9 +49,13 @@ the N64's buttons. With `ultragen64.z64`, and on a Genesis, they only see the 68
 
 If the 68000 stops with an exception, in the tour or in a tool, a red page names it, with the test, the picture, the address and the registers.
 
-The right numbers are in `wanted.h` (checks) and `refs.h` (tests). They come from Nuked-MD, which is made from photos of the
-chips, not from a console on a desk. A FAIL means: not as there. `make X=-DAUTO=1` builds a game that goes straight to an entry of the
-menu, counted from 0, which is how the slow Nuked-MD gets there.
+The right numbers of the checks are in `wanted.h`. They come from Nuked-MD, which is made from photos of the chips, not from a
+console on a desk. Three speeds of the 68000 and the Z80's may be 3% off, lines and timers by about one step. Two numbers have another source:
+SHIFTS goes by Motorola's manual (a rotation through X by 0 copies X into C, and Nuked-MD clears C), and Nuked-MD ran without battery memory.
+`refs.h` has the 17 tests' results. A run of all of them would take Nuked-MD six hours, so they are those of the PC build, and Genesis Plus GX
+comes to the same ones, but for up to 6 lines in time. For test 3 it was Nuked-MD that settled the score. A FAIL means: not as there.
+
+`make X=-DAUTO=1` builds a game that goes straight to an entry of the menu, counted from 0, which is how the slow Nuked-MD gets there.
 
 The tools are a second program in the other half of the cartridge, with a copy of the tests of its own. The tour doesn't change by them: its
 pictures, sounds and times are what they were. A test from the menu needs up to two lines more or less than in the tour.
