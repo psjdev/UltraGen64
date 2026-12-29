@@ -16,7 +16,7 @@ static u32 *cp, *base, *end;
 #include "mips.h"
 
 // The Z80's RAM, its marks and the flag tables, all within reach of one register
-struct { u8 ram[0x2000], mark[0x2000], sz[256], szp[256]; } z_mem __attribute__((aligned(16)));
+struct { u8 ram[0x2000], mark[0x2000], sz[256], szp[256]; } z_mem __attribute__((aligned(16), section(".bss.place.z")));
 extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
 #define MARK 0x2000
 #define SZT  0x4000

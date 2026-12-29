@@ -1243,7 +1243,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
 #define WAITS 32
 extern void jit_wait(void);
 #define TURNS 8
-static struct { u32 pc; u16 rest; } waits[WAITS]; static wait_t turn[TURNS]; static int nwaits; static u8 wait_known[1024];
+static struct { u32 pc; u16 rest; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
 static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
@@ -1604,13 +1604,20 @@ static void again_later(block_t *b) {
 // at such a place: 1 if the 68000 isn't there any more
 int jit_wait_c(u32 pc) {
     static u32 r[16], was; int k = wait_no(pc); s32 c = cpu68k.cycles; if (k == nwaits) return 0;
-    wait_t *w = &turn[k % TURNS]; int known = w->pc == pc && w->len;
+    int slot = k % TURNS; wait_t *w = &turn[slot < 6 ? slot : slot + 2].w;      // (6 and 7 would push cpu68k and what lies beside it out of the cache)
+    int known = w->pc == pc && w->len;
     if (known && c <= w->len) return 0;
     if (!known || memcmp(w->r, cpu68k.r, sizeof r)) {
-        if (was != pc || memcmp(r, cpu68k.r, sizeof r)) { was = pc; memcpy(r, cpu68k.r, sizeof r); return 0; }
+        if (was != pc || r[0] != cpu68k.r[0] || memcmp(r, cpu68k.r, sizeof r)) {
+            was = pc; memcpy(r, cpu68k.r, sizeof r);
+            // asked for nothing, over and over: the game works here too, and asking costs more than what was ever left out
+            if ((waits[k].worth -= 25) < -100000) { waits[k].pc = 1; block_t *b = find(pc); if (b) again_later(b); }
+            return 0;
+        }
         if (waits[k].rest) { waits[k].rest--; return 0; }
     }
     cpu68k.pc = pc; int v = wait_skip(w); if (!v) waits[k].rest = 100;
+    waits[k].worth += c - cpu68k.cycles; if (waits[k].worth > 300000) waits[k].worth = 300000;
     return cpu68k.pc != pc || cpu68k.cycles <= 0;
 }
 static int look_rest, look_fails;
@@ -1629,7 +1636,7 @@ void md_looks(void) {
     }
     if (!best || wait_no(best) < nwaits) return;
     block_t *b = find(best); if (b && b->idle) return;      // (it can do that by itself)
-    waits[nwaits].pc = best; waits[nwaits++].rest = 0; if (b) again_later(b);
+    waits[nwaits].pc = best; waits[nwaits].worth = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
 }
 // one of the adds of look_at() trapped: out of here, before the address is used
 extern u32 jit_x[];
@@ -1717,7 +1724,7 @@ static void tlb_set(int i, u32 mask, u32 hi, u32 lo0, u32 lo1) {
 // a piece of the cartridge shows something else from now on; 0: accesses go to bus_r8 and the like
 void jit_window(int w, const void *at) {
     if (win_blocks[w] && at != win[w]) jit_want_flush = 1;
-    for (int k = 0; k < TURNS; k++) turn[k].len = 0;
+    for (int k = 0; k < TURNS + 2; k++) turn[k].w.len = 0;
     win[w] = at; near_win = ~0; if (jit_paged()) { jit_page_window(w, at); return; }
     u32 p = at ? PhysicalAddr(at) : 0; disable_interrupts();
     tlb_set(2 + w, 0x7e000, w * 0x80000, at ? LO(p, 0) : 1, at ? LO(p + 0x40000, 0) : 1);

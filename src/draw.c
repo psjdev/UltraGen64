@@ -160,16 +160,21 @@ static void plane(const frame_t *f, int b, where_t *w) {
 // sprites: those that are in the next one too go on, in the same order, so that the RSP gets them once.
 static struct { s16 spr, from, to; } hold[MAXSPR]; static struct { s16 from, to; } range[MAXRANGE];
 static int sprites_held(const frame_t *f) {
-    int n = 0, at = 0, g = -1, from = 0, to = f->height;
+    static struct { s16 spr, from, to, next; } node[MAXSPR]; static s16 live[MAXSPR];       // a list; those of the group before this one, in order
+    int n = 0, head = -1, last = -1, g = -1, from = 0, to = f->height, nlive = 0, c = 0; u64 some = 0;     // some: a bit for each place where one of those is
+    #define SPOT(o) (1ull << (((o)->x ^ (o)->y * 5) & 63))
     for (int i = 0; i < f->nspr; i++) {
-        const spr_t *s = &f->spr[i]; if (s->group != g) g = s->group, at = 0, from = f->group[g].from, to = f->group[g].to;
-        int k = n; if (g) for (k = at; k < n; k++) if (hold[k].to == from) {
-            const spr_t *o = &f->spr[hold[k].spr]; if (o->y == s->y && o->x == s->x && o->attr == s->attr && o->w == s->w && o->h == s->h) break;
+        const spr_t *s = &f->spr[i]; if (s->group != g) {
+            g = s->group, last = -1, from = f->group[g].from, to = f->group[g].to; nlive = c = 0; some = 0;
+            for (int k = head; k >= 0; k = node[k].next) if (node[k].to == from) live[nlive++] = k, some |= SPOT(&f->spr[node[k].spr]);
         }
-        if (k < n) hold[k].to = to;
-        else { k = g ? at : n; memmove(&hold[k + 1], &hold[k], (n - k) * sizeof hold[0]); n++; hold[k].spr = i; hold[k].from = from; hold[k].to = to; }
-        at = k + 1;
+        int k = nlive; if (some & SPOT(s)) for (k = c; k < nlive; k++) {
+            const spr_t *o = &f->spr[node[live[k]].spr]; if (o->y == s->y && o->x == s->x && o->attr == s->attr && o->w == s->w && o->h == s->h) break;
+        }
+        if (k < nlive) last = live[k], node[last].to = to, c = k + 1;
+        else { k = n++; node[k].spr = i; node[k].from = from; node[k].to = to; if (last < 0) node[k].next = head, head = k; else node[k].next = node[last].next, node[last].next = k; last = k; }
     }
+    n = 0; for (int k = head; k >= 0; k = node[k].next, n++) hold[n].spr = node[k].spr, hold[n].from = node[k].from, hold[n].to = node[k].to;
     for (int least = 1; n > 80; least++) {      // too many for the RSP: without those of the fewest lines
         int m = 0, drop = n - 80; for (int k = 0; k < n; k++) if (drop && hold[k].to - hold[k].from <= least) drop--; else hold[m++] = hold[k];
         n = m;

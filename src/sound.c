@@ -18,7 +18,7 @@ static int dac_at; static s16 dac_v;
 static struct { u32 cnt, quo; int en, freq; } lfo; static int lfo_at;
 static u64 ta_start, tb_start, base_t; static u8 t_run, t_flag; // timers; base_t is the frame's start
 
-static inline void cmd(u32 c) { if (fm_ncmd < FM_CMDS - 2) fm_cmd[fm_ncmd++] = c; }
+static inline void cmd(u32 c) { if (fm_ncmd < FM_CMDS - 2) { u32 *p = &fm_cmd[fm_ncmd++]; FRESH(p); *p = c; } }
 static inline void poke(u32 a, u32 v) { cmd(a << 16 | (v & 0xffff)); }
 static inline void pokeb(u32 a, u32 v) { cmd(FMC_BYTE | a << 16 | (v & 0xff)); }
 
@@ -34,6 +34,7 @@ static void op_freq(int ch, int g, u32 *fnp, int *kcp) {        // the number an
     static const u8 note[16] = { 0,0,0,0,0,0,0,1,2,3,3,3,3,3,3,3 };
     *fnp = fn | bl << 12; *kcp = bl << 2 | note[fn >> 7];
 }
+static u32 inc_was[4][6];
 static void set_inc(int ch, int g) {
     int b = ch / 3, r = ch % 3 + g * 4, kc; u32 fb; op_freq(ch, g, &fb, &kc);
     u32 fn = fb & 0x7ff, bl = fb >> 12, fh = fn >> 4, m = reg[b][0x30 + r] & 15, dt = reg[b][0x30 + r] >> 4 & 7, pms = reg[b][0xb4 + ch % 3] & 7;
@@ -50,7 +51,7 @@ static void set_inc(int ch, int g) {
     }
     f = (dt & 4 ? f - d : f + d) & 0x1ffff;
     u32 inc = m ? f * m : f >> 1; inc &= 0xfffff;
-    static u32 last[24]; (void)last;
+    u32 *was = &inc_was[g][ch]; if (*was == inc) return; *was = inc;      // the vibrato asks for all of them at each of its steps
     poke(FM_INC_HI + g * 16 + ch * 2, inc >> 6); poke(FM_INC_LO + g * 16 + ch * 2, inc << 10);
 }
 static void set_tl(int ch, int g) {
@@ -186,6 +187,7 @@ static inline void wr(u32 t, int b, int r, u32 v) {
     wr_more(t, b, r, v);
 }
 static void fm_init_state(void) {
+    memset(inc_was, 255, sizeof inc_was);
     memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; addr_latch = bank_latch = 0;
     poke(FM_DACEN + 10, 0);
     for (int ch = 0; ch < 6; ch++) {
