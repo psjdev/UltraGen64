@@ -3,7 +3,8 @@
 Everything in this repository was written for it and is under the GNU General Public License, version 3 (see `LICENSE`),
 except for the following.
 
-- `tools/ares.patch` holds lines of [ares](https://github.com/ares-emulator/ares), Copyright (c) 2004-2025 ares team, Near
+- `tools/ares.patch` and `tools/meter/meter.patch` hold lines of [ares](https://github.com/ares-emulator/ares), the second of
+  the version with a timing model by [wScottSh](https://github.com/wScottSh/ares), Copyright (c) 2004-2025 ares team, Near
   et al, under the ISC license: permission to use, copy, modify, and/or distribute the software for any purpose with or
   without fee is granted, provided that the copyright notice and this permission notice appear in all copies. The software
   is provided "as is" and the author disclaims all warranties.

@@ -24,6 +24,8 @@ $(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/
 $(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 $(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
 report.z64: N64_ROM_TITLE = "UltraGen64 report"
+$(BUILD_DIR)/rdptest.elf: $(BUILD_DIR)/tools/meter/rdptest.o
+rdptest.z64: N64_ROM_TITLE = "RDP test"
 genprof.z64: N64_ROM_TITLE = "UltraGen64"
 ultragen64.z64: N64_ROM_TITLE = "UltraGen64"
 ultragen64.z64: N64_ROM_SAVETYPE = sram256k

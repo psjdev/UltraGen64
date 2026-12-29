@@ -24,6 +24,7 @@ ROM attached.
 | `tests/n64.sh` | the N64 build against the PC build, and 120,000 random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/no_games.sh` | no cartridge images in the repository | |
 | `tools/prof.sh` | where the time of a frame goes, by function | ares with `tools/ares.patch` |
+| `tools/meter/meter.sh` | how busy the processor, the RSP and the RDP are, and what sharing the memory costs | `tools/meter/build.sh`, see `tools/meter/README.md` |
 
 GitHub runs the first and the third on every pull request and builds the ROM; `tests/n64.sh` is run by hand.
 

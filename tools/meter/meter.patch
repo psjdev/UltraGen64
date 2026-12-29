@@ -1,0 +1,1061 @@
+diff --git a/ares/n64/CMakeLists.txt b/ares/n64/CMakeLists.txt
+index 1a26ecb7..8871a2d8 100644
+--- a/ares/n64/CMakeLists.txt
++++ b/ares/n64/CMakeLists.txt
+@@ -25,6 +25,7 @@ ares_add_sources(
+     rdp/rdp.cpp
+     aleck64/aleck64.cpp
+     timing/timeline.cpp
++    timing/meter.cpp
+     timing/verify.cpp
+ )
+ 
+@@ -318,6 +319,7 @@ ares_add_sources(
+     timing/behaviors.tsv
+     timing/clock.hpp
+     timing/events.hpp
++    timing/meter.hpp
+     timing/timeline.hpp
+     timing/verify.hpp
+ )
+diff --git a/ares/n64/cartridge/isviewer.cpp b/ares/n64/cartridge/isviewer.cpp
+index 2aee5407..12af811e 100644
+--- a/ares/n64/cartridge/isviewer.cpp
++++ b/ares/n64/cartridge/isviewer.cpp
+@@ -23,6 +23,7 @@ auto Cartridge::ISViewer::readHalf(u32 address) -> u16 {
+ }
+ 
+ auto Cartridge::ISViewer::messageChar(char c) -> void {
++  meter.text(c);
+   if(!tracer->enabled()) return;
+   tracer->notify(c);
+ }
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 2a818231..0c55b57f 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -115,6 +115,7 @@ auto CPU::instruction() -> void {
+     return;
+   }
+ 
++  if(meter.on) meter.instruction(ipu.pc, Thread::clock.units);
+   step(Timing::Behavior::CpuIssue);
+   auto& slot = pipeline.take();
+   u32 word = slot.word;
+diff --git a/ares/n64/cpu/emux.cpp b/ares/n64/cpu/emux.cpp
+index ad6853c9..09d4e1c8 100644
+--- a/ares/n64/cpu/emux.cpp
++++ b/ares/n64/cpu/emux.cpp
+@@ -54,12 +54,14 @@ auto CPU::XLOG(cr64& rd, cr64& rt, u64 code) -> void {
+             char ch = readDebug<Byte>(vaddr++);
+             if(!ch) break;
+             emux->notify(ch);
++            meter.text(ch);
+         }
+         break;
+     case 0x01:
+         for(u64 n = 0; n < rt.u64; n++) {
+             char ch = readDebug<Byte>(vaddr++);
+             emux->notify(ch);
++            meter.text(ch);
+         }
+         break;
+     }
+diff --git a/ares/n64/cpu/sysad.cpp b/ares/n64/cpu/sysad.cpp
+index cc767d49..eca3aaf5 100644
+--- a/ares/n64/cpu/sysad.cpp
++++ b/ares/n64/cpu/sysad.cpp
+@@ -182,6 +182,7 @@ template<u32 Size> auto SysAD::readRdram(u32 address, void* data, Clock path) ->
+ }
+ 
+ template<u32 Size> auto SysAD::read(u32 address) -> u64 {
++  Timing::Meter::Standing standing{throughRi(address) ? Timing::Meter::Uncached : Timing::Meter::Register};
+   drain();
+   if(throughRi(address)) {
+     u64 value;
+@@ -195,6 +196,7 @@ template<u32 Size> auto SysAD::read(u32 address) -> u64 {
+ }
+ 
+ template<u32 Size> auto SysAD::store(u32 address, u64 data) -> void {
++  Timing::Meter::Standing standing{Timing::Meter::WriteBuffer};
+   reserve(1);
+   Entry e{};
+   e.phase = Entry::Phase::Ready;
+@@ -207,6 +209,7 @@ template<u32 Size> auto SysAD::store(u32 address, u64 data) -> void {
+ }
+ 
+ template<u32 Size> auto SysAD::fill(u32 address, u32* words) -> bool {
++  Timing::Meter::Standing standing{Size == DCache ? Timing::Meter::DataFill : Timing::Meter::CodeFill, address};
+   drain();
+   if(address <= 0x03ef'ffff && !mi.ebusTest()) {
+     readRdram<Size>(address, words, Size == DCache ? DfillPath : IfillPath);
+@@ -220,6 +223,7 @@ template<u32 Size> auto SysAD::fill(u32 address, u32* words) -> bool {
+ }
+ 
+ template<u32 Size> auto SysAD::writeback(u32 address, const u32* words) -> void {
++  Timing::Meter::Standing standing{Timing::Meter::WriteBuffer};
+   const u32 slots = Size == DCache ? Timing::Behavior::CpuWbBlockEntries : Timing::Behavior::CpuWbEntries;
+   reserve(slots);
+   Entry e{};
+diff --git a/ares/n64/n64.cpp b/ares/n64/n64.cpp
+index b19506b8..105fb60e 100644
+--- a/ares/n64/n64.cpp
++++ b/ares/n64/n64.cpp
+@@ -19,4 +19,5 @@
+ #include <n64/rdp/rdp.cpp>
+ #include <n64/aleck64/aleck64.cpp>
+ #include <n64/timing/verify.cpp>
++#include <n64/timing/meter.cpp>
+ 
+diff --git a/ares/n64/n64.hpp b/ares/n64/n64.hpp
+index 748f598d..a3e116a5 100644
+--- a/ares/n64/n64.hpp
++++ b/ares/n64/n64.hpp
+@@ -10,6 +10,7 @@
+ #include <span>
+ #include <vector>
+ #include <deque>
++#include <unordered_map>
+ extern "C" {
+   #include <n64/rdp/engine/rdp.h>
+ }
+@@ -57,6 +58,7 @@ namespace ares::Nintendo64 {
+   using Timing::rclk;
+   #include <n64/timing/events.hpp>
+   #include <n64/ri/bus.hpp>
++  #include <n64/timing/meter.hpp>
+ 
+   struct Thread {
+     auto reset() -> void {
+diff --git a/ares/n64/rdp/io.cpp b/ares/n64/rdp/io.cpp
+index 8817d3b0..f9e3d13f 100644
+--- a/ares/n64/rdp/io.cpp
++++ b/ares/n64/rdp/io.cpp
+@@ -16,6 +16,7 @@ auto RDP::writeWord(u32 address, u32 data, Thread& thread) -> void {
+       dpLogActor(thread.actor), address == RDPTimed::Start ? "START" : address == RDPTimed::End ? "END" : "STATUS",
+       data, (u32)dpc.startValid, (u32)dpc.endValid, (u32)dpc.current, (u32)dpc.end);
+   }
++  if(address == RDPTimed::End) meter.rdpList(thread.clock.units, dpc.startValid && !dpc.endValid);
+   dpc.write(address, data, thread.clock);
+   changed();
+   if(address == RDPTimed::End || address == RDPTimed::Status) kick(thread.clock);
+diff --git a/ares/n64/rdp/rdp.hpp b/ares/n64/rdp/rdp.hpp
+index 684da28d..485753f9 100644
+--- a/ares/n64/rdp/rdp.hpp
++++ b/ares/n64/rdp/rdp.hpp
+@@ -52,6 +52,7 @@ struct RDP : Thread, Memory::RCP<RDP>, Timing::Actor {
+   auto startLoad(Clock at) -> void;
+   auto wakeAt(Clock at) -> void;
+   auto busy() const -> bool;
++  auto measure() const -> void;
+   auto changed() -> void { cachedReadiness.reset(); }
+ 
+   //serialization.cpp
+@@ -91,6 +92,7 @@ struct RDP : Thread, Memory::RCP<RDP>, Timing::Actor {
+     bool  load = false;
+     bool  syncFull = false;
+     Clock until;
++    int   command = 0;  //the last one dispatched; measurement only
+   } executor;
+ 
+   //The memory interface (ADR 0001 Decision 3, plan T13). Every byte the
+@@ -146,6 +148,7 @@ struct RDP : Thread, Memory::RCP<RDP>, Timing::Actor {
+     struct Flight { Pending p; Clock landAt; };
+     std::deque<Flight> flights; //granted, data not yet landed
+     u8    words[128];           //DpCommand data, bus order
++    s32   wrote = -1;           //cycle type of the last burst if it was a write; for the meter
+ 
+     auto buffer(const RiBus::Burst&) -> void* override { return words; }
+     auto native(const RiBus::Burst&, Native&) -> bool override;
+diff --git a/ares/n64/rdp/timed.cpp b/ares/n64/rdp/timed.cpp
+index 67492202..42c5e4df 100644
+--- a/ares/n64/rdp/timed.cpp
++++ b/ares/n64/rdp/timed.cpp
+@@ -72,9 +72,16 @@ auto RDP::Port::granted(const RiBus::Grant& g) -> void {
+     //the interface's own cost scales with the burst's bytes, fit per 64 B half
+     using namespace Timing::Behavior;
+     auto scaled = [&](Clock perHalf) -> Clock { return {perHalf.units * p.bytes / RdpSpanRamHalf}; };
+-    if(p.write) freeAt = freeAt + scaled(RdpMemOverheadWrite);
+-    else freeAt = freeAt + scaled(RdpMemOverheadRead), landAt = freeAt + RdpSpanReadLatency;
++    using Costs = Timing::Meter::RdpCosts;
++    wrote = p.write ? (s32)self->slots[p.slot].info.cycle_type : -1;
++    Clock write = RdpMemOverheadWrite, read = RdpMemOverheadRead;
++    if(meter.rdpCosts && wrote == 2) write = Costs::Copy;
++    if(meter.rdpCosts && p.image == Texture) read = rdp_render_engine_next() == 0x30 ? Costs::Palette : Costs::Texture;
++    if(p.write) freeAt = freeAt + scaled(write);
++    else freeAt = freeAt + scaled(read), landAt = freeAt + RdpSpanReadLatency;
+   }
++  if(this == &self->fillPort && meter.rdpCosts)
++    freeAt = freeAt + Clock{Timing::Meter::RdpCosts::Fill.units * p.bytes / Timing::Behavior::RdpSpanRamHalf}, landAt = freeAt;
+   flights.push_back({p, landAt});
+   self->changed();
+   timeline.wake(Timing::ActorId::RDP);
+@@ -182,6 +189,7 @@ auto RDP::run(Clock limit) -> void {
+ 
+ auto RDP::step(Clock at) -> void {
+   changed();
++  meter.rdpStep(at.units);
+   if(pipe.wake <= at) pipe.wake = Clock::never();
+   if(executor.busy && executor.until <= at) {
+     if(executor.syncFull && pipe.writes) {
+@@ -192,6 +200,7 @@ auto RDP::step(Clock at) -> void {
+       if(executor.syncFull) {
+         executor.syncFull = false;
+         dpc.syncFullRetired(at);
++        meter.rdpDone(at.units);
+         mi.raise(MI::IRQ::DP);
+         if(dpLog) fprintf(dpLog, "I %lld rsp_halted=%u\n", (long long)at.units, (u32)rsp.status.halted);
+       }
+@@ -221,9 +230,32 @@ auto RDP::step(Clock at) -> void {
+     stat.since = at;
+   }
+   dpc.cmd.set(b, at);
++  measure();
+   changed();
+ }
+ 
++//What the RDP does from here to its next step, for the meter. Pixels come first, then a texture
++//load, a sync, a span that waits for memory, a command's own time, and an empty FIFO.
++auto RDP::measure() const -> void {
++  using Meter = Timing::Meter;
++  if(!meter.on) return;
++  auto span = [&](s32 slot) { return (Meter::Job)min(slots[slot].info.cycle_type, 3); };
++  if(pipe.chunk) return meter.rdpJob(span(pipe.current), true);
++  if(tmemLoad.active) {  //it waits until the pixels before it are written
++    for(auto& p : memory.queue) if(p.write) return meter.rdpJob(span(p.slot), false);
++    for(auto& f : memory.flights) if(f.p.write) return meter.rdpJob(span(f.p.slot), false);
++    if(memory.wrote >= 0 && Thread::clock < memory.freeAt) return meter.rdpJob((Meter::Job)min(memory.wrote, 3), false);
++  }
++  if(tmemLoad.active) return meter.rdpJob(rdp_render_engine_next() == 0x30 ? Meter::LoadPalette : Meter::LoadTexture, false);
++  if(executor.load) return meter.rdpJob(executor.command == 0x30 ? Meter::LoadPalette : Meter::LoadTexture, true);
++  if(executor.busy && isSync(executor.command)) return meter.rdpJob(Meter::Sync, false);
++  if(executor.syncFull) return meter.rdpJob(Meter::Finish, false);
++  if(pipe.current >= 0) return meter.rdpJob(span(pipe.current), false);
++  if(pipe.count) return meter.rdpJob(span(pipe.head), false);
++  if(executor.busy) return meter.rdpJob(Meter::Setup, false);
++  meter.rdpJob(rdp_render_engine_need() != 0 ? Meter::Commands : Meter::Setup, false);
++}
++
+ //Frees finished slots, oldest first.
+ auto RDP::retire() -> void {
+   while(pipe.count) {
+@@ -549,6 +581,7 @@ auto RDP::dispatch(Clock at) -> void {
+     debugger.command(w.word);
+   }
+   executor.busy = true;
++  executor.command = command;
+   if(isSync(command) && pipe.time > at) at = pipe.time;
+   executor.until = at + busy;
+   if(isSync(command)) pipe.time = executor.until;
+diff --git a/ares/n64/ri/bus.cpp b/ares/n64/ri/bus.cpp
+index f55b304e..9755e6f8 100644
+--- a/ares/n64/ri/bus.cpp
++++ b/ares/n64/ri/bus.cpp
+@@ -78,6 +78,7 @@ auto RI::moveNative(const RiBus::Burst& b, const Client::Native& n) -> void {
+ 
+ auto RI::run(Clock limit) -> void {
+   auto g = channel.decide();
++  meter.grant(g);
+   if(g.burst.requester == RiBus::Requester::Refresh) return;
+   auto client = clients[(u32)g.burst.requester];
+   if(Client::Native n; client->native(g.burst, n)) {
+diff --git a/ares/n64/ri/bus.hpp b/ares/n64/ri/bus.hpp
+index d63ac903..0d840412 100644
+--- a/ares/n64/ri/bus.hpp
++++ b/ares/n64/ri/bus.hpp
+@@ -44,6 +44,8 @@ struct Burst {
+   u16       tag;
+ };
+ 
++enum class Row : u8 { Hit, CleanMiss, DirtyMiss };
++
+ //What a client learns when its burst wins. The bytes have already moved.
+ struct Grant {
+   Burst burst;
+@@ -51,6 +53,12 @@ struct Grant {
+   Clock dataStart;  //first data beat, after the hit latency or the row-miss retry
+   Clock dataEnd;    //last data beat
+   bool  rowMiss;
++  //for the meter (timing/meter.hpp): when the request came in, from when the channel takes the
++  //next one, from when the written device does, and how the burst found its row
++  Clock arrival;
++  Clock release;
++  Clock gapEnd;
++  Row   row;
+ };
+ 
+ //A hardware client of the RI. ri/bus.cpp calls it at each grant; the channel
+@@ -126,8 +134,6 @@ constexpr auto deviceOf(u32 address) -> u32 { return address >> 21 & 3; }
+ //Octbytes on the wire: the RI computes Count from the length and Adr[2:0] (B2).
+ constexpr auto octbytes(u32 address, u32 bytes) -> u32 { return ((address & 7) + bytes + 7) >> 3; }
+ 
+-enum class Row : u8 { Hit, CleanMiss, DirtyMiss };
+-
+ //NEC uPD488170L, request start to last data beat (B8): hit latency, then the
+ //retry wait on a row miss, then 4 tc per octbyte.
+ constexpr auto wire(Direction direction, u32 octs, Row row) -> Clock {
+@@ -149,10 +155,38 @@ constexpr auto trailer(Requester requester, Direction direction) -> Clock {
+   return dp ? Timing::Behavior::RiOverheadRdp : Timing::Behavior::RiOverheadWrite;
+ }
+ 
++//The chips behind the requesters; the RDP has five of them.
++enum class Chip : u8 { Cpu, Rsp, Rdp, Vi, Pi, Si, Ai, Refresh, Count };
++
++constexpr auto chipOf(Requester r) -> Chip {
++  switch(r) {
++  case Requester::Refresh:  return Chip::Refresh;
++  case Requester::ViFetch:  return Chip::Vi;
++  case Requester::CpuSysAD: return Chip::Cpu;
++  case Requester::SpDma:    return Chip::Rsp;
++  case Requester::PiDma:    return Chip::Pi;
++  case Requester::SiDma:    return Chip::Si;
++  case Requester::AiDma:    return Chip::Ai;
++  default:                  return Chip::Rdp;
++  }
++}
++
+ struct Channel {
+   //every client keeps at most one burst in flight (refresh, SysAD, each DMA engine)
+   static constexpr u32 Capacity = 16;
+ 
++  //One channel's time and rows. The console has one, shared by every chip. With `shared` off
++  //(a what-if for measuring what sharing costs, never the console) each chip gets a channel of
++  //its own, so it waits only for itself and finds its rows as it left them.
++  struct Lane {
++    Bank  banks[8] = {};
++    Clock free;  //the channel takes its next request packet from here
++    Clock writeGapEnd;  //from here for the device the last write went to; == free after a read or refresh
++    u32   writeDevice = 0;
++    Clock next = Clock::never();
++  };
++  static constexpr u32 Lanes = 8;
++
+   struct Pending {
+     Burst burst;
+     Clock arrival;
+@@ -163,11 +197,8 @@ struct Channel {
+     count = 0;
+     for(auto& p : pending) p = {};
+     for(auto& n : sequences) n = 0;
+-    free = {};
+-    writeGapEnd = {};
+-    writeDevice = 0;
++    for(auto& lane : lanes) lane = {};
+     refreshEnd = {};
+-    for(auto& bank : banks) bank = {};
+     for(auto& c : counters) c = {};
+     cachedNext = Clock::never();
+   }
+@@ -196,7 +227,10 @@ struct Channel {
+   //bank's row state, and updates the bank.
+   auto decide() -> Grant {
+     const Clock d = cachedNext;
+-    const u32 w = winnerAt(d);
++    u32 l = 0;
++    while(lanes[l].next != d) l++;
++    auto& [banks, free, writeGapEnd, writeDevice, next] = lanes[l];
++    const u32 w = winnerAt(d, l);
+     //removing in place keeps the array a pure function of the live requests,
+     //so a save state does not depend on the order the host posted them in
+     const Pending p = pending[w];
+@@ -205,6 +239,7 @@ struct Channel {
+ 
+     const Burst& b = p.burst;
+     Grant g{b, d, d, d, false};
++    g.arrival = p.arrival;
+     auto& c = counters[(u32)b.requester];
+     if(b.requester == Requester::Refresh) {
+       //a broadcast SetRR holds the whole channel and restores each dirty open row (NEC s.8.2.2, B12)
+@@ -223,6 +258,7 @@ struct Channel {
+       g.dataEnd   = d + wire(b.direction, octs, state);
+       g.dataStart = g.dataEnd - Clock{octs * Timing::Behavior::RiOctbyte.units};
+       g.rowMiss   = state != Row::Hit;
++      g.row       = state;
+       bank.dirty  = state == Row::Hit ? bank.dirty || write : write;
+       bank.valid  = true;
+       bank.row    = row;
+@@ -239,6 +275,8 @@ struct Channel {
+     //to the same device, "zero delay if the next transaction is to a different device"
+     writeGapEnd = b.direction == Direction::Write && b.requester != Requester::Refresh
+                 ? free + Timing::Behavior::RiPostWriteGap : free;
++    g.release = free;
++    g.gapEnd = writeGapEnd;
+     c.bursts++;
+     c.busy += free - d;
+     c.wait += d - p.arrival;
+@@ -258,6 +296,8 @@ struct Channel {
+       s(p.arrival.units);
+       s(p.sequence);
+     }
++    //a state holds the console's one channel; the what-if starts every chip's from it
++    auto& [banks, free, writeGapEnd, writeDevice, next] = lanes[0];
+     for(auto& bank : banks) {
+       s(bank.row);
+       s(bank.valid);
+@@ -266,6 +306,7 @@ struct Channel {
+     s(free.units);
+     s(writeGapEnd.units);
+     s(writeDevice);
++    if(s.reading()) for(auto& lane : lanes) lane = lanes[0];
+     s(refreshEnd.units);
+     for(auto& n : sequences) s(n);
+     for(auto& c : counters) {
+@@ -281,10 +322,8 @@ struct Channel {
+ 
+   Pending  pending[Capacity] = {};
+   u32      count = 0;
+-  Bank     banks[8] = {};
+-  Clock    free;  //the channel takes its next request packet from here
+-  Clock    writeGapEnd;  //from here for the device the last write went to; == free after a read or refresh
+-  u32      writeDevice = 0;
++  Lane     lanes[Lanes];
++  bool     shared = true;
+   Clock    refreshEnd;  //the last granted refresh releases the channel here
+   u32      sequences[(u32)Requester::Count] = {};  //per requester: its posts arrive in its own order
+   Counters counters[(u32)Requester::Count] = {};
+@@ -316,34 +355,45 @@ private:
+   }
+ 
+   //The pending request that wins a decision at `d`, by (rank, arrival, requester, sequence).
+-  auto winnerAt(Clock d) const -> u32 {
++  auto winnerAt(Clock d, u32 lane) const -> u32 {
+     u32 w = count;
+     for(u32 i = 0; i < count; i++) {
+-      if(pending[i].arrival > d) continue;
++      if(pending[i].arrival > d || laneOf(pending[i].burst.requester) != lane) continue;
+       if(w == count || before(pending[i], pending[w])) w = i;
+     }
+     return w;
+   }
+ 
+   //A refresh is a broadcast, so it reaches the written device too.
+-  auto waitsForWriteGap(const Burst& b) const -> bool {
+-    return b.requester == Requester::Refresh || deviceOf(b.address) == writeDevice;
++  auto waitsForWriteGap(const Burst& b, const Lane& lane) const -> bool {
++    return b.requester == Requester::Refresh || deviceOf(b.address) == lane.writeDevice;
+   }
+ 
++  auto laneOf(Requester r) const -> u32 { return shared ? 0 : (u32)chipOf(r); }
++
+   //The next decision is the first rclk edge after `free` with a request in. If
+   //the request that would win it goes to the device still in its post-write
+   //gap, the channel instead decides at the gap's end, among everything in by
+   //then. No decision before `free`, so a refresh never cuts into a granted
+   //burst (ri.refresh-waits-for-burst).
+   auto recompute() -> void {
+-    if(!count) { cachedNext = Clock::never(); return; }
+-    Clock first = pending[0].arrival;
+-    for(u32 i = 1; i < count; i++) if(pending[i].arrival < first) first = pending[i].arrival;
+-    const Clock d = Timing::nextRclkEdge(first > free ? first : free);
+-    const Clock gapped = Timing::nextRclkEdge(first > writeGapEnd ? first : writeGapEnd);
+-    cachedNext = d;
+-    if(d == gapped) return;
+-    if(waitsForWriteGap(pending[winnerAt(d)].burst)) cachedNext = gapped;
++    cachedNext = Clock::never();
++    if(shared) return recompute(0);
++    for(u32 l = 0; l < Lanes; l++) recompute(l);
++  }
++
++  auto recompute(u32 l) -> void {
++    auto& lane = lanes[l];
++    lane.next = Clock::never();
++    Clock first = Clock::never();
++    for(u32 i = 0; i < count; i++)
++      if(laneOf(pending[i].burst.requester) == l && pending[i].arrival < first) first = pending[i].arrival;
++    if(first == Clock::never()) return;
++    const Clock d = Timing::nextRclkEdge(first > lane.free ? first : lane.free);
++    const Clock gapped = Timing::nextRclkEdge(first > lane.writeGapEnd ? first : lane.writeGapEnd);
++    lane.next = d;
++    if(d != gapped && waitsForWriteGap(pending[winnerAt(d, l)].burst, lane)) lane.next = gapped;
++    if(lane.next < cachedNext) cachedNext = lane.next;
+   }
+ 
+   Clock cachedNext = Clock::never();
+diff --git a/ares/n64/timing/meter.cpp b/ares/n64/timing/meter.cpp
+new file mode 100644
+index 00000000..fafac434
+--- /dev/null
++++ b/ares/n64/timing/meter.cpp
+@@ -0,0 +1,328 @@
++#include <n64/n64.hpp>
++
++namespace ares::Nintendo64 {
++
++Timing::Meter meter;
++
++namespace Timing {
++
++static const char* const ChipNames[] = {"cpu", "rsp", "rdp", "vi", "pi", "si", "ai", "refresh"};
++static const char* const StallNames[] = {"code", "data", "uncached", "register", "writebuffer"};
++static const char* const JobNames[] = {"1cycle", "2cycle", "copy", "fill", "texture", "palette", "sync", "setup", "commands", "finish"};
++
++//Everything is written in processor cycles.
++static auto pclocks(s64 units) -> long long { return units / UnitsPerPclk; }
++
++auto Meter::open() -> void {
++  auto number = [](const char* name, s32 none) { auto v = getenv(name); return v ? atoi(v) : none; };
++  auto sharing = getenv("N64_SHARING");
++  if(sharing && strcmp(sharing, "off") == 0) ri.channel.shared = false;
++  if(auto costs = getenv("N64_RDP")) rdpCosts = strcmp(costs, "fork") != 0;
++  if(auto s = getenv("N64_IDLE")) {
++    for(; s && *s; s = strchr(s, ',') ? strchr(s, ',') + 1 : nullptr) {
++      u32 lo, hi; char plus = 0;
++      if(sscanf(s, "%x-%x%c", &lo, &hi, &plus) >= 2 && lo < hi) waiting.push_back({lo, hi, plus == '+'});
++      else fprintf(stderr, "meter: N64_IDLE has no address range at %s\n", s);
++    }
++  }
++  byText = number("N64_METER_PICTURE", 0) > 0;
++  profilePath = getenv("N64_PROF");
++  profileFrom = number("N64_PROF_FROM", 0);
++  profileTo = number("N64_PROF_TO", -1);
++  path = getenv("N64_METER");
++  if(path) file = fopen(path, "w");
++  if(path && !file) fprintf(stderr, "meter: cannot write %s\n", path);
++  on = file || profilePath;
++  if(profilePath && profileFrom == 0) profile(true);
++  if(!file) return;
++  fprintf(file, "# sharing %s; processor cycles\npicture\tlength\tinstructions\tcpu_idle\tcpu_idle_stall\tcpu_idle_lost", ri.channel.shared ? "on" : "off");
++  for(auto n : StallNames) fprintf(file, "\tcpu_stall_%s", n);
++  for(auto chip : {"cpu", "rsp", "rdp"}) {
++    if(!strcmp(chip, "rsp")) fprintf(file, "\trsp_busy\trsp_dma");
++    if(!strcmp(chip, "rdp")) {
++      fprintf(file, "\trdp_busy\trdp_working\trdp_lists\trdp_late");
++      for(auto n : JobNames) fprintf(file, "\trdp_%s", n);
++    }
++    for(auto n : ChipNames) if(strcmp(n, chip)) fprintf(file, "\t%s_by_%s", chip, n);
++    fprintf(file, "\t%s_by_row\t%s_own", chip, chip);
++  }
++  for(auto n : ChipNames) fprintf(file, "\tbus_%s", n);
++  for(u32 b : range(8)) fprintf(file, "\trows_%u", b);
++  fprintf(file, "\n");
++}
++
++auto Meter::close() -> void {
++  if(profiled) profile(false);
++  if(!file) return;
++  if(line) fprintf(file, "# %s\n", line.data());
++  fprintf(file, "# row changes: bank, whose row was open, who came, times\n");
++  for(u32 b : range(8)) for(u32 i : range(Chips)) for(u32 k : range(Chips))
++    if(changes[b][i][k]) fprintf(file, "#row %u %s %s %llu\n", b, ChipNames[i], ChipNames[k], (unsigned long long)changes[b][i][k]);
++  fclose(file);
++  file = nullptr;
++  on = false;
++}
++
++auto Meter::loaded() -> void {
++  now = {};
++  now.since = rdpSince = atSince = idleSince = cpu.clock.units;
++  for(auto& h : ring) h = {};
++  for(auto& banks : alone) for(auto& b : banks) b = {};
++  for(auto& b : used) b = false;
++  memset(changes, 0, sizeof(changes));
++  rspLast = rsp.profile.cycles;
++  listRunning = rdp.busy() || rdp.dpc.dmaBusy();
++  job = Commands;
++  working = false;
++  idle = interrupted = false;
++  returnTo = 0;
++  if(profiled) profiled = false, profile(true);
++  pictures = 0;
++  if(!file) return;
++  fprintf(file, "# state loaded\n");
++}
++
++//The time between a request and its grant, or the part of it after `from`, split by who held the
++//channel. Newest holder first; what no holder covers is the clock edge and counts as the chip's own.
++auto Meter::waited(Waits& w, const RiBus::Grant& g, s64 from) const -> void {
++  const Chip self = RiBus::chipOf(g.burst.requester);
++  s64 hi = g.start.units;
++  if(!ri.channel.shared) { w.own += max((s64)0, hi - max(from, g.arrival.units)); return; }
++  const s64 lo = max(from, g.arrival.units);
++  for(u32 i = 0; i < std::size(ring) && hi > lo; i++) {
++    auto& h = ring[(last - i) % std::size(ring)];
++    if(!h.end) break;
++    //the gap after a write binds the device it went to, so only a wait that ran into it sees it
++    const s64 e = min(hi, h.gapEnd), s = max(lo, h.start);
++    if(hi > e) w.own += hi - max(e, lo), hi = max(e, lo);
++    if(e > s) (h.chip == self ? w.own : w.chip[(u32)h.chip]) += e - s, hi = s;
++  }
++  if(hi > lo) w.own += hi - lo;
++}
++
++auto Meter::grant(const RiBus::Grant& g) -> void {
++  if(!on) return;
++  const Chip chip = RiBus::chipOf(g.burst.requester);
++  const u32 c = (u32)chip;
++  now.held[c] += (g.release - g.start).units;
++  s64 row = 0;
++  if(!ri.channel.shared) {
++    now.bankRows[RiBus::bankOf(g.burst.address)] += g.rowMiss;
++  } else if(chip == Chip::Refresh) {
++    for(auto& banks : alone) for(auto& b : banks) b.dirty = false;
++  } else {
++    const u32 bank = RiBus::bankOf(g.burst.address), r = RiBus::rowOf(g.burst.address);
++    const bool write = g.burst.direction == RiBus::Direction::Write;
++    auto& mine = alone[c][bank];
++    using enum RiBus::Row;
++    const auto expected = mine.row == r ? Hit : mine.dirty ? DirtyMiss : CleanMiss;
++    row = (RiBus::wire(g.burst.direction, 1, g.row) - RiBus::wire(g.burst.direction, 1, expected)).units;
++    mine.dirty = expected == Hit ? mine.dirty || write : write;
++    mine.row = r;
++    if(g.rowMiss) {
++      now.bankRows[bank]++;
++      if(used[bank]) changes[bank][(u32)user[bank]][c]++;
++    }
++    user[bank] = chip;
++    used[bank] = true;
++  }
++  if(chip == Chip::Cpu && standing) {
++    waited(standWaits, g, standSince);
++    standWaits.row += row;
++  }
++  if(chip == Chip::Rsp) {
++    waited(now.rsp, g, g.arrival.units);
++    now.rsp.row += row;
++    now.rspDma += (g.dataEnd - g.arrival).units;
++  }
++  if(chip == Chip::Rdp) {
++    waited(now.rdp, g, g.arrival.units);
++    now.rdp.row += row;
++  }
++  last = (last + 1) % std::size(ring);
++  ring[last] = {g.start.units, g.release.units, g.gapEnd.units, chip};
++}
++
++Meter::Standing::Standing(Stall kind, u32 fillAddress) : on(meter.on && !meter.standing) {
++  if(!on) return;
++  meter.standing = true;
++  meter.kind = kind;
++  meter.standSince = cpu.clock.units;
++  meter.standWaits = {};
++  //a code fill belongs to the line it fetches, everything else to the instruction that waits
++  meter.standPlace = kind == CodeFill ? (fillAddress & 0x7fffff) >> 2 : meter.at;
++}
++
++Meter::Standing::~Standing() {
++  if(!on) return;
++  meter.standing = false;
++  const s64 all = cpu.clock.units - meter.standSince;
++  auto& w = meter.standWaits;
++  auto& t = meter.now;
++  s64 others = w.row;
++  for(auto v : w.chip) others += v;
++  if(meter.idle) {
++    t.idleStall += all;
++    t.idleLost += others;
++  } else {
++    t.stall[meter.kind] += all;
++    for(u32 i : range(Chips)) t.cpu.chip[i] += w.chip[i];
++    t.cpu.row += w.row;
++    t.cpu.own += w.own;
++  }
++  if(meter.profiled) {
++    meter.lost[meter.standPlace] += others;
++    meter.stalled[meter.standPlace] += all;
++    if(meter.kind == CodeFill) meter.codeMisses[meter.standPlace]++;
++    if(meter.kind == DataFill) meter.dataMisses[meter.standPlace]++;
++  }
++}
++
++//Direct-mapped addresses are RDRAM words; the rest gets places behind them.
++auto Meter::place(u64 pc) -> u32 {
++  const u32 a = pc;
++  if(a >= 0x8000'0000 && a < 0xc000'0000 && (a & 0x1fff'ffff) < Places * 4) return (a & 0x1fff'ffff) >> 2;
++  auto [slot, added] = elsewhere.try_emplace(a, (u32)(Places + elsewhere.size()));
++  if(slot->second >= cycles.size()) for(auto* v : {&cycles, &lost, &stalled}) v->resize(slot->second + 4096);
++  if(slot->second >= codeMisses.size()) for(auto* v : {&codeMisses, &dataMisses}) v->resize(slot->second + 4096);
++  return slot->second;
++}
++
++//Is the processor waiting for something, as far as N64_IDLE tells?
++auto Meter::waits(u64 pc) -> bool {
++  const u32 a = pc;
++  if(interrupted) {
++    if(a != resumeAt || cpu.ipu.r[29].u32 != resumeSp) return false;  //(the handler may call what it interrupted)
++    interrupted = false;
++  } else if(a == 0x8000'0180 && !cpu.scc.cause.exceptionCode && idle) {
++    interrupted = true;
++    resumeAt = (u32)cpu.scc.epc;
++    resumeSp = cpu.ipu.r[29].u32;
++    return false;
++  }
++  if(returnTo && a != returnTo) return true;
++  returnTo = 0;
++  for(auto& w : waiting) if(a >= w.lo && a < w.hi) {
++    if(w.calls && a == w.lo) returnTo = cpu.ipu.r[31].u32;
++    return true;
++  }
++  return false;
++}
++
++auto Meter::instruction(u64 pc, s64 now) -> void {
++  this->now.instructions++;
++  if(!waiting.empty()) {
++    if(idle) this->now.idle += now - idleSince;
++    idleSince = now;
++    idle = waits(pc);
++  }
++  if(!profiled) return;
++  cycles[at] += now - atSince;
++  atSince = now;
++  at = place(pc);
++}
++
++auto Meter::profile(bool on) -> void {
++  if(!profilePath || on == profiled) return;
++  profiled = on;
++  if(!on) return writeProfile();
++  for(auto* v : {&cycles, &lost, &stalled}) v->assign(Places, 0);
++  for(auto* v : {&codeMisses, &dataMisses}) v->assign(Places, 0);
++  elsewhere.clear();
++  at = place(cpu.ipu.pc);
++  atSince = cpu.clock.units;
++}
++
++auto Meter::writeProfile() -> void {
++  if(!profilePath) return;
++  std::vector<u32> address(cycles.size());
++  for(u32 i : range(Places)) address[i] = 0x8000'0000 + i * 4;
++  for(auto& [a, i] : elsewhere) address[i] = a;
++  auto write = [&](const char* suffix, auto&& print) {
++    string name{profilePath, suffix};
++    auto f = fopen(name, "w");
++    if(!f) return (void)fprintf(stderr, "meter: cannot write %s\n", name.data());
++    for(u32 i : range(cycles.size())) print(f, i);
++    fclose(f);
++  };
++  write("", [&](FILE* f, u32 i) { if(cycles[i]) fprintf(f, "%x %lld\n", address[i], pclocks(cycles[i])); });
++  write(".m", [&](FILE* f, u32 i) { if(codeMisses[i] | dataMisses[i]) fprintf(f, "%x %u %u\n", address[i], codeMisses[i], dataMisses[i]); });
++  write(".lost", [&](FILE* f, u32 i) { if(stalled[i]) fprintf(f, "%x %lld %lld\n", address[i], pclocks((s64)lost[i]), pclocks(stalled[i])); });
++}
++
++//A list begins with a write to DPC_START and the first to DPC_END after it, or with one to DPC_END when the RDP is idle.
++//Other writes to DPC_END make the list longer, even behind its SYNC_FULL.
++auto Meter::rdpList(s64 at, bool start) -> void {
++  if(!on || (!start && listRunning)) return;
++  now.lists++;
++  if(listRunning) { now.listsLate++; return; }
++  listRunning = true;
++  rdpSince = at;
++  job = Commands;
++  working = false;
++}
++
++//The time since the last step went to the job that step left the RDP with.
++auto Meter::rdpStep(s64 at) -> void {
++  if(!on || !listRunning || at <= rdpSince) return;
++  const s64 t = at - rdpSince;
++  rdpSince = at;
++  now.rdpBusy += t;
++  now.jobs[job] += t;
++  if(working) now.rdpWorking += t;
++}
++
++auto Meter::rdpDone(s64 at) -> void {
++  rdpStep(at);
++  listRunning = rdp.busy() || rdp.dpc.dmaBusy();  //the next list may be there already
++}
++
++auto Meter::picture() -> void {
++  const s64 end = cpu.clock.units;
++  rdpStep(end);
++  auto& t = now;
++  if(idle) t.idle += end - idleSince;
++  idleSince = end;
++  t.rspBusy = rsp.profile.cycles - rspLast;
++  rspLast = rsp.profile.cycles;
++  if(file) {
++    fprintf(file, "%u\t%lld\t%llu\t%lld\t%lld\t%lld", pictures, pclocks(end - t.since), (unsigned long long)t.instructions, pclocks(t.idle), pclocks(t.idleStall), pclocks(t.idleLost));
++    for(auto v : t.stall) fprintf(file, "\t%lld", pclocks(v));
++    auto waits = [&](const Waits& w, Chip self) {
++      for(u32 i : range(Chips)) if(i != (u32)self) fprintf(file, "\t%lld", pclocks(w.chip[i]));
++      fprintf(file, "\t%lld\t%lld", pclocks(w.row), pclocks(w.own));
++    };
++    waits(t.cpu, Chip::Cpu);
++    fprintf(file, "\t%lld\t%lld", pclocks(t.rspBusy), pclocks(t.rspDma));
++    waits(t.rsp, Chip::Rsp);
++    fprintf(file, "\t%lld\t%lld\t%u\t%u", pclocks(t.rdpBusy), pclocks(t.rdpWorking), t.lists, t.listsLate);
++    for(auto v : t.jobs) fprintf(file, "\t%lld", pclocks(v));
++    waits(t.rdp, Chip::Rdp);
++    for(auto v : t.held) fprintf(file, "\t%lld", pclocks(v));
++    for(auto v : t.bankRows) fprintf(file, "\t%u", v);
++    fprintf(file, "\n");
++  }
++  now = {};
++  now.since = end;
++  pictures++;
++  if((s32)pictures == profileFrom) profile(true);
++  if((s32)pictures == profileTo) profile(false), finished = true;
++}
++
++auto Meter::text(char c) -> void {
++  if(!on) return;
++  if(c == 1) profiled = false;
++  if(c == 1 || c == 2) return profile(c == 1);
++  if(c == 3) return byText ? picture() : void();  //the program's own end of a picture
++  if(c != '\n') { if(c != '\r') line.append(c); return; }
++  if(file && line) fprintf(file, "# %s\n", line.data());
++  line = {};
++}
++
++auto Meter::field() -> void {
++  if(on && !byText) picture();
++}
++
++}
++
++}
+diff --git a/ares/n64/timing/meter.hpp b/ares/n64/timing/meter.hpp
+new file mode 100644
+index 00000000..dd6d21df
+--- /dev/null
++++ b/ares/n64/timing/meter.hpp
+@@ -0,0 +1,147 @@
++//Chip load and memory sharing, measured from outside: who held the RDRAM channel while another
++//chip waited for it, what the processor lost to that and in which code, and what the RDP spent its
++//time on. Host-side only: it reads the machine and never changes it, so trace hashes stay the same.
++//
++//N64_METER=FILE        one line per picture, tab separated, in processor cycles (93.75 MHz); lines
++//                      the program prints to the IS-Viewer come in between, marked '#'
++//N64_METER_PICTURE=1   a picture ends when the program prints character 3, not at each VI field
++//N64_PROF=FILE         by code address: cycles; FILE.m: instruction and data cache misses; FILE.lost:
++//                      cycles lost to other chips, cycles stalled on memory
++//N64_PROF_FROM/_TO     profile between these pictures, counted as above; from the start or the loaded
++//                      save state if not given; TO ends the run. Characters 1 and 2 from the program
++//                      begin the profile anew and end it
++//N64_IDLE=LO-HI[+],... code addresses (hex) of the program's waiting loops: their time, stalls and waits
++//                      are counted by themselves (cpu_idle*) and not in cpu_stall_*, cpu_by_* and cpu_own.
++//                      With a + what a function calls until it returns belongs to it, exceptions it causes
++//                      too; interrupts don't
++//N64_SHARING=off       what if: every chip gets an RDRAM channel of its own (RiBus::Channel::shared)
++//N64_RDP=fork          what the RDP's memory interface costs in copy and fill mode and for TMEM loads as
++//                      before the meter (rdp.mem-overhead-read/-write for all, nothing for fills)
++
++namespace Timing {
++
++struct Meter {
++  using Chip = RiBus::Chip;
++  static constexpr u32 Chips = (u32)Chip::Count;
++  //Why the processor stood still for its external port.
++  enum Stall : u32 { CodeFill, DataFill, Uncached, Register, WriteBuffer, Stalls };
++  //What the RDP was doing. The first four follow the cycle type.
++  enum Job : u32 { OneCycle, TwoCycle, Copy, Fill, LoadTexture, LoadPalette, Sync, Setup, Commands, Finish, Jobs };
++
++  //Waiting for the channel, split by what kept it: another chip, the row it left open, or neither
++  //(the chip's own traffic and the clock edge).
++  struct Waits {
++    s64 chip[Chips] = {};
++    s64 row = 0;
++    s64 own = 0;
++  };
++
++  auto open() -> void;
++  auto close() -> void;
++  //A save state was loaded: time jumped, and nothing measured before it counts.
++  auto loaded() -> void;
++
++  //The RDP's own cost per 64 B at its memory interface in copy and fill mode and for TMEM loads, where
++  //rdp.mem-overhead-read/-write don't hold: those were fitted to 1- and 2-cycle spans only. Fitted to
++  //the DPC counters of an NTSC console in github.com/Nekokabu/N64Research at ac4def44,
++  //1_parallel_fix/4_rdp_timing_v3/hardware/rdp_timing_005.txt, with the picture output off; its 1-cycle
++  //rectangles agree with Thar0's within 0.5%. For Texture that log has no row of 320 bytes, which is
++  //what UltraGen64 loads: from rows of 64 and 128 bytes, a row takes 6 RCP clocks and 0.417 a byte.
++  //Shorter rows come out too fast here. UltraGen64's tools/meter/rdptest.c compares.
++  struct RdpCosts {
++    static constexpr Clock Copy    = {136};  //11.3 rclk
++    static constexpr Clock Fill    = {112};  //9.3 rclk
++    static constexpr Clock Texture = {46};   //3.8 rclk
++    static constexpr Clock Palette = {168};  //14 rclk
++  };
++  bool rdpCosts = true;
++
++  //ri/bus.cpp: a burst won the channel.
++  auto grant(const RiBus::Grant&) -> void;
++  //cpu/sysad.cpp: the processor stands still from construction to destruction.
++  struct Standing {
++    Standing(Stall kind, u32 fillAddress = 0);
++    ~Standing();
++    bool on;
++  };
++  //cpu/cpu.cpp: before each instruction.
++  auto instruction(u64 pc, s64 now) -> void;
++  //rdp: the job changes only at the RDP's own steps.
++  auto rdpList(s64 now, bool start) -> void;
++  auto rdpStep(s64 now) -> void;
++  auto rdpJob(Job job, bool working) -> void { this->job = job, this->working = working; }
++  auto rdpDone(s64 now) -> void;
++  //cartridge/isviewer.cpp and vi: text and the end of a picture.
++  auto text(char) -> void;
++  auto field() -> void;
++
++  bool finished = false; //N64_PROF_TO is reached; the runner stops
++  bool on = false;       //the picture lines are written
++  bool profiled = false; //the profile is running
++
++  struct Totals {
++    s64 since = 0;
++    u64 instructions = 0;
++    s64 idle = 0, idleStall = 0, idleLost = 0;
++    s64 stall[Stalls] = {};
++    Waits cpu, rsp, rdp;
++    s64 rspBusy = 0, rspDma = 0;
++    s64 held[Chips] = {};
++    s64 rdpBusy = 0, rdpWorking = 0;
++    s64 jobs[Jobs] = {};
++    u32 lists = 0, listsLate = 0;
++    u32 bankRows[8] = {};
++  } now;
++
++private:
++  auto picture() -> void;
++  auto profile(bool on) -> void;
++  auto waits(u64 pc) -> bool;
++  auto waited(Waits&, const RiBus::Grant&, s64 from) const -> void;
++  auto place(u64 pc) -> u32;
++  auto writeProfile() -> void;
++
++  FILE* file = nullptr;
++  const char* path = nullptr;
++  bool byText = false;
++  u32 pictures = 0;
++  s32 profileFrom = 0, profileTo = -1;
++  struct Range { u32 lo, hi; bool calls; };
++  std::vector<Range> waiting;
++  bool idle = false, interrupted = false;
++  u32 returnTo = 0, resumeAt = 0, resumeSp = 0;  //idle until the call returns; work until the interrupt has
++  s64 idleSince = 0;
++  const char* profilePath = nullptr;
++  string line;
++
++  //the last holders of the channel, newest at `last`
++  struct Held { s64 start, end, gapEnd; Chip chip; } ring[64] = {};
++  u32 last = 0;
++  //each bank as every chip would have found it with no other chip there, and who used it last
++  struct Row { u32 row = ~0u; bool dirty = false; } alone[Chips][8];
++  Chip user[8] = {};
++  u64 changes[8][Chips][Chips] = {};  //row changes: bank, who had it open, who came
++  bool used[8] = {};
++
++  bool standing = false;
++  Stall kind = CodeFill;
++  u32 standPlace = 0;
++  s64 standSince = 0;
++  Waits standWaits;
++
++  Job job = Commands;
++  bool working = false, listRunning = false;
++  s64 rdpSince = 0;
++  u64 rspLast = 0;
++
++  static constexpr u32 Places = 2 << 20;  //8 MiB of RDRAM in words
++  std::vector<u64> cycles, lost, stalled;
++  std::vector<u32> codeMisses, dataMisses;
++  std::unordered_map<u32, u32> elsewhere;  //addresses outside RDRAM's direct mapping
++  u32 at = 0;
++  s64 atSince = 0;
++};
++
++}
++
++extern Timing::Meter meter;
+diff --git a/tools/n64-run/n64-run.cpp b/tools/n64-run/n64-run.cpp
+index b3f34dcf..bced20dc 100644
+--- a/tools/n64-run/n64-run.cpp
++++ b/tools/n64-run/n64-run.cpp
+@@ -442,8 +442,16 @@ struct ScriptRunner {
+     auto rolling = N64::traceHash.rolling;
+     auto rspProfile = N64::rsp.profile;
+     if(data.empty() || !(*root)->unserialize(state)) log("load-state-failed", "-", frame);
++    //the state has no place on the cartridge's bus (but the flash's): a transfer that was running would go on somewhere else
++    auto& pi = N64::pi;
++    const bool flash = pi.busDevice >= 0 && pi.devices[pi.busDevice].device == &N64::cartridge.flash;
++    if(auto latch = pi.io.busLatch; pi.io.dmaBusy && !flash) {
++      pi.busAddress(pi.io.pbusAddress + (pi.dma.toRdram ? 0 : pi.dma.offset));
++      pi.io.busLatch = latch;
++    }
+     N64::traceHash.rolling = rolling;
+     N64::rsp.profile = rspProfile;
++    N64::meter.loaded();
+     return true;
+   }
+ 
+@@ -565,6 +573,7 @@ auto nall::main(Arguments arguments) -> void {
+     }
+   }
+   root->power();
++  N64::meter.open();
+   N64::timeline.setStepCap(options.stepCap);
+ 
+   file_buffer stats;
+@@ -630,11 +639,12 @@ auto nall::main(Arguments arguments) -> void {
+         if(dump.frame != frames) continue;
+         if(!dumpFramebuffer(dump.path)) std::fprintf(stderr, "n64-run: cannot write %s\n", dump.path.data());
+       }
++      N64::meter.field();
+       frames++;
+       runner.advance(frames);
+     }
+     if(platform.exitRequested) { reason = StopReason::EmuxExit; break; }
+-    if(runner.stopRequested) { reason = StopReason::ScriptStop; break; }
++    if(runner.stopRequested || N64::meter.finished) { reason = StopReason::ScriptStop; break; }
+     if(options.frames && frames >= options.frames) { reason = StopReason::FrameLimit; break; }
+     if(options.emulatedSeconds && emulatedElapsed() >= options.emulatedSeconds) { reason = StopReason::EmulatedTimeLimit; break; }
+     if(options.wallSeconds && wallElapsed() >= options.wallSeconds) { reason = StopReason::WallTimeLimit; break; }
+@@ -711,6 +721,7 @@ auto nall::main(Arguments arguments) -> void {
+     elapsed ? viBus.busy.units / elapsed : 0.0, elapsed ? refresh.busy.units / elapsed : 0.0,
+     lines ? viBus.busy.units / N64::Timing::UnitsPerRclk / lines : 0.0, lines ? refresh.busy.units / N64::Timing::UnitsPerRclk / lines : 0.0);
+   //_Exit skips stdio teardown, so the core's ARES_PILOG and ARES_DPLOG buffers would lose their tail (#138)
++  N64::meter.close();
+   std::fflush(nullptr);
+   //Skip core teardown: the result is already written, and unloading joins host threads for no benefit.
+   std::_Exit(info.exitCode);
+diff --git a/tools/n64-timing/tests/ri.cpp b/tools/n64-timing/tests/ri.cpp
+index 42a0c193..0f2e3763 100644
+--- a/tools/n64-timing/tests/ri.cpp
++++ b/tools/n64-timing/tests/ri.cpp
+@@ -84,7 +84,7 @@ auto testRi() -> u32 {
+     c.post(burst(0, 8, Direction::Read), Clock{12});
+     CHECK(c.next() == Clock{24}, "a post at an rclk edge is decided at the next edge, got %lld", (long long)c.next().units);
+     auto g = c.decide();
+-    CHECK(c.free == g.dataEnd + Behavior::RiOverheadRead + Behavior::RiPostReadGap, "channel free time after a read");
++    CHECK(c.lanes[0].free == g.dataEnd + Behavior::RiOverheadRead + Behavior::RiPostReadGap, "channel free time after a read");
+   }
+ 
+   //Arbitration: refresh, then VI, then everyone first-come first-served by
+@@ -108,8 +108,8 @@ auto testRi() -> u32 {
+     c.post(burst(0, 128, Direction::Write, Requester::SpDma), Clock{0});
+     auto g = c.decide();
+     c.post({0, 0, Direction::Write, Requester::Refresh, 0}, g.start + Clock{1});
+-    CHECK(c.next() == nextRclkEdge(c.writeGapEnd), "refresh waits for the burst in flight and its write gap, got %lld vs %lld",
+-          (long long)c.next().units, (long long)c.writeGapEnd.units);
++    CHECK(c.next() == nextRclkEdge(c.lanes[0].writeGapEnd), "refresh waits for the burst in flight and its write gap, got %lld vs %lld",
++          (long long)c.next().units, (long long)c.lanes[0].writeGapEnd.units);
+ 
+     c.reset();
+     c.post(burst(0, 8, Direction::Read, Requester::PiDma), Clock{5});
+@@ -132,13 +132,13 @@ auto testRi() -> u32 {
+       Channel c; c.reset();
+       c.post(burst(0, 8, Direction::Write), Clock{0});
+       c.decide();
+-      CHECK(c.writeGapEnd == c.free + Behavior::RiPostWriteGap, "a write sets its device's gap");
++      CHECK(c.lanes[0].writeGapEnd == c.lanes[0].free + Behavior::RiPostWriteGap, "a write sets its device's gap");
+       c.post(burst(next, 8, Direction::Read), Clock{0});
+-      Clock expect = nextRclkEdge(same ? c.writeGapEnd : c.free);
++      Clock expect = nextRclkEdge(same ? c.lanes[0].writeGapEnd : c.lanes[0].free);
+       CHECK(c.next() == expect, "a read of 0x%06x after a write to 0 decides at %lld, got %lld",
+             next, (long long)expect.units, (long long)c.next().units);
+       c.decide();
+-      CHECK(c.writeGapEnd == c.free, "a read leaves no device gap");
++      CHECK(c.lanes[0].writeGapEnd == c.lanes[0].free, "a read leaves no device gap");
+     }
+     CHECK(deviceOf(0x001f'ffff) == 0 && deviceOf(0x0020'0000) == 1 && deviceOf(0x007f'ffff) == 3, "2 MiB devices");
+ 
+@@ -149,7 +149,7 @@ auto testRi() -> u32 {
+     c.decide();
+     c.post(burst(0x0020'0000, 8, Direction::Read), Clock{0});
+     c.post(burst(0, 8, Direction::Read, Requester::ViFetch), Clock{0});
+-    CHECK(c.next() == nextRclkEdge(c.writeGapEnd), "a blocked winner moves the decision to the gap's end");
++    CHECK(c.next() == nextRclkEdge(c.lanes[0].writeGapEnd), "a blocked winner moves the decision to the gap's end");
+     auto g = c.decide();
+     CHECK(g.burst.requester == Requester::ViFetch, "VI still wins at the gap's end");
+   }

@@ -4,7 +4,9 @@ A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and GEN
 
 **Not yet run on a real console.** All speeds below come from ares, a PC emulator of the N64. It counts the
 processor's and the RSP's clocks, caches included, but not the graphics chip's load, nor the waiting when the chips
-share memory. Expect a real console to be slower; by how much is a guess until somebody tries it.
+share memory. A [second meter](tools/meter/README.md) has a model of both. In it the graphics chip is busy for 8 to 12% of the
+time and never late, and sharing the memory costs the processor 1 to 8% of it. How close that is to a real console is a
+guess until somebody tries it.
 
 ## What's in here
 
@@ -13,7 +15,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
 | `src/`, `rsp/` | the emulator |
 | `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis; its parts are described in `bench/README.md` |
 | `tests/` | the tests, see `CONTRIBUTING.md` |
-| `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
+| `tools/` | putting a game into the ROM, running and measuring in ares, a meter for the load of the chips (`tools/meter/`), code scheduling for the RSP |
 
 ## Your own games
 
@@ -46,7 +48,8 @@ Controllers 1 and 2 work, as six-button pads.
 ## Results (2026-12-29)
 
 **Measured in ares, estimated for a console.** Share of the time a 60th of a second has; over 100% drops a picture.
-"RSP" is drawing and FM sound together. The graphics chip (RDP) can't be measured in ares.
+"RSP" is drawing and FM sound together. This ares gives the graphics chip (RDP) no time;
+`tools/meter/README.md` has a table that does.
 
 | Test game | Processor, average | RSP, average | Pictures dropped |
 |---|---|---|---|
