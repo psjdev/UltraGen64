@@ -8,6 +8,6 @@ mkdir -p $HOME; [ -f $N64_PAD ] || echo 0 > $N64_PAD
 pgrep -f "Xvfb :$D " >/dev/null || { rm -f /tmp/.X$D-lock /tmp/.X11-unix/X$D; setsid Xvfb :$D -screen 0 1280x1040x24 >/dev/null 2>&1 & sleep 1; }
 L=/tmp/ares$D.log; : > $L
 stdbuf -oL ${ARES:-ares} --setting Audio/Blocking=${BLOCK:-false} --system "Nintendo 64" "$1" > $L 2>&1 & P=$!
-for ((i=0;i<$2*5;i++)); do sleep .2; grep -qa "^DONE\|ASSERT\|Exception" $L && { sleep .3; break; }; kill -0 $P 2>/dev/null || break; done
+for ((i=0;i<$2*5;i++)); do sleep .2; grep -qa "^DONE\|^CRASH end\|ASSERT\|Exception" $L && { sleep ${REST:-.3}; break; }; kill -0 $P 2>/dev/null || break; done
 [ -n "$SHOT" ] && import -silent -window root "$SHOT"
 kill $P 2>/dev/null; wait $P 2>/dev/null; cat $L

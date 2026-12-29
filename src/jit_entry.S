@@ -348,7 +348,7 @@ jit_line:
     sw v0, IRQ(sp)
     j jit_jump
     lw AT, PC(sp)
-5:  sb zero, VDP_HINT(a0)
+5:  sb zero, VDP_HINT(a0);          .ifdef DEBUG; lui v0, %hi(debug_ints); lw v1, %lo(debug_ints)(v0); addiu v1, v1, 1; sw v1, %lo(debug_ints)(v0); .endif
     sw zero, IRQ(sp)
     lbu v1, IMASK(sp)               # the status register, as jit_getsr
     sll v0, a3, 4
@@ -433,6 +433,8 @@ jit_getsr:
 # rarely needed: not in the part of the instruction cache that is kept free (see src/hot.txt)
     .section .text.jit_cold, "ax", @progbits
 jit_setsr_c:
+    lbu v0, SUPER(sp)
+    beqz v0, jit_user
     sw ra, X_RET(sp)
     SAVE68
     SAVET
@@ -443,6 +445,18 @@ jit_setsr_c:
     LOADT
     jr ra
     li v1, 1
+# not allowed in user mode: ra = where it was called from
+    .globl jit_user
+jit_user:
+    SAVE68
+    SAVET
+    move a0, ra
+    jal jit_user_c
+    nop
+    LOAD68
+    LOADT
+    j jit_leave_nopc
+    nop
     .globl jit_setccr
 jit_setccr:
     andi a1, AT, 1
@@ -929,34 +943,35 @@ jit_vec_tlb:
     nop
     nop
     eret
-1:  la k0, inthandler
+1:  la k0, crash_entry      # (crash_entry.S)
     jr k0
     nop
 jit_vec_tlb_end:
 
-# copied to 0x80000180: a write to a page that is read-only (ROM), or a page marked as empty (nothing at that
-# place of the cartridge), else libdragon's handler
+# copied to 0x80000180: a write to a page that is read-only (ROM), a page marked as empty (nothing at that place of the
+# cartridge), a word at an odd address, an interrupt for libdragon's handler, or a crash
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
     andi k1, k0, 0x807c
     xori k1, k1, 0x8000
-    beqz k1, 2f
+    beqz k1, 3f
     andi k0, k0, 0x7c
+    beqz k0, 2f             # an interrupt
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     or k0, k0, k1
     beqz k0, 1f
     lui k0, 0x8000
     jr k0
     nop
-1:  la k0, inthandler
-    jr k0
+1:  j crash_entry           # (crash_entry.S)
+    nop
+2:  j inthandler
     move k1, zero           # wakes SLEEP()
-2:  la k0, jit_sampler
-    jr k0
+3:  j jit_sampler
     nop
 jit_vec_gen_end:
 # The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
@@ -1041,25 +1056,24 @@ jit_vec_gen_page:
     mfc0 k0, C0_CAUSE
     andi k1, k0, 0x807c
     xori k1, k1, 0x8000
-    beqz k1, 3f
+    beqz k1, 4f
     andi k0, k0, 0x7c
+    beqz k0, 2f             # an interrupt
     addiu k0, k0, -48
-    beqz k0, 2f
+    beqz k0, 3f
     addiu k0, k0, 44
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     beqz k0, 1f
     nop
-    la k0, jit_page_fault
-    jr k0
+    j jit_page_fault
     nop
-1:  la k0, inthandler
-    jr k0
+1:  j crash_entry
+    nop
+2:  j inthandler
     move k1, zero           # wakes SLEEP()
-2:  la k0, jit_vec_tlb
-    jr k0
+3:  j jit_vec_tlb
     nop
-3:  la k0, jit_sampler
-    jr k0
+4:  j jit_sampler
     nop
 jit_vec_gen_page_end:
 jit_page_fault:

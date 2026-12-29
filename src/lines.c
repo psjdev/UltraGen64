@@ -21,7 +21,7 @@ void md_lines(int h, u32 vb) {
                 u32 a = C->r[15] - 6; if (!C->super || a << 8 < 0xe0000000u || a & 1 || (a & 0xffff) > 0xfffa) goto slow;
                 u16 *p = (u16 *)(jit_ram + (a & 0xffff)); p[0] = m68k_sr(); p[1] = pc >> 16; p[2] = pc;
                 C->r[15] = a; C->trace = 0; C->imask = l; if (l == 6) vdp.vint = 0; else vdp.hint = 0;
-                C->irq = IRQ(); C->cycles -= 56; C->pc = pc = ((const u32 *)jit_rom)[24 + l];
+                DEBUG_INT(l) C->irq = IRQ(); C->cycles -= 56; C->pc = pc = ((const u32 *)jit_rom)[24 + l];
             }
             struct jit_ent *e = &jit_table[pc >> 1 & 0x3fff];
             if (e->pc != pc) goto slow;

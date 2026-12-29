@@ -25,7 +25,7 @@ enum { fC = 1, fV = 2, fZ = 4, fN = 8, fX = 16, fALL = 31, fNZVC = 15 };
 #define X_RA     (32 + 0x88)
 
 extern void jit_enter(void *code), jit_short(void); extern void jit_idle(void);
-extern void jit_divu(void), jit_divs(void), jit_div0(void), jit_setccr(void), jit_rte(void), jit_setsr(void), jit_getsr(void);
+extern void jit_divu(void), jit_divs(void), jit_div0(void), jit_setccr(void), jit_rte(void), jit_setsr(void), jit_user(void), jit_getsr(void);
 extern void jit_leave(void), jit_leave_nopc(void), jit_link(void), jit_jump(void), jit_interp(void);
 extern void jit_s_lb(void), jit_s_lbu(void), jit_s_lh(void), jit_s_lhu(void), jit_s_lw(void);
 extern void jit_s_sb(void), jit_s_sh(void), jit_s_sw(void);
@@ -169,8 +169,7 @@ static void look_new(u32 pc, ins_t *i) {
             if (m == 2) { i->len = 4; i->cyc = 16; return; }
             if (m == 3) { i->cyc = 12; return; }
             if (op == 0x4e71) return;
-            if (m == 4 && cpu68k.super) return;     // MOVE USP
-            if (m == 5 && cpu68k.super) return;
+            if ((m == 4 || m == 5) && cpu68k.super) { i->uses = fALL; return; }      // MOVE USP
             if (op == 0x4e75) { i->kind = K_END; i->cyc = 16; return; }
             if (op == 0x4e73) { i->kind = K_END; i->cyc = 20; i->uses = fALL; return; }
             STEPEND();
@@ -594,11 +593,12 @@ static int idle_loop(ins_t *t, int n) {
 void jit_idle_c(u32 cyc, u32 a, u32 mask) {
     a &= 0xffffff; s32 left = cpu68k.cycles; if (left <= 0) return;
     if (a >= 0xe00000 || a < 0x400000 || a == 0xa11100) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
-    if (mask & 0x40000 && a < 0xc00008) mask = 0xffff;
-    if (a >= 0xc00004 && a < 0xc00008) { 
-        // the turn just over has read the chip at its start, so what it saw holds from there
+    if (a >= 0xc00004 && a < 0xc00008) {
+        mask = mask & 0x50000 || !(mask & 0xffff) ? 0xffff : mask & 0xffff;     // (idle_loop() takes every byte for the line counter)
+        // the turn just over has read the chip at its start, so what it saw holds from there. (One clock more, because of the rounding: a fill
+        // that was over just then seemed to be over before, and the wait went on to the next blank)
     wait:;
-        u32 k = TO_68K(vdp_wait(mask, TO_MCLK(cyc))) / cyc, m = (u32)(left - 1) / cyc; if (k > 1) { k--; cpu68k.cycles -= (k < m ? k : m) * cyc; }
+        u32 k = TO_68K(vdp_wait(mask, TO_MCLK(cyc) + 1)) / cyc, m = (u32)(left - 1) / cyc; if (k > 1) { k--; cpu68k.cycles -= (k < m ? k : m) * cyc; }
     }
     else if (a == 0xc00008 && mask & 0x70000) goto wait;
 }
@@ -795,8 +795,10 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
                 addiu(AR(7), AR(7), (s16)code16(xpc)); return;
             }
             if (m == 3) { int b = V0; move(V0, AR(n)); if (mask_now) clear_top(b = A0, V0); IT(LWL, V1, b, 0); IT(LWR, V1, b, 3); addiu(AR(7), V0, 4); move(AR(n), V1); return; }
-            if (m == 4) { IT(SW, AR(n), SP_, 32 + 0x5c); return; }
-            if (m == 5) { IT(LW, AR(n), SP_, 32 + 0x5c); return; }
+            if (m == 4 || m == 5) {             // MOVE USP
+                fence(); IT(LBU, V1, SP_, CTX_PC + 12); u32 *yes = cp; w(BNE(V1, ZR)); nop(); jal(jit_user); nop(); patch(yes, cp);
+                IT(m == 4 ? SW : LW, AR(n), SP_, 32 + 0x5c); last_mem = 0; return;
+            }
             return;                             // NOP
         }
         return;
@@ -1746,6 +1748,12 @@ static __attribute__((noinline)) void late_find(struct late *l, u32 ra) {
     // the last place of the stretch where it could stop: with more clocks left than up to there nothing needs to be done
     for (int to = sum; o->len && marks[-(o->mark + k)] >> 20 && o->mark + ++k < end; ) { u32 m = marks[-(o->mark + k)]; to += m >> 7 & 0xfe; if (!(m >> 15 & 1)) l->rest = to - sum + 1; }
 }
+// Code that was translated for supervisor mode has come to a privileged instruction in user mode: the interpreter raises the exception
+void jit_user_c(u32 ra) {
+    struct late l; late_find(&l, ra); u32 op = code16(l.pc); if (marks[-(((block_t *)l.o)->mark + l.k)] >> 15 & 1) cpu68k.fc = cpu68k.fv = 0;     // (as in bad_top())
+    if ((op & 0xfff8) == 0x46d8) cpu68k.r[8 + (op & 7)] -= 2;       // (MOVE (An)+,SR: that was done already)
+    cpu68k.pc = l.pc; cpu68k.cycles -= l.sum; jit_interp_c();
+}
 void jit_late(u32 ra) {
     struct late *l = LATE_OF(ra); if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
     if (cpu68k.cycles >= l->rest) return;
@@ -1840,11 +1848,11 @@ static void bad_top(u32 *site) {
 }
 void jit_do_fault(u32 *epc, u32 va) {
     if ((*epc & 0xffe007ff) == ((*epc & 0x1f0000) << 5 | 0x20)) { bad_top(epc); return; }
-    u32 p = va & 0xffffff;
+    u32 p = va & 0xffffff; int how = *epc >> 26, odd = va & 1 && (how == LH || how == LHU || how == SH_);       // (a Genesis would stop the program there)
     disable_interrupts();
     C0_WRITE_ENTRYHI(va & 0xffffe000); asm volatile("nop; nop; nop; tlbp; nop; nop");
     int present = !(C0_INDEX() >> 31);
-    if (!present && (p >= 0xe00000 || (p < 0x400000 && win[p >> 19]))) { map_page(va); enable_interrupts(); return; }
+    if (!present && !odd && (p >= 0xe00000 || (p < 0x400000 && win[p >> 19]))) { map_page(va); enable_interrupts(); return; }
     enable_interrupts();
     // a chip's register, or a write to ROM: this place becomes a call from now on
     jit_faults++;
@@ -1980,3 +1988,18 @@ void jit_go(void) {
     }
 }
 __attribute__((noinline)) void jit_hot_end(void) { asm volatile(""); }       // see src/hot.txt
+
+// For the screen after a crash (crash.c), which has a place of its own: the 68000's address of the instruction that a place
+// in translated code belongs to, ~0: it isn't in there. Nothing is taken for granted.
+__attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
+    u32 *a = (u32 *)(at & ~3); for (int k = 0; k < 8 && a >= code_base && a < code_end && IS_THUNK(a); k++) a = (u32 *)*(u32 *)((u32)a | 0x3c) - 1;
+    if (!code_base || a < code_base || a >= code_end || (u32)a & 3) return ~0;
+    const block_t *o = 0; for (const block_t *b = blocks; b < blocks + nblocks; b++) if (b->start <= a && LANE(b->start) == LANE(a) && (!o || b->start > o->start)) o = b;
+    if (!o) return ~0;
+    int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, n = marks[-o->mark] & 0x7fff; u32 pc = o->pc & ~1;
+    for (int k = o->mark + 1; k < end; k++) { if ((n += marks[-k] & 255) > a - o->start) break; pc += STEP(marks[1 - k]); }
+    return pc & 0xffffff;
+}
+#ifdef DEBUG            // src/debug.c
+u32 jit_code_left(void) { return (u8 *)code_end - (u8 *)code_base - jit_code_used(); }
+#endif

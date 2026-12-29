@@ -40,3 +40,13 @@ struct late { u32 ra, gen, pc; void *o; int k, at, sum, rest; }; extern struct l
 
 const u8 *jit_window_at(u32 a);            // the cartridge's byte there, up to the end of its 512 KB; 0: none
 extern u8 *jit_ram;
+
+// what debug.z64 adds (src/debug.c); here, so that the other ROMs stay the same to the last byte, line numbers and all
+#ifdef DEBUG
+extern u32 debug_ints; void debug_picture(u32 no, u32 used, int late, int store, const u32 *count, u8 *ram);
+#define DEBUG_INT(l) if (l != 6) debug_ints++;
+#define DEBUG_PICTURE(...) debug_picture(__VA_ARGS__);
+#else
+#define DEBUG_INT(l)
+#define DEBUG_PICTURE(...)
+#endif
