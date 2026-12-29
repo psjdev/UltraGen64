@@ -973,14 +973,15 @@ jit_fault:
     lw a1, X_ADDR(sp)
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp); lw a0, X_A0(sp)
     LOADT
+    # back to the (now patched) place without a free register: through EPC. (Not with k0: an interrupt between these
+    # three lines leaves something else in it, and with that as the status none ever comes again.)
+    mfc0 ra, C0_STATUS
+    ori ra, ra, 2
+    mtc0 ra, C0_STATUS      # EXL: no interrupts from here
+    nop
+    nop
+    nop
     lw ra, X_EPC(sp)
-    # back to the (now patched) place without a free register: through EPC
-    mfc0 k0, C0_STATUS
-    ori k0, k0, 2
-    mtc0 k0, C0_STATUS      # EXL: no interrupts from here
-    nop
-    nop
-    nop
     mtc0 ra, C0_EPC
     lw ra, X_RA(sp)
     nop
