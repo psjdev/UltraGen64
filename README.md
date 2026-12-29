@@ -130,7 +130,7 @@ UltraGen64 is written from scratch, but it stands on the work of others. Thank y
 | [ares](https://github.com/ares-emulator/ares) by Near and the ares team | the N64 emulator behind the tests and the measured speeds |
 | [wScottSh's ares](https://github.com/wScottSh/ares) | a version of ares that also models the memory's and the graphics chip's time, used to estimate the load on a console |
 | [rdp-timing-tests](https://github.com/Thar0/rdp-timing-tests) by Thar0 and [N64Research](https://github.com/Nekokabu/N64Research) by Nekokabu | times of the graphics chip measured on real consoles, which that estimate was checked against |
-| [gopher64](https://github.com/gopher64/gopher64) | the second N64 emulator that everything is tried in |
+| [gopher64](https://github.com/gopher64/gopher64) | the second N64 emulator that UltraGen64 is tried in |
 | [sodium64](https://github.com/Hydr8gon/sodium64) by Hydr8gon | an SNES emulator for the N64; keeping one sound rate for good is an idea from there |
 
 `THIRD_PARTY.md` has the licenses of what is included.
