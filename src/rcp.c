@@ -59,7 +59,9 @@ void rcp_fm(s16 *out, int n) {
 void rcp_fm_queue(s16 *out, int n) {
     data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(fm_stream, (n + 32) * 4);
     data_cache_hit_invalidate(out, ((n + 63) & ~31) * 4);
-    while (fm_waits) ;
+    // The one before has to be done, not only started: the next picture's commands are written over its own. (When pictures
+    // were made faster than shown after a late one, the RSP missed the end of its list and wrote on behind the sound.)
+    while (fm_waits || running == 2) ;
     disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
