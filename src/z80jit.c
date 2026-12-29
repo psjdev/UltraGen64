@@ -581,7 +581,7 @@ void zc_idle(s32 c, u32 r, int fm) {
     n /= c; z80.cycles -= n * c; z80.r += n * r;
 }
 void z80_run(s32 n) {
-    z80.cycles = n;
+    z80.cycles = n; if (n < 12) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
         if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x2000) {

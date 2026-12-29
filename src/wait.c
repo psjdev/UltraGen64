@@ -5,6 +5,7 @@
 #include <string.h>
 #include "md.h"
 #include "wait.h"
+#include "z80.h"
 #ifdef N64
 #include "jit.h"
 #define STEP() jit_interp_c()
@@ -64,6 +65,7 @@ static __attribute__((noinline)) u32 regs_of(u32 pc) {
 int wait_regs(const wait_t *w) { u32 d = 0; for (int k = 0; k < 16; k++) d |= (w->r[k] != cpu68k.r[k]) << k; return !(d & w->regs); }
 static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
 
+static int hands_of(wait_t *w);
 // does a turn go the same way if the status has other bits set, or not set? (it isn't done, only tried)
 static int try(u32 set, u32 clear) {
     m68k_t was = cpu68k; ones = set; zeros = clear; at = 0; spy_bad = 0; spy = 3; int n = wait_steps, nlog = W->nlog;
@@ -84,12 +86,45 @@ static __attribute__((noinline)) int note(void) {
         if (cpu68k.pc == W->pc && same_state()) break;
     }
     spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || !same_memory()) return 0;
-    W->len = len; W->regs = regs; W->once = ram; W->bits = 0;
+    W->len = len; W->regs = regs; W->once = ram; W->bits = 0; W->hands = hands_of(W);
     for (int k = 0; k < W->nops; k++) if (W->op[k].sort == STATUS) {
         if (cpu68k.cycles <= len) { W->once = 1; return 1; }
         W->bits = try(0xfff7, 0) && try(0, 0xfff7) ? 8 : try(0xfff5, 0) && try(0, 0xfff5) ? 10 : 0; if (!W->bits) { W->len = 0; return 0; } break;
     }
     return 1;
+}
+// Loops that take the Z80's bus, look into its memory and give the bus back, over and over: each access as in md.c, but only what
+// matters of it. Returns the clocks left when a turn has begun that brings something new, or when the last one that fits is over.
+enum { TAKE = 1, GIVE, ASK, LOOK };
+static int hands_of(wait_t *w) {
+    if (md.z80_reset) return 0;
+    for (int k = 0; k < w->nops; k++) {
+        struct wait_op *o = &w->op[k]; u32 a = o->a;
+        if ((a & 0xffff00) == 0xa11100) o->z = !(o->kind & WRITE) ? ASK : a & 1 ? 0 : (o->kind & WIDE ? o->v >> 8 : o->v) & 1 ? TAKE : GIVE;
+        else o->z = a >= 0xa00000 && a < 0xa10000 && !(o->kind & WRITE) && (a & 0x7fff) < 0x4000 ? LOOK : 0;
+        if (!o->z || (u16)o->cost > 255 || o->at > 0x7fff) return 0;
+    }
+    return w->nops > 0;
+}
+static int met;             // the access that brought it, -1: none
+static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
+    s32 len = w->len, base = md.slice_end - md.held; u8 bus = md.z80_bus; met = -1; int n = w->nops;
+    struct { s16 at; u8 z, cost; u16 a, v; } ops[WAIT_OPS], *end = ops + n;       // (close together: the Z80 needs the data cache too)
+    for (int k = 0; k < n; k++) { struct wait_op *o = &w->op[k]; ops[k].at = o->at; ops[k].z = o->z; ops[k].cost = o->cost; ops[k].a = o->a & 0x1fff; ops[k].v = o->v & 0xff; }
+    for (; left > len; left -= len)
+        for (typeof(&ops[0]) o = ops; o < end; o++) {
+            s32 at = left - o->at, c = o->z == LOOK ? at - 1 : at, cost = at - c;
+            if (!bus) {
+                cpu68k.cycles = c; z80_sync(TO_MCLK(base - c)); cost = at - cpu68k.cycles; if (o->z == TAKE) bus = md.z80_bus = 1;
+            } else if (o->z == GIVE) {      // it stood still, and its clock is put right as it goes on
+                u32 t = TO_MCLK(base - c); if (t > md.z80_t) md.z80_t = t; bus = md.z80_bus = 0;
+            }
+            if (cost != o->cost || (o->z == LOOK && z80_ram[o->a] != o->v)) {
+                struct wait_op *p = &w->op[met = o - ops]; if (o->z == LOOK) p->v = z80_ram[o->a] * (p->kind & WIDE ? 0x101 : 1);
+                p->cost = cost; return left;
+            }
+        }
+    return left;
 }
 // 1: up to the next event nothing more can happen here; 0: it isn't such a loop; -1: the clocks ran out first
 int wait_skip(wait_t *w) {
@@ -98,6 +133,10 @@ int wait_skip(wait_t *w) {
     if (!full) { int v = note(); if (v <= 0) return v; }
     s32 left = cpu68k.cycles, len = w->len; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
     if (full && left > len) write_again();
+    if (w->hands) {
+        left = turns(w, left); cpu68k.cycles = left; if (met < 0) return 1;
+        w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
+    }
     for (; left > len; left -= len) {
         // a turn in full, until the controllers have been asked often enough
         if (w->bits && live) full = 1;

@@ -458,18 +458,9 @@ jit_rte:
 
 # after a turn of a loop that writes to the video chip: at = what it does (bulk.c)
     .globl jit_bulk
-    .weak jit_bulk_c, in_display, vdp
+    .weak jit_bulk_c
 jit_bulk:
-    sw v0, X_V0(sp)                 # not while the picture is shown: each write has to wait for its place then
-    lui v0, %hi(in_display)
-    lw v0, %lo(in_display)(v0)
-    beqz v0, 1f
-    lui v0, %hi(vdp+1)
-    lbu v0, %lo(vdp+1)(v0)
-    andi v0, v0, 0x40
-    bnez v0, 2f
-1:  sw ra, X_RET(sp)
-    lw v0, X_V0(sp)
+    sw ra, X_RET(sp)
     SAVE68
     SAVET
     jal jit_bulk_c
@@ -479,8 +470,6 @@ jit_bulk:
     LOADT
     jr ra
     nop
-2:  jr ra
-    lw v0, X_V0(sp)
 
 # a row of moves to the video chip: at = which (jit.c, row_of). Out: at = 1 if they are done
     .globl jit_row
@@ -693,6 +682,14 @@ jit_sb_cart:
     addiu AT, AT, %lo(jit_c_sb)
 jit_sh_cart:
     QUIET
+    addiu v1, v1, -10               # A10000 to AFFFFF: the Z80's bus?
+    bnez v1, 1f
+    addiu a0, sp, X_ADDR
+    jal fast_bus
+    li a1, 8
+    bnez v0, fast_out
+    nop
+1:
     lui AT, %hi(jit_c_sh)
     j slow_in
     addiu AT, AT, %lo(jit_c_sh)

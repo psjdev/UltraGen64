@@ -399,6 +399,11 @@ u32 vdp_wait(u32 mask, u32 ago) {
         if (mask & 0x10000) { u32 w = mask & 0xff; to = w <= 234 && w > l ? w : w >= 229 && w + 6 > l && w + 6 < LINES ? w + 6 : LINES; }
         return COUNTS(to) > t ? COUNTS(to) - t : 0;
     }
+    if (mask & 0x40000) {                                           // both counters against a number: until the line that has it, or one where they jump
+        u32 w = mask >> 8 & 0xff, v = l > 234 ? l - 6 : l, to = LINES; if (v == w) return 0;
+        if (l < 235) to = 235; if (l < 235 && w > l && w < 235) to = w; if (w + 6 > l && w >= 229 && w + 6 < to) to = w + 6;
+        return COUNTS(to) > t ? COUNTS(to) - t : 0;
+    }
     n -= t;
     if (mask & 4) { u32 x = t % MCLK_LINE, h = x < X_BLANK_END ? X_BLANK_END - x : x < X_BLANK ? X_BLANK - x : MCLK_LINE + X_BLANK_END - x; if (h < n) n = h; }
     u32 v = frame->height; if (l < v) { if (COUNTS(v) - t < n) n = COUNTS(v) - t; } else if (l < LINES - 1 && COUNTS(LINES - 1) - t < n) n = COUNTS(LINES - 1) - t;

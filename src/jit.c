@@ -533,9 +533,9 @@ void jit_interp_c(void) {
 
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
 // a chip (2; its address: idle_reg + idle_off) to when the bits it looks at may change
-static int idle_reg; static s32 idle_off; static u32 idle_mask;
+static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;
 static int idle_loop(ins_t *t, int n) {
-    if (n > 6) return 0;
+    idle_with = 0; if (n > 6) return 0;
     u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1; idle_mask = 0;
     for (int k = 0; k < n; k++) {
         u16 op = t[k].op; int ea = op & 63, m = ea >> 3, r = op >> 12, sz;
@@ -578,18 +578,21 @@ static int idle_loop(ins_t *t, int n) {
         if (idle_mask == 0x2ff00 && line < 256 && n == 4 && t[3].op >> 8 == 0x66) idle_mask = 0x10000 | line;       // (the upper byte of a word)
         if (n == 2 && t[0].op == 0x0c39 && t[1].op >> 8 == 0x66) idle_mask = 0x10000 | (code16(t[0].pc + 2) & 0xff);
     }
+    // cmp.w chip,Dn alone: the line and the place in it against a register
+    if (kind == 2 && n == 2 && (t[0].op & 0xf1c0) == 0xb040) idle_mask = 0x40000, idle_with = 1 + (t[0].op >> 9 & 7);
     if (!idle_mask) idle_mask = 0xffff; if (kind == 1) { idle_reg = ZR; idle_off = 0; }
     return kind;
 }
 void jit_idle_c(u32 cyc, u32 a, u32 mask) {
     a &= 0xffffff; s32 left = cpu68k.cycles; if (left <= 0) return;
     if (a >= 0xe00000 || a < 0x400000) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
+    if (mask & 0x40000 && a < 0xc00008) mask = 0xffff;
     if (a >= 0xc00004 && a < 0xc00008) { 
         // the turn just over has read the chip at its start, so what it saw holds from there
     wait:;
         u32 k = TO_68K(vdp_wait(mask, TO_MCLK(cyc))) / cyc, m = (u32)(left - 1) / cyc; if (k > 1) { k--; cpu68k.cycles -= (k < m ? k : m) * cyc; }
     }
-    else if (a == 0xc00008 && mask & 0x30000) goto wait;
+    else if (a == 0xc00008 && mask & 0x70000) goto wait;
 }
 
 // AT into the status register. An interrupt that was held back comes now.
@@ -1398,6 +1401,7 @@ static block_t *compile(u32 pc) {
         FITS(0); patch(exits[k].at, cp);
         if (exits[k].pc == pc && idle && !single) {
             addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
+            if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
             jal(jit_idle); li(V0, exits[k].cyc); emit_exit(pc, 0);
         } else if (exits[k].pc == pc && nbulk && !single) {
             FITS(nbulk + 16); addiu(CYC, CYC, -exits[k].cyc); u32 *d = cp + 6; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); jal(jit_bulk); nop(); jmp(block_code); nop();

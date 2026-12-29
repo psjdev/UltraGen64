@@ -13,10 +13,45 @@ static u32 clear_of(u32 a, u32 inc, u32 most, u32 base, u32 size) {
     if (a + 1 >= base) return 0;
     u32 n = (base - a - 1 + inc - 1) / inc; return n < most ? n : most;
 }
+// The same while the picture is drawn: each word waits for its place (queue_put() in vdp_queue.h), and what the picture is made
+// from on the way down, the sprite table and the scroll table, may only be written with what is there already. For loops of one
+// instruction. A turn is only begun if it is over before the clocks are, however long it waits. Returns how many were done.
+static __attribute__((noinline)) u32 shown(const u32 *d, const u16 *s, u32 m, u32 inc) {
+    u32 a = vdp.addr, turn = d[0] >> 16, words = d[1] >> 16, step = words, sat = sat_base, hs = hs_base, left = m, base = md.slice_end - md.held, clk = md.clk; u16 same[2];
+    s32 most = base - (d[0] & 0xffff) - turn * 2 - words - 1, now = base - cpu68k.cycles; if (most <= now) return 0;
+    u32 end = (u32)most * clk >> 10; if (end > queue_end - MCLK_LINE) end = queue_end - MCLK_LINE;
+    if (!s) { u32 v = KIND(d[2]) ? d[3] : cpu68k.r[d[2] >> 3 & 7]; if (words == 1) same[0] = v; else same[0] = v >> 16, same[1] = v; s = same; step = 0; }
+    int at = queue_at, k = queue_slot, wide = R(12) & 1, slots_a_line = wide ? 18 : 16; const u16 *row = slots[wide]; if (wide != queue_wide) k = -1;
+    u32 q0 = queue[at], q1 = queue[(at + 1) & 3], q2 = queue[(at + 2) & 3], q3 = queue[(at + 3) & 3], line = queue_line, lo = ~0u, hi = 0; u64 per = md.per_clk; u8 *to = vram + a, *sats = vram + sat, *hss = vram + hs;
+    for (; left; left--) {
+        u32 t = (u32)now * clk >> 10; if (t >= end || q3 >= end) break;
+        for (u32 w = 0; w < words; w++) {       // (nothing has happened yet when this finds something new)
+            u16 *b = (u16 *)(to + w * inc); u32 v = s[w], o = (u8 *)b - sats;
+            if (o < 640) { if (*b != v || (!(o & 4) && ((u16 *)&vdp.satcache[o >> 3])[o >> 1 & 1] != v)) goto out; }
+            else if ((u32)((u8 *)b - hss) < 1024 && *b != v) goto out;
+        }
+        for (u32 w = 0; ; ) {
+            if (q0 > t) { now += (u32)(((u64)((q0 - t) << 10) * per) >> 44) + 1; t = (u32)now * clk >> 10; }
+            u32 last = q3 < t ? t : q3, x = last - line;
+            k++; while (x >= MCLK_LINE) { line += MCLK_LINE; x -= MCLK_LINE; k -= slots_a_line; }
+            if (k < 0) k = 0;
+            while (x >= row[k]) k++;
+            k++; q0 = q1; q1 = q2; q2 = q3; q3 = line + row[k];
+            u32 v = s[w]; if (*(u16 *)to != v) { *(u16 *)to = v; if (hi < (u32)to) hi = (u32)to; if (lo > (u32)to) lo = (u32)to; }
+            to += inc; if (++w == words) break;
+        }
+        now += turn; s += step;
+    }
+out:
+    if (left == m) return 0;
+    queue[0] = q0; queue[1] = q1; queue[2] = q2; queue[3] = q3; queue_at = 0; queue_slot = k; queue_line = line; queue_wide = wide; cpu68k.cycles = base - now; vdp.addr = to - vram;
+    if (hi >= lo) for (u32 q = (lo - (u32)vram) >> 10; q <= (hi - (u32)vram) >> 10; q++) vram_dirty |= 1ull << (63 - q);
+    return m - left;
+}
 // d: see bulk_find. Everything the 68000 has is in cpu68k.
 void jit_bulk_c(const u32 *d) {
     u32 *r = cpu68k.r, turn = d[0] >> 16, inc = R(15), at = vdp.addr; int count = d[1] & 7, n = d[1] >> 8 & 0xff, words = d[1] >> 16, from = d[1] >> 3 & 31;
-    if ((vdp.code & 15) != VRAM_WORD || vdp.fill || copying || (in_display && R(1) & 0x40) || at & 1 || inc & 1 || !inc) return;
+    if ((vdp.code & 15) != VRAM_WORD || vdp.fill || copying || at & 1 || inc & 1 || !inc) return;
     s32 left = cpu68k.cycles - (s32)(d[0] & 0xffff); if (left < (s32)turn * 4) return;
     u32 m = left / turn, have = r[count] & 0xffff; if (m > have) m = have;
     d += 2;
@@ -28,6 +63,10 @@ void jit_bulk_c(const u32 *d) {
         if (a >= 0xe00000) s = (const u16 *)(jit_ram + (a & 0xffff)), room = 0x10000 - (a & 0xffff);
         else { if (a >= 0x400000 || !(s = (const u16 *)jit_window_at(a))) return; room = 0x80000 - (a & 0x7ffff); }
         if (m > room / step) m = room / step;
+    }
+    if (in_display && R(1) & 0x40) {
+        u32 over = (0x10000 - at + inc - 1) / inc / words; if (m > over) m = over; if (n != 1) return;
+        m = shown(d - 2, s, m, inc); if (m) vdp.pending = 0, r[count] -= m; if (from) r[from] += m * step; return;
     }
     u32 most = m * words, w = most, over = (0x10000 - at + inc - 1) / inc; if (w > over) w = over;
     w = clear_of(at, inc, w, sat_base, 640); if (in_display) w = clear_of(at, inc, w, hs_base, 1024);
