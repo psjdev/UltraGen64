@@ -16,7 +16,7 @@ const names = {cpu: 'VR4300', rsp: 'RSP', rdp: 'RDP'};
 
 export default function Home(): ReactNode {
   return (
-    <Layout description="UltraGen64 plays Genesis games on a Nintendo 64. How it is built, how it works and how fast it is.">
+    <Layout description="UltraGen64 plays Genesis games on a Nintendo 64. In development. How it is built and how it works.">
       <main>
         <header className={styles.hero}>
           <h1 className={styles.name}>
@@ -26,14 +26,15 @@ export default function Home(): ReactNode {
             <p className={styles.claim}>A Genesis inside your Nintendo&nbsp;64</p>
             <p>
               An emulator written for the N64&rsquo;s own chips. It translates the game&rsquo;s program, draws on the
-              vector processor, and counts every clock on the way. This site explains how.
+              vector processor, and counts every clock on the way. It is still in development. This site explains how
+              it works.
             </p>
             <div className={styles.buttons}>
               <Link className="button button--primary button--lg" to="/docs/architecture/overview">
                 See how it works
               </Link>
-              <Link className="button button--secondary button--lg" to="/docs/getting-started">
-                Play a game
+              <Link className="button button--secondary button--lg" to="/compatibility">
+                Where it stands
               </Link>
             </div>
           </div>
@@ -65,9 +66,9 @@ export default function Home(): ReactNode {
           <div>
             <h2>Where it stands</h2>
             <p>
-            In a PC emulator of the N64, the test game and 653 of 839 games run without dropping a picture, in
-            15 seconds of play each. It has not been run on a real console yet, which will be slower.{' '}
-            See <Link to="/compatibility">how each game does</Link>, <Link to="/docs/results">the measured speed</Link> or{' '}
+            <strong>UltraGen64 is in development and not ready for release.</strong> Most games start, but sound can crackle
+            and games can lag or crash. It has not been run on a real console yet. See{' '}
+            <Link to="/compatibility">what each game does so far</Link>, <Link to="/docs/results">the measurements</Link> or{' '}
             <Link to="/docs/known-gaps">what is missing</Link>.
           </p>
           </div>

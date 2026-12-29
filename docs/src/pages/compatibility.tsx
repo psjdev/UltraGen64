@@ -5,15 +5,13 @@ import clsx from 'clsx';
 import data from '../data/games.json';
 import styles from './compatibility.module.css';
 
-type Status = 'full' | 'near' | 'drops' | 'pc' | 'fails' | 'no' | 'untested';
+type Status = 'starts' | 'problems' | 'fails' | 'no' | 'untested';
 type Game = {title: string; region: string; status: Status; tested: string; note: string; key: string};
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
-  full: {label: 'Full speed', means: 'no picture was dropped on the N64 build after the first second'},
-  near: {label: 'Near full speed', means: 'fewer than 1 in 100 pictures were dropped'},
-  drops: {label: 'Drops pictures', means: '1 in 100 pictures or more were dropped'},
-  pc: {label: 'Runs, speed unknown', means: 'only the PC build was tested, which says nothing about speed on the N64'},
+  starts: {label: 'Starts', means: 'ran for 15 seconds in ares; not judged yet for sound, even speed or longer play'},
+  problems: {label: 'Has problems', means: 'starts, but is too slow, crackles or crashes'},
   fails: {label: "Doesn't run", means: "stops, or the screen stays empty"},
   no: {label: 'Not supported', means: "needs an add-on or a chip that UltraGen64 doesn't have"},
   untested: {label: 'Untested', means: 'nobody has tried it, or only with a faulty copy'},
@@ -63,24 +61,23 @@ export default function Compatibility(): ReactNode {
   };
 
   return (
-    <Layout title="Compatibility" description="Which Genesis games run in UltraGen64, and how well.">
+    <Layout title="Compatibility" description="Which Genesis games start in UltraGen64, and which have known problems.">
       <main className={styles.main}>
         <h1>Compatibility</h1>
         <p className={styles.intro}>
-          How {GAMES.length} Genesis and Mega Drive games do in UltraGen64. A robot pressed buttons in each tested game for
-          about 15 seconds, so a game that runs here may still go wrong later on. The results are from 28
-          and 29 December 2026.
+          <strong>UltraGen64 is in development, and no game is ready yet.</strong> This list says which of {GAMES.length}{' '}
+          Genesis and Mega Drive games start, and which have known problems. It doesn&rsquo;t say that a game plays well.
         </p>
         <p className={styles.intro}>
-          <strong>No game has been tried on a real console yet.</strong> The N64 build ran in{' '}
-          <Link to="https://ares-emu.net/">ares</Link>, an emulator of the N64, and a real one will be slower. What is
-          missing for all games is under <Link to="/docs/known-gaps">known gaps</Link>.
+          So far a robot pressed buttons in each game for 15 seconds in <Link to="https://ares-emu.net/">ares</Link>, an
+          emulator of the N64. That misses crackling sound, uneven speed and crashes later on, which have been seen in{' '}
+          games that passed. All games will be tested again for clean sound, an even pace and longer play, in ares and in
+          gopher64. Nothing has been tried on a real console.
         </p>
-
         <p className={styles.intro}>
-          The status is about speed. Pictures were also compared with those of Genesis Plus GX, another Genesis emulator.
-          Where more than 5% of them differ, the notes say so. That can be a fault in either emulator, or only a game that
-          played out differently.
+          Where more than 5% of the pictures differ from Genesis Plus GX, another Genesis emulator, the notes say so. That
+          can be a fault in either, or only a game that played out differently. What is missing for all games is under{' '}
+          <Link to="/docs/known-gaps">known gaps</Link>.
         </p>
 
         <div className={styles.filters} role="group" aria-label="Filter by status">

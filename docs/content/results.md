@@ -1,10 +1,16 @@
 ---
-description: Measured speed of UltraGen64 in the test game and in commercial games.
+description: What has been measured so far, and what the measurements leave out.
 ---
 
 # Results
 
-Measured on 29 December 2026, in ares. **These are not measurements of a real console.** ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
+:::caution[These numbers don't show that a game plays well]
+
+They count the load of two chips and the pictures dropped, in one emulator. Crackling sound, an uneven pace and crashes don't show in them. Games that dropped nothing in ares have crackled, lagged and crashed in gopher64. So no game is called full speed here until it has been tested again.
+
+:::
+
+Measured on 29 December 2026, in ares, not on a real console. ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
 
 ## GENBENCH60
 
@@ -52,20 +58,19 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 | 16. Rotation | 50% | 53% | 0 of 244 |
 | 17. More colours | 29% | 82% | 0 of 243 |
 
-"RSP" is drawing and FM sound together. Played from the first part to the last, nothing is dropped, as on a real Genesis. A tour that starts with the road drops three pictures there, while that part's code is still being translated. That happens below 100% too, because these are averages and single pictures need more.
+"RSP" is drawing and FM sound together. Played from the first part to the last, nothing is dropped in ares. A tour that starts with the road drops three pictures there, while that part's code is still being translated. That happens below 100% too, because these are averages and single pictures need more.
 
-## Commercial games
+## Games
 
-A robot that presses buttons played the whole library for 15 seconds each. 839 games have a measured speed:
+There is no result for speed in games yet. A robot has played each game for 15 seconds in ares and counted the dropped pictures, which turned out to be too little to go by. The next tests ask for more:
 
-| Result | Games |
-|---|---:|
-| no picture dropped, among them Comix Zone and Thunder Force IV | 653 |
-| fewer than 1 in 100 dropped | 145 |
-| 1 in 100 or more dropped | 41 |
+- the sound has no gaps and no clicks
+- the pictures come at an even pace
+- the game survives longer play without a crash
+- all this holds in gopher64 as well as in ares
 
-The slowest is OutRunners, which drops about one picture in nine. After it comes Super H.Q. with about one in eighteen. Every game is on the [compatibility](/compatibility) page.
+Until then the [compatibility](/compatibility) page only says which games start and which have known problems.
 
 ## Accuracy
 
-Speed was not bought with picture or sound. How the output is compared with other emulators, and what was found, is on the page about [testing](testing.md).
+Whether picture and sound are computed right is a separate question from whether they arrive in time. How the output is compared with other emulators, and what was found, is on the page about [testing](testing.md).

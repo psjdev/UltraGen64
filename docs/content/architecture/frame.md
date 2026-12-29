@@ -62,7 +62,7 @@ stateDiagram-v2
 Some frames cost far more than others. A scene change can take twice the time that there is, although the average is low. Two buffers cover that:
 
 - **Pictures** are shown two television frames after their place in time. A frame that takes a little too long is finished before anybody would see it. There are three framebuffers: one is shown, one is waiting, one is being filled.
-- **Sound** waits in a ring of six buffers, and the audio chip holds two more. The playback rate is nudged by less than 1% to keep the ring from running dry, which nobody hears.
+- **Sound** waits in a ring of six buffers, and the audio chip holds two more. The playback rate is nudged by less than 1%, too little to hear, to keep the ring from running dry. If it runs dry all the same, the sound crackles.
 
 The price is a fixed delay between button and picture of two frames.
 

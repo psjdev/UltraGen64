@@ -1,10 +1,20 @@
 ---
-description: What works, what is written but untested, and what is missing.
+description: Known problems, what is missing, and what is written but untested.
 ---
 
 # Known gaps
 
-What a real Genesis does and UltraGen64 doesn't yet, as of 28 December 2026. How each game does is on the [compatibility](/compatibility) page.
+UltraGen64 is in development and not ready for release. This is what is known to be wrong or missing, as of 29 December 2026. Single games are on the [compatibility](/compatibility) page.
+
+## Problems
+
+| What | Where it was seen |
+|---|---|
+| Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3, in the N64 emulator gopher64 |
+| A crash | Comix Zone, in gopher64 |
+| Dropped pictures | about 40 games, in ares |
+
+These games started without trouble in the automatic tests, so more games may have the same problems.
 
 ## Missing
 

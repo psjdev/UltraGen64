@@ -14,6 +14,8 @@ flowchart LR
   P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::ext
 ```
 
+These comparisons show whether pictures and sound are computed right. They don't show whether they arrive in time on an N64: crackling, an uneven pace and crashes in longer play need tests of their own, which are still to come.
+
 ## Two builds of one emulator
 
 The same memory map, video chip and sound registers can be built for a PC. The clever parts are replaced there by simple ones: interpreters in place of the translators, `render_ref.c` in place of the drawing program, `fmref.c` in place of the FM program. The PC build is slow by comparison, easy to read, and has to give the same result.

@@ -6,6 +6,12 @@ description: Put a Genesis game behind the emulator and play it from a flash car
 
 You need a dump of a Genesis game that you own, the emulator's ROM, and Python 3. No games come with UltraGen64.
 
+:::caution[In development]
+
+Expect crackling sound, lag and crashes. See [known gaps](known-gaps.md) before you try it. Keep copies of saved games that matter to you.
+
+:::
+
 ## Put a game into the ROM
 
 ```bash

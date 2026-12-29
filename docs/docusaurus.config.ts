@@ -51,6 +51,13 @@ const config: Config = {
 
   themeConfig: {
     colorMode: {respectPrefersColorScheme: true},
+    announcementBar: {
+      id: 'in-development',
+      content: 'UltraGen64 is in development and not ready for release.',
+      backgroundColor: '#ffc21a',
+      textColor: '#0b0b0e',
+      isCloseable: false,
+    },
     docs: {sidebar: {hideable: true}},
     navbar: {
       title: 'UltraGen64',
