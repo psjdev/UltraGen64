@@ -169,8 +169,7 @@ static void look_new(u32 pc, ins_t *i) {
             if (m == 2) { i->len = 4; i->cyc = 16; return; }
             if (m == 3) { i->cyc = 12; return; }
             if (op == 0x4e71) return;
-            if (m == 4 && cpu68k.super) return;     // MOVE USP
-            if (m == 5 && cpu68k.super) return;
+            if ((m == 4 || m == 5) && cpu68k.super) { i->uses = fALL; return; }      // MOVE USP
             if (op == 0x4e75) { i->kind = K_END; i->cyc = 16; return; }
             if (op == 0x4e73) { i->kind = K_END; i->cyc = 20; i->uses = fALL; return; }
             STEPEND();
@@ -594,8 +593,8 @@ static int idle_loop(ins_t *t, int n) {
 void jit_idle_c(u32 cyc, u32 a, u32 mask) {
     a &= 0xffffff; s32 left = cpu68k.cycles; if (left <= 0) return;
     if (a >= 0xe00000 || a < 0x400000 || a == 0xa11100) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
-    if (mask & 0x40000 && a < 0xc00008) mask = 0xffff;
-    if (a >= 0xc00004 && a < 0xc00008) { 
+    if (a >= 0xc00004 && a < 0xc00008) {
+        mask = mask & 0x50000 || !(mask & 0xffff) ? 0xffff : mask & 0xffff;     // (idle_loop() takes every byte for the line counter)
         // the turn just over has read the chip at its start, so what it saw holds from there. (One clock more, because of the rounding: a fill
         // that was over just then seemed to be over before, and the wait went on to the next blank)
     wait:;

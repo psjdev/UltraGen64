@@ -191,9 +191,9 @@ int main(void) {
     for (int k = 0; k < sizeof odd / 6; k++) { u16 *p = (u16 *)(rom + 0x40000 + k * 256), n = k == 7 ? 3 : k == 8 ? 2 : 1; for (int i = 0; i < 3; i++) p[i] = odd[k][i] || (i == 1 && !k) ? odd[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
         for (int again = 0; again < 20; again++) { one((u8 *)p - rom, n, (u8 *)p - rom + 6); total++; } }
     // what only the supervisor may do, translated for that mode and then met in user mode (ANDI to SR goes there): it has to raise the exception
-    static const u16 priv[][3] = { { 0x46fc, 0x2700 }, { 0x46d8 }, { 0x46c1 }, { 0x007c, 0x700 }, { 0x0a7c, 0x2000 }, { 0x4e60 }, { 0x4e69 }, { 0xc041, 0x46c0 }, { 0xc041, 0x4e61 }, { 0xd041, 0x027c, 0x2700 }, { 0x4e73 } };
+    static const u16 priv[][3] = { { 0x46fc, 0x2700 }, { 0x46d8 }, { 0x46c1 }, { 0x007c, 0x700 }, { 0x0a7c, 0x2000 }, { 0x4e60 }, { 0x4e69 }, { 0xc041, 0x46c0 }, { 0xc041, 0x4e61 }, { 0xd041, 0x027c, 0x2700 }, { 0xc041, 0x4e61, 0xd041 }, { 0x4e73 } };
     odds = 0;
-    for (int k = 0; k < sizeof priv / 6; k++) { u16 *p = (u16 *)(rom + 0x48000 + k * 256), n = k >= 7 && k < 10 ? 2 : 1; p[0] = 0x027c; p[1] = 0xdfff; for (int i = 0; i < 3; i++) p[2 + i] = priv[k][i] ? priv[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
+    for (int k = 0; k < sizeof priv / 6; k++) { u16 *p = (u16 *)(rom + 0x48000 + k * 256), n = k == 10 ? 3 : k >= 7 && k < 10 ? 2 : 1; p[0] = 0x027c; p[1] = 0xdfff; for (int i = 0; i < 3; i++) p[2 + i] = priv[k][i] ? priv[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
         for (int again = 0; again < 20; again++) { one((u8 *)(p + 2) - rom, n, (u8 *)p - rom + 10); one((u8 *)p - rom, n + 1, (u8 *)p - rom + 10); total += 2; } }
     debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);
     debugf("DONE\n");
