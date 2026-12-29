@@ -24,11 +24,40 @@ enum { DAY, SUNSET, NIGHT, EMBER, ROUND };
 #define TITLE 120
 #endif
 typedef struct { u16 avg, max, lost, score; u32 check; } res_t;
-struct { u32 magic; u16 part, frame; res_t r[OLD]; u16 done, vram; res_t x[PARTS - OLD]; } out __attribute__((section(".data"))) = { 0 };
-volatile u16 vints; const u16 *hlist; u16 hnext;
+// Compiled three times: as the tour; with TOOLS, for the same tests one by one from the menu that START opens; and, up to the
+// first part, as the ground that the tools' own pages stand on (tools.c). In the tour the words in capitals below are nothing:
+// what it asks of the machine has to stay the same. HOOK calls a function that leaves all registers alone.
+struct results { u32 magic; u16 part, frame; res_t r[OLD]; u16 done, vram; res_t x[PARTS - OLD]; };
+#if defined TOOLS || defined PAGES
+extern struct results out; extern volatile u16 vints; extern const u16 *hlist; extern u16 hnext, hintram[3], hskip, maxat, pick, shows; extern u8 rows;
+#define ROWS rows
+#else
+struct results out __attribute__((section(".data"))) = { 0 };
+volatile u16 vints; const u16 *hlist; u16 hnext, hintram[3], hskip;
+#define ROWS 2
+#endif
+#ifdef PAGES
+#define SHOWN if (0)
+#else
+#define SHOWN
+#endif
+#ifdef TOOLS
+#define main tests
+#define HOOK(f) __asm__ volatile("jsr " #f "_" : : : "memory")
+#define WORST maxat = tick_
+#define SHOWS shows = hbuf
+#define RUN(n) if (pick == n)
+#define STRAIGHT if (pick != 99) goto parts
+#else
+#define HOOK(f)
+#define WORST
+#define SHOWS
+#define RUN(n)
+#define STRAIGHT
+#endif
 extern const u8 z80_code[], z80_code_end[], font[], fg[], bg[], spr[], hero[], large[], boss[], fire[], ship[], logo[], lv[], level[], coinrow[], road[], roadspr[], spheres[], hall[], pillar[], city[], chase[], rock[], above[], shoredir[], picture[], arc[], song[]; extern const s8 sine[];
 extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
-u16 hintram[3], hskip; static res_t *res; static s16 pose, posed; static union { u16 w[3600]; u32 l[1800]; } buf;      // buf: pictures and maps made by the processor
+static res_t *res; static s16 pose, posed; static union { u16 w[3600]; u32 l[1800]; } buf;      // buf: pictures and maps made by the processor
 static u16 satn, sat[80 * 4], hs[448], vs[40], rast[2][512], pad, padold; static u16 part, tick_, over; static u32 lines; static int hbuf;
 // 32 bit division, as the compiler calls it
 u32 __udivsi3(u32 a, u32 b) { u32 q = 0, r = 0; if (!(b >> 16) && !(a >> 16)) return (u16)a / (u16)b; for (int i = 32; i--; ) { r = r << 1 | a >> 31; a <<= 1; q <<= 1; if (r >= b) { r -= b; q |= 1; } } return q; }
@@ -83,11 +112,11 @@ static __attribute__((noinline)) void show(void) {
 
 // the end of a frame's work; returns in the next vertical blank, with sprites sent
 static void next(void) {
-    u16 n = vints, l = n ? 262 : line(); over += n; lines += l; if (l > res->max) res->max = l;
+    u16 n = vints, l = n ? 262 : line(); over += n; lines += l; if (l > res->max) { res->max = l; WORST; } HOOK(control);
     vints = 0; while (!vints) ; vints = 0;     // a late one waits for the next blank, or its copies would run into the picture
     if (satn) sat[satn * 4 - 3] &= 0xff00; else sat[0] = sat[1] = sat[2] = sat[3] = 0;
-    dma(sat, VW(SAT), satn ? satn * 4 : 4); satn = 0; if (pose != posed) { dma(hero + pose * 1152ul, VW(T_HERO * 32), 576); posed = pose; } hnext = rast[hbuf][0]; hlist = rast[hbuf] + 1;
-    if (!(tick_ & 7)) { u16 a = line(); text(WIN, 28, 1, num(l, 3), PRIO); text(WIN, 37, 1, num(over, 3), PRIO); (void)a; if (!shown) show(); }
+    dma(sat, VW(SAT), satn ? satn * 4 : 4); satn = 0; if (pose != posed) { dma(hero + pose * 1152ul, VW(T_HERO * 32), 576); posed = pose; } hnext = rast[hbuf][0]; hlist = rast[hbuf] + 1; SHOWS;
+    if (!(tick_ & 7)) { u16 a = line(); SHOWN { text(WIN, 28, 1, num(l, 3), PRIO); text(WIN, 37, 1, num(over, 3), PRIO); } (void)a; if (!shown) show(); }
     tick_++; out.frame = tick_; padold = pad; pad = rdpad();
 }
 static void load(const void *s, u16 tile, u16 n) { dma(s, VW((u16)(tile * 32)), n * 16); }
@@ -98,7 +127,7 @@ static void hero_(int x, int y, u16 n, u16 at) {
     else { spr_(x, y, 15, at); spr_(x + 32, y, 7, at + 16); spr_(x, y + 32, 13, at + 24); spr_(x + 32, y + 32, 5, at + 32); }
 }
 static void clear(int set) {
-    dark(); SR(0x2700); handler(hint); pose = posed = -1; set_ = set; reg(0, 4); reg(1, 0x34); reg(11, 0); reg(12, 0x81); reg(17, 0); reg(18, 2);
+    dark(); SR(0x2700); handler(hint); pose = posed = -1; set_ = set; reg(0, 4); reg(1, 0x34); reg(11, 0); reg(12, 0x81); reg(17, 0); reg(18, ROWS);
     fill(PA, 0x1000, 0); fill(PB, 0x1000, 0); fill(WIN, 0x1000, 0); fill(HS, 0x400, 0); busy(); CTRL = 0x8f02; for (int i = 0; i < 40; i++) vs[i] = 0; CTRLL = 0x40000010; for (int i = 0; i < 20; i++) DATAL = 0;
     for (int i = 0; i < 512; i++) rast[0][i] = rast[1][i] = 0; satn = 0; CTRLL = VW(SAT); DATAL = 0; DATAL = 0; load(font, T_FONT, 96); load(fg, T_FG, 82); load(bg, T_BG, N_BG); load(spr, T_SPR, S_MORE);
 }
@@ -107,12 +136,15 @@ static void map(u16 plane, int x, int y, int w, int h, const u16 *s, u16 at) { C
 static void sync(void) { vints = 0; while (!vints) ; vints = 0; }       // what was prepared until now doesn't count
 static void begin(int n, const char *name) {
     part = n; res = n < OLD ? &out.r[n] : &out.x[n - OLD]; out.part = n; over = 0; lines = 0; tick_ = 0; seed = 1234 + n; res->max = 0;
-    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     LOST", PRIO);
+    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     LOST", PRIO); HOOK(hud);
     SR(0x2500); sync();
 }
 static u32 sum(u16 a, u16 words) { u32 c = 0; CTRL = 0x8f02; CTRLL = VR(a); while (words--) c = (c << 1 | c >> 31) + DATA; return c; }
 static void end(u16 score, u32 check) { res_t *r = res; r->avg = lines / FRAMES; r->lost = over; r->score = score; r->check = check; }
 static void block(u16 *d, const u16 *b) { d[0] = b[0]; d[1] = b[1]; }
+static const char *const names[PARTS] = { "PROCESSOR", "COPYING", "80 SPRITES", "LINE SCROLL", "COLUMN SCROLL", "LINE INTERRUPTS", "SHADOW LIGHT", "GAME", "ALL AT ONCE",
+    "3D ROAD", "3D HALL", "TILTING", "FIRE AND ARMS", "SEARCHLIGHT", "CHASE", "ROTATION", "MORE COLORS" };
+#ifndef PAGES
 // 1: sums, turns, sorting; as many rounds a frame as fit
 static s16 pts[48][3]; static u16 list[64];
 static void p_cpu(void) {
@@ -508,8 +540,6 @@ static APART void p_many(void) {
     }
     dark(); end(0, 0);
 }
-static const char *const names[PARTS] = { "PROCESSOR", "COPYING", "80 SPRITES", "LINE SCROLL", "COLUMN SCROLL", "LINE INTERRUPTS", "SHADOW LIGHT", "GAME", "ALL AT ONCE",
-    "3D ROAD", "3D HALL", "TILTING", "FIRE AND ARMS", "SEARCHLIGHT", "CHASE", "ROTATION", "MORE COLORS" };
 static void results(void) {
     clear(18); far_(); text(PA, 2, 3, "PART            AVG MAX LOST SCORE", P0);
     for (int i = 0; i < PARTS; i++) { res_t *r = i < OLD ? &out.r[i] : &out.x[i - OLD]; int y = 5 + i; text(PA, 2, y, names[i], P0); text(PA, 18, y, num(r->avg, 3), P0); text(PA, 22, y, num(r->max, 3), P0); text(PA, 27, y, num(r->lost, 3), P0); text(PA, 31, y, num(r->score, 5), P0); }
@@ -517,6 +547,7 @@ static void results(void) {
     out.done = 1; res_t keep = out.r[8]; begin(8, "RESULTS"); reg(7, 16); text(WIN, 1, 1, "      ", PRIO); out.r[8] = keep; for (int f = 0; f < 1200 && !(pad & 0x80); f++) { u16 m = out.r[8].max; hero_(262, 176, WAVE + modu(f >> 3, 6), 0); next(); out.r[8].max = m; }
 }
 int main(void) {
+    STRAIGHT;
     out.magic = 0x42454e43; PAD[6] = 0x40;
     static const u8 r[] = { 4, 0x34, PA >> 10, WIN >> 10, PB >> 13, SAT >> 9, 0, 0, 0, 0, 255, 0, 0x81, HS >> 10, 0, 2, 1, 0, 2 }; for (int i = 0; i < (int)sizeof r; i++) reg(i, r[i]);
     fill(0, 0xffff, 0); busy(); reg(15, 2);
@@ -528,13 +559,25 @@ int main(void) {
     *rs = 0; for (int i = 0; i < 50; i++) __asm__ volatile("nop"); *rs = 0x100; *br = 0;
     // battery memory: how often it has been started
     volatile u8 *sv = (volatile u8 *)0x200001; *(volatile u8 *)0xa130f1 = 1; u16 runs = sv[0] == 'B' && sv[2] == '6' ? sv[4] << 8 | sv[6] : 0; runs++; sv[0] = 'B'; sv[2] = '6'; sv[4] = runs >> 8; sv[6] = runs; runs = sv[4] << 8 | sv[6]; *(volatile u8 *)0xa130f1 = 0;
+#ifdef AUTO
+    __asm__ volatile("jsr tools");
+#endif
     for (;;) {
-        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "PRESS START TO PLAY", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
+        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
         begin(0, "TITLE"); reg(7, 16); text(WIN, 0, 1, "                                        ", PRIO); int go = 0; for (int f = 0; f < TITLE && !go; f++) { hero_(136, 122, f < 48 ? RUN + modu(f >> 2, 12) : f < 60 ? SKID : WAVE + modu(f >> 3, 6), 0); next(); go = pad & 0x80; }
-        if (go) { while (pad & 0x80) next(); play(0, 0); continue; }
+        if (go) { while (pad & 0x80) next(); __asm__ volatile("jsr tools"); play(0, 0); continue; }        // the tools don't come back; the call of play() stays, the parts' code depends on it
 #ifdef ONLY      // one part again and again, to measure it
         for (;;) { static void (*const f[])(void) = { p_cpu, p_dma, p_spr, p_lines, p_cols, p_hint, p_shadow, 0, p_all, p_road, p_hall, p_tilt, p_arms, p_light, p_chase, p_turn, p_many }; if (f[ONLY - 1]) f[ONLY - 1](); else play(1, FRAMES * 2); }
 #endif
-        p_cpu(); p_dma(); p_spr(); p_lines(); p_cols(); p_hint(); p_shadow(); u16 c = play(1, FRAMES * 2); lines >>= 1; end(c, (u32)px + py); p_all(); p_road(); p_hall(); p_tilt(); p_arms(); p_light(); p_chase(); p_turn(); p_many(); results(); if (pad & 0x80) { while (pad & 0x80) next(); play(0, 0); }
+        parts: __attribute__((unused));
+        RUN(0) p_cpu(); RUN(1) p_dma(); RUN(2) p_spr(); RUN(3) p_lines(); RUN(4) p_cols(); RUN(5) p_hint(); RUN(6) p_shadow(); RUN(7) { u16 c = play(1, FRAMES * 2); lines >>= 1; end(c, (u32)px + py); } RUN(8) p_all(); RUN(9) p_road(); RUN(10) p_hall(); RUN(11) p_tilt(); RUN(12) p_arms(); RUN(13) p_light(); RUN(14) p_chase(); RUN(15) p_turn(); RUN(16) p_many();
+#ifdef TOOLS
+        if (pick < PARTS) return 0;
+#endif
+        RUN(18) results(); RUN(17) if (pad & 0x80) { while (pad & 0x80) next(); play(0, 0); }
+#ifdef TOOLS
+        if (pick < 99) return 0;
+#endif
     }
 }
+#endif

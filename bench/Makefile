@@ -1,11 +1,21 @@
 # The test game: make -> bench.bin. Needs python3 with numpy and Pillow, gcc-m68k-linux-gnu, binutils-z80.
 ART=art.py model.py paint.py hero.py cast.py far.py places.py portrait.py
 P=m68k-linux-gnu-
-bench.bin: boot.s main.c link.ld build/drv.bin build/song.bin build/art
-	$(P)gcc -Ibuild -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-pic -nostdlib $(X) -Wall -Wa,--noexecstack -Wl,-z,noexecstack -Wno-misleading-indentation -Wno-parentheses -T link.ld -Wl,--build-id=none -Wl,-Map=build/map boot.s main.c -o build/bench.elf
+CFLAGS=-Ibuild -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-pic $(X) -Wall -Wa,--noexecstack -Wno-misleading-indentation -Wno-parentheses
+# the tour; the same tests once more for the menu; the tools themselves. Of the last two only what they need of each other is seen from outside
+bench.bin: boot.s main.c tools.c check.c wanted.h refs.h tools.s link.ld build/drv.bin build/tone.bin build/rom.bin build/song.bin build/art
+	$(P)gcc $(CFLAGS) -c boot.s -o build/boot.o
+	$(P)gcc $(CFLAGS) -c main.c -o build/main.o
+	$(P)gcc $(CFLAGS) -DTOOLS -Wno-maybe-uninitialized -c main.c -o build/tests_all.o
+	$(P)objcopy $(foreach v,rast pad padold tick_ clist wide,--redefine-sym $(v)=t_$(v) --globalize-symbol=t_$(v)) build/tests_all.o build/tests_all.o
+	$(P)objcopy $(foreach v,tests t_rast t_pad t_padold t_tick_ t_clist t_wide,-G $(v)) build/tests_all.o build/tests.o
+	$(P)gcc $(CFLAGS) -Wno-unused -Wno-array-bounds -c tools.c -o build/tools_all.o
+	$(P)objcopy $(foreach v,tools_main crashed hud control trap_to trap_sp trap_got crash_regs hits left maxat pick shows rows mail,-G $(v)) build/tools_all.o build/tools_c.o
+	$(P)gcc $(CFLAGS) -c tools.s -o build/tools_s.o
+	$(P)gcc -nostdlib -Wl,-z,noexecstack -Wl,--no-check-sections -Wl,--no-warn-rwx-segments -T link.ld -Wl,--build-id=none -Wl,-Map=build/map build/boot.o build/main.o build/tests.o build/tools_c.o build/tools_s.o -o build/bench.elf
 	$(P)objcopy -O binary build/bench.elf build/raw.bin
 	python3 -c "b=open('build/raw.bin','rb').read(); n=1<<max(17,(len(b)-1).bit_length()); b=bytearray(b.ljust(n,b'\xff')); b[0x1a4:0x1a8]=(n-1).to_bytes(4,'big'); s=sum(b[i]<<8|b[i+1] for i in range(512,n,2))&65535; b[0x18e:0x190]=s.to_bytes(2,'big'); open('$@','wb').write(b)"
-build/drv.bin: drv.s80 ; mkdir -p build; z80-unknown-coff-as $< -o build/drv.o; z80-unknown-coff-objcopy -O binary build/drv.o $@
+build/%.bin: %.s80 ; mkdir -p build; z80-unknown-coff-as $< -o build/$*.o; z80-unknown-coff-objcopy -O binary build/$*.o $@
 build/song.bin: song.py ; mkdir -p build; python3 $<
 build/art: $(ART) ; mkdir -p build; python3 $< && touch $@
 clean: ; rm -rf build bench.bin

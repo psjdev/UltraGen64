@@ -1,8 +1,8 @@
 // The meters of debug.z64: how busy the processor, the RSP and the RDP are, what the slowest picture spent its time on, and
 // what could be seen or heard of it. Z goes from the meters to the table of the slowest pictures, to nothing and back; held for
-// a second it counts from zero. docs/content/debug.md tells what the fields mean.
+// a second it counts from zero. docs/content/meters.md tells what the fields mean.
 // It looks on from outside: the linker puts functions of this file around the ones that it times (WRAPPED in the Makefile),
-// main.c calls debug_picture() between two pictures, lines.c counts its interrupts, and SPIKE lets the translators keep their
+// main.c calls debug_picture() between two pictures, lines.c and jit_entry.S count line interrupts, and SPIKE lets the translators keep their
 // time. The RDP draws the meters with a list of its own when it is done with a picture, so its time is shown without them.
 #include <libdragon.h>
 #include <string.h>
@@ -12,7 +12,7 @@
 #include "rcp.h"
 #define DP(r) (((volatile u32 *)0xA4100000)[r])
 extern u32 jit_t, z_t, z_blocks, draw_t; u32 jit_code_left(void);
-u32 debug_ints;                         // line interrupts that lines.c has let through
+u32 debug_ints;                         // line interrupts that the game has taken
 
 // ---- what a picture took ----
 typedef struct {

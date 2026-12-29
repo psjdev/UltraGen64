@@ -6,7 +6,10 @@ N64_CFLAGS += -O2 -Wno-error -Wno-unused-function -Wno-missing-braces
 # the functions of every frame lie together, so that they don't push each other out of the instruction cache
 N64_LDFLAGS := $(subst -Tn64.ld,-T$(BUILD_DIR)/gen.ld,$(N64_LDFLAGS))
 $(shell tools/order.sh $(BUILD_DIR)/gen.ld $(N64_LIBDIR)/n64.ld)
-CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S
+CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/crash_entry.S
+# the version that the screen after a crash shows (src/crash.c)
+$(shell V=$$(git describe --tags --always --dirty 2>/dev/null || echo unknown); printf '#define VERSION "%.24s"\n' "$$V" > $(BUILD_DIR)/version.new; cmp -s $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h && rm $(BUILD_DIR)/version.new || mv $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h)
+$(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-constants -fno-function-sections -fno-data-sections
 
 all: ultragen64.z64
 tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64
@@ -20,20 +23,29 @@ MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
-$(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
-$(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
-$(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP)
+# crash.o comes behind the libraries: before them, what it needs from them would change the order of their functions
+CRASH = $(BUILD_DIR)/crash.made
+$(CRASH): $(BUILD_DIR)/src/crash.o ; touch $@
+ultragen64.z64 report.z64 genprof.z64 crashtest.z64 debug.z64: N64_LDFLAGS += $(BUILD_DIR)/src/crash.o --wrap __onCriticalException --wrap __onSyscallException
+$(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/crashtest.elf: $(BUILD_DIR)/src/crashtest.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 # with meters on the screen, see src/debug.c: some files are built again for it, and it stands around some functions of the others
-DEBUGGED = main lines z80jit jit
+DEBUGGED = main lines z80jit jit jit_entry
 WRAPPED = z80_run bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init
 $(BUILD_DIR)/debug/src/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) -DDEBUG $(if $(filter-out main,$*),-DSPIKE) -o $@ $<
-$(BUILD_DIR)/debug.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(foreach f,src/main $(filter-out src/fmref src/render_ref,$(basename $(MACHINE))),$(if $(filter $(DEBUGGED),$(notdir $f)),debug/)$f)) $(RCP) $(BUILD_DIR)/src/debug.o
+$(BUILD_DIR)/debug/src/%.o: src/%.S
+	@mkdir -p $(dir $@)
+	$(CC) -c $(ASFLAGS) -Wa,--defsym,DEBUG=1 -o $@ $<
+$(BUILD_DIR)/debug.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(foreach f,src/main $(filter-out src/fmref src/render_ref,$(basename $(MACHINE))),$(if $(filter $(DEBUGGED),$(notdir $f)),debug/)$f)) $(RCP) $(BUILD_DIR)/src/debug.o $(CRASH)
 $(BUILD_DIR)/debug.elf: LDFLAGS += $(patsubst %,--wrap=%,$(WRAPPED))
 debug.z64: N64_ROM_TITLE = "UltraGen64 debug"
 debug.z64: N64_ROM_SAVETYPE = sram256k
 report.z64: N64_ROM_TITLE = "UltraGen64 report"
+crashtest.z64: N64_ROM_TITLE = "UltraGen64 crash test"
 genprof.z64: N64_ROM_TITLE = "UltraGen64"
 ultragen64.z64: N64_ROM_TITLE = "UltraGen64"
 ultragen64.z64: N64_ROM_SAVETYPE = sram256k

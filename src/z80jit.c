@@ -602,3 +602,6 @@ void z80_run(s32 n) {
         if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z80_interp(); return; }
     }
 }
+
+// For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
+asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = end");

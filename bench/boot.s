@@ -1,13 +1,16 @@
 | Start-up of the test game: vectors, header, interrupts.
     .section .boot, "ax"
     .long 0x01000000, start
-    .rept 26
-    .long crash
+    .macro CRASH from, to                   | exceptions: a page that says which and where (tools.s)
+    .set n, \from
+    .rept \to + 1 - \from
+    .long exceptions + 4 * n
+    .set n, n + 1
     .endr
-    .long hintram, crash, vint, crash       | levels 4 to 7; the line interrupt goes through a jump in RAM, so that a part can bring its own
-    .rept 32
-    .long crash
-    .endr
+    .endm
+    CRASH 2, 27
+    .long hintram, exceptions + 4 * 29, vint, exceptions + 4 * 31       | levels 4 to 7; the line interrupt goes through a jump in RAM, so that a part can bring its own
+    CRASH 32, 63
     .ascii "SEGA MEGA DRIVE "
     .ascii "(C)TEST 2026.DEC"
     .ascii "GENBENCH60 - SPEED AND PICTURE TEST             "

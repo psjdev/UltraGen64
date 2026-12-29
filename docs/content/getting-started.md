@@ -44,3 +44,7 @@ Controllers 1 and 2 work, as six-button pads. A few old games are confused by si
 ## Saved games
 
 Games with battery memory save into the N64 cartridge's own 32 KB of save memory. The emulator writes it half a second after the game's last change, so wait a moment before switching off.
+
+## If it crashes
+
+A page with a red bar at the top comes up. Please take a photo of the whole page and attach it to your report, with what you did just before. It has [all that is needed](testing.md#when-it-crashes) to find the place.

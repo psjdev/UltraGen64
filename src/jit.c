@@ -42,7 +42,7 @@ static block_t *hash[HASH], *blocks; static int nblocks;
 void *jit_leave_stale_entry(void);
 static u32 *code_base, *cp, *thunk_lo, *code_end;   // blocks grow up, rewritten accesses down
 const u8 *jit_rom; u8 *jit_ram;
-static const u8 *win[8]; static u16 win_blocks[8]; u8 jit_want_flush;     // the cartridge's 512 KB pieces, and what was translated from them
+static const u8 *win[8]; static u16 win_blocks[8];     // the cartridge's 512 KB pieces, and what was translated from them
 #define rom jit_rom
 #define ram jit_ram
 int jit_max_insns = 48;
@@ -1170,7 +1170,7 @@ void jit_flush(void);
 static void take_room(void) {
     if (side_left() < 1024 || !(take_lane(jit_want_lane) || take_lane(!jit_want_lane))) { jit_flush(); take_lane(0); }
 }
-int jit_odd = 5; static u8 odd_seen[1024]; u8 jit_one_step;     // (odd: a stretch that can stop anywhere)
+int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop anywhere)
 static u8 warmth[0x4000]; int jit_warm = 2;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
@@ -1796,7 +1796,6 @@ void md_looks(void) {
     waits[nwaits].pc = best; waits[nwaits].worth = waits[nwaits].span = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
 }
 // one of the adds of look_at() trapped: out of here, before the address is used
-extern u32 jit_x[];
 static void bad_top(u32 *site) {
     if ((*site >> 21 & 31) == 15) { cpu68k.r[15] &= 0xffffff; return; }
     int end = *site >> 11 & 31; u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
@@ -1954,6 +1953,18 @@ void jit_go(void) {
     }
 }
 __attribute__((noinline)) void jit_hot_end(void) { asm volatile(""); }       // see src/hot.txt
+
+// For the screen after a crash (crash.c), which has a place of its own: the 68000's address of the instruction that a place
+// in translated code belongs to, ~0: it isn't in there. Nothing is taken for granted.
+__attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
+    u32 *a = (u32 *)(at & ~3); for (int k = 0; k < 8 && a >= code_base && a < code_end && IS_THUNK(a); k++) a = (u32 *)*(u32 *)((u32)a | 0x3c) - 1;
+    if (!code_base || a < code_base || a >= code_end || (u32)a & 3) return ~0;
+    const block_t *o = 0; for (const block_t *b = blocks; b < blocks + nblocks; b++) if (b->start <= a && LANE(b->start) == LANE(a) && (!o || b->start > o->start)) o = b;
+    if (!o) return ~0;
+    int end = o + 1 < blocks + nblocks ? o[1].mark : nmarks, n = marks[-o->mark] & 0x7fff; u32 pc = o->pc & ~1;
+    for (int k = o->mark + 1; k < end; k++) { if ((n += marks[-k] & 255) > a - o->start) break; pc += STEP(marks[1 - k]); }
+    return pc & 0xffffff;
+}
 #ifdef DEBUG            // src/debug.c
 u32 jit_code_left(void) { return (u8 *)code_end - (u8 *)code_base - jit_code_used(); }
 #endif

@@ -77,6 +77,14 @@ slowest of part 6: picture 1377, cpu 1156k of 1562k = 68000 812k, Z80 109k, list
 
 The times shown are without the meters. The RDP draws them with a list of its own once it is done with a picture, and what the processor does for them comes after its time was taken.
 
-METERS_COST
+Percent of a picture's time, from a model of the console's chips with a few parts of the test game:
+
+| On the screen | Processor | RSP | RDP |
+|---|---|---|---|
+| Meters | 0.6 to 0.9 | 0 | 1.5 |
+| Table | 0.5 to 0.8 | 0 | 3.7 |
+| Nothing | 0.3 to 0.6 | 0 | 0 |
+
+The line for the debug output takes another 4% of one picture, at the end of a part or of ten seconds. A game that just makes its time with `ultragen64.z64` can therefore miss a picture now and then with `debug.z64`.
 
 The tests of the game's own speed on the screen (`LINE` and `LOST` in GENBENCH60) say how a Genesis would do. They know nothing of the N64.
