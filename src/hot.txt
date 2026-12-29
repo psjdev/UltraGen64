@@ -95,6 +95,7 @@ z80_interp
 op_ed
 op_cb
 jit_wait_c
+@4128
 m68k_quick
 zc_stepend
 zc_step
@@ -170,3 +171,4 @@ emit
 look_new
 jit_ahead
 jit_drop
+@13472

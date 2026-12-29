@@ -1258,7 +1258,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
 #define WAITS 32
 extern void jit_wait(void);
 #define TURNS 8
-static struct { u32 pc; u16 rest, fails; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
+static struct { u32 pc; u16 rest; u8 fails; u8 span; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
 static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
@@ -1762,12 +1762,15 @@ int jit_wait_c(u32 pc) {
         }
         if (waits[k].rest) { waits[k].rest--; if (waits[k].fails == 6) goto no; return 0; }
     }
+    // (it would have to be noted anew, and that takes as long as 20 to 30 turns: are there so many left?)
+    if (c < waits[k].span * 960 && (!known || w->once || !wait_regs(w))) return 0;
     cpu68k.pc = pc; wait_steps = 0; int v = wait_skip(w);
     // A turn on trial takes the interpreter as long as 20 in translated code. Where it keeps being for nothing (a loop that is
     // too long, or works after all), the next trial comes later and later.
     if (v > 0) { if (c - cpu68k.cycles > wait_steps * 80) waits[k].fails = 0; }
     else if (!v) { waits[k].rest = 100 << waits[k].fails; if (waits[k].fails < 6) waits[k].fails++; }
     else if (waits[k].fails) waits[k].rest = 50 << waits[k].fails;
+    if (v > 0 && w->len) waits[k].span = w->len / 32;
     waits[k].worth += c - cpu68k.cycles; if (waits[k].worth > 300000) waits[k].worth = 300000;
     return cpu68k.pc != pc || cpu68k.cycles <= 0;
 }
@@ -1787,7 +1790,7 @@ void md_looks(void) {
     }
     if (!best || wait_no(best) < nwaits) return;
     block_t *b = find(best); if (b && b->idle) return;      // (it can do that by itself)
-    waits[nwaits].pc = best; waits[nwaits].worth = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
+    waits[nwaits].pc = best; waits[nwaits].worth = waits[nwaits].span = 0; waits[nwaits].fails = 0; waits[nwaits++].rest = 0; if (b) again_later(b);
 }
 // one of the adds of look_at() trapped: out of here, before the address is used
 extern u32 jit_x[];

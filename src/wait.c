@@ -30,6 +30,8 @@ static int is_still(const struct wait_op *o) {
     if (p < 2 && (md.pad_low[p] || (p < md.npads && !md.three && md.pad_th[p] >> 1 < 4))) return 0;
     return !(o->kind & WRITE && r >= 4) || (md.pad_ctrl[p] == (o->v & 0xff) && (o->v & 0x40 || !(md.pad_ctrl[p] & ~md.pad_data[p] & 0x40)));
 }
+// is there room for that many bytes more, and for what one instruction can write to memory?
+static int room(int n) { return W->nops * 12 + W->nlog * 4 + 64 * 4 + n <= WAIT_AREA; }
 u32 spy_on(int kind, u32 a, u32 v) {
     if (spy == 2) { struct wait_op *o = &W->op[at++]; if (at == limit) spy = 0; cpu68k.cycles -= o->cost; return o->v; }
     if (spy == 3) {
@@ -37,24 +39,24 @@ u32 spy_on(int kind, u32 a, u32 v) {
         int sh = kind & WIDE || a & 1 ? 0 : 8; cpu68k.cycles -= o->cost; return o->sort == STATUS ? (o->v | (ones >> sh & (kind & WIDE ? 0xffff : 0xff))) & ~(zeros >> sh) : o->v;
     }
     int status = !(kind & WRITE) && (a & 0xfffffc) == 0xc00004, z80 = a >= 0xa00000 && a < 0xa10000, pad = a >> 8 == 0xa100, ok = status ? 1 : z80 ? (a & 0x7fff) < 0x2000 || (!(kind & WRITE) && (a & 0x7fff) - 0x4000 < 0x2000) : (pad && a < 0xa10020) || a >> 8 == 0xa111;
-    if (!ok || W->nops == WAIT_OPS) spy_bad = 1;
+    if (!ok || W->nops == WAIT_OPS || begun - cpu68k.cycles > 8000 || !room(12)) spy_bad = 1;
     s32 c = cpu68k.cycles; spy = 0; v = access(kind, a, v); spy = 1;
     if (!spy_bad) { struct wait_op *o = &W->op[W->nops++]; o->kind = kind; o->sort = status ? STATUS : pad ? PAD : LIVE; o->a = a; o->v = v; o->at = begun - c; o->cost = c - cpu68k.cycles; }
     return v;
 }
 // what each byte of memory was when the turn first met it
 void spy_ram(u32 a, int set) {
-    a &= 0xffff; for (int k = 0; k < W->nlog; k++) if (W->log[k].a == a) return;
-    if (spy == 3 || W->nlog >= WAIT_LOG) spy_bad = 1;
-    if (W->nlog < WAIT_LOG + 64) W->log[W->nlog].a = a, W->log[W->nlog].set = set, W->log[W->nlog++].was = md.ram[a];
+    a &= 0xffff; for (int k = 0; k < W->nlog; k++) if (WAIT_LOG(W, k).a == a) return;
+    if (spy == 3 || !room(4)) spy_bad = 1;
+    if (W->nops * 12 + W->nlog * 4 + 4 <= WAIT_AREA) WAIT_LOG(W, W->nlog).a = a, WAIT_LOG(W, W->nlog).set = set, WAIT_LOG(W, W->nlog++).was = md.ram[a];
 }
 // Later on: is what it reads the same? What it only writes may be something else (an interrupt has used the stack below its own
 // place); the turn would write it again.
 static int same_input(void);
 int wait_input(wait_t *w) { W = w; return same_input(); }
-static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!W->log[k].set && md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
-static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (W->log[k].set) md.ram[W->log[k].a] = W->log[k].was; }
-static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[W->log[k].a] != W->log[k].was) return 0; return 1; }
+static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!WAIT_LOG(W, k).set && md.ram[WAIT_LOG(W, k).a] != WAIT_LOG(W, k).was) return 0; return 1; }
+static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (WAIT_LOG(W, k).set) md.ram[WAIT_LOG(W, k).a] = WAIT_LOG(W, k).was; }
+static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[WAIT_LOG(W, k).a] != WAIT_LOG(W, k).was) return 0; return 1; }
 static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
 // The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
 // a register of its own doesn't change what the loop does.
@@ -73,7 +75,7 @@ static int try(u32 set, u32 clear) {
     m68k_t was = cpu68k; ones = set; zeros = clear; at = 0; spy_bad = 0; spy = 3; int n = wait_steps, nlog = W->nlog;
     while (n-- && !spy_bad && !md.held) STEP();
     spy = 0; int ok = !spy_bad && cpu68k.pc == W->pc && at == W->nops && was.cycles - cpu68k.cycles == W->len && same_state() && same_memory();
-    for (int k = 0; k < W->nlog; k++) md.ram[W->log[k].a] = W->log[k].was;
+    for (int k = 0; k < W->nlog; k++) md.ram[WAIT_LOG(W, k).a] = WAIT_LOG(W, k).was;
     W->nlog = nlog; cpu68k = was; return ok;
 }
 // one turn: runs the interpreter, and fills W; as wait_skip()
@@ -85,12 +87,12 @@ static __attribute__((noinline)) int note(void) {
         if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; u32 from = cpu68k.pc;
         regs |= regs_of(cpu68k.pc); STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
         if (from >> 23 & 1 && !spy_bad) {       // a loop in memory: its code belongs to what has to be the same
-            u32 n = cpu68k.pc - from; if (n > 10) n = 6; if (W->nlog + n <= WAIT_LOG) while (n--) spy_ram(from + n, 0); else ram = 1;
+            u32 n = cpu68k.pc - from; if (n > 10) n = 6; if (room(n * 4)) while (n--) spy_ram(from + n, 0); else ram = 1;
         }
         if (spy_bad || cpu68k.cycles <= 0 || md.held || cpu68k.stopped || cpu68k.irq > cpu68k.imask) { spy = 0; return spy_bad ? 0 : -1; }
         if (cpu68k.pc == W->pc) {
             if (same_state()) break;
-            if (++back > 8) { spy = 0; return 0; }
+            if (++back > 12) { spy = 0; return 0; }
             // the first time around only the way in was another one (the flags that an interrupt or the code before left)
             if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = 0; regs = 0x8000; ram = 0; k = -1; }
         }
