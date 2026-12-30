@@ -161,6 +161,7 @@ int main(void) {
     for (int i = 0; i < 65536; i += 4) *(u32 *)(ram + i) = rnd(); memcpy(shadow, ram, 65536);
     for (int i = 0; i < 4096; i++) io[i] = rnd();
     jit_init(1 << 20); jit_map(rom, ROMSZ, ram);
+    for (int w = 2; w < 8; w++) jit_window(w, rom + (w & 1) * 0x80000);     // as peek() has it
     int total = 0, packs = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
         jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8;
@@ -195,6 +196,10 @@ int main(void) {
     // what only the supervisor may do, translated for that mode and then met in user mode (ANDI to SR goes there): it has to raise the exception
     static const u16 priv[][3] = { { 0x46fc, 0x2700 }, { 0x46d8 }, { 0x46c1 }, { 0x007c, 0x700 }, { 0x0a7c, 0x2000 }, { 0x4e60 }, { 0x4e69 }, { 0xc041, 0x46c0 }, { 0xc041, 0x4e61 }, { 0xd041, 0x027c, 0x2700 }, { 0xc041, 0x4e61, 0xd041 }, { 0x4e73 } };
     odds = 0;
+    // an address register loaded with something in the upper byte, now harmless, now not (0x80 to 0xbf)
+    flags = 0;
+    for (int k = 0; k < 40; k++) { u16 *p = (u16 *)(rom + 0x44000 + k * 256); p[0] = 0x2c50; p[1] = 0x1a16; p[2] = 0x4e72; data_cache_hit_writeback(p, 16);
+        for (int again = 0; again < 20; again++) { one((u8 *)p - rom, 2, (u8 *)p - rom + 4); total++; } }
     for (int k = 0; k < sizeof priv / 6; k++) { u16 *p = (u16 *)(rom + 0x48000 + k * 256), n = k == 10 ? 3 : k >= 7 && k < 10 ? 2 : 1; p[0] = 0x027c; p[1] = 0xdfff; for (int i = 0; i < 3; i++) p[2 + i] = priv[k][i] ? priv[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
         for (int again = 0; again < 20; again++) { one((u8 *)(p + 2) - rom, n, (u8 *)p - rom + 10); one((u8 *)p - rom, n + 1, (u8 *)p - rom + 10); total += 2; } }
     debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);
