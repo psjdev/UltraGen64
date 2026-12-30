@@ -57,11 +57,16 @@ two files, and merging it publishes the release. For version `v0.2.5`:
    gets the same ones, before hours go into the run. The check stays red until the next steps are done.
    libdragon has to be in `/opt/libdragon` for that, because its place gets into the ROM.
 2. Run `tests/n64.sh` and `tests/crash.sh`, and play the games with the ROMs from `build/v0.2.5/`. The result is a table with a
-   row for each game; `tools/release.py` says at its top what must be in it.
+   row for each game; `tools/release.py` says at its top what must be in it. The games that the
+   [compatibility page](https://psjdev.github.io/UltraGen64/compatibility) marks as slower are always among them.
 3. `tools/release.py record v0.2.5 TABLE GAMES`, with the folder of the games. It refuses the table if a game has no row or was played
    with other ROMs. Only the counts go into the repository, no list of files.
-4. Write what is new, and the known gaps, into `releases/v0.2.5.md`.
-5. When the check is green, its page shows the text of the release. Merging makes the tag and publishes `ultragen64.z64`, GENBENCH60
+4. Compare every game with the releases before it, over the same play. One that loses at least 1% more pictures, or that many more gaps in the
+   sound, is slower. Look for what the slower ones have in common and repair that for all games, without code for a single one. What is
+   still slower when the version goes out is named in its notes and marked on the compatibility page (`docs/src/data/games.json`),
+   until a later version plays it as well as before.
+5. Write what is new, and the known gaps, into `releases/v0.2.5.md`.
+6. When the check is green, its page shows the text of the release. Merging makes the tag and publishes `ultragen64.z64`, GENBENCH60
    for both consoles, `pack.py` and their sums, with the counts and the list of changes below the notes.
 
 If something in the emulator changes on `main` before the merge, the ROMs differ and the version is refused; start again at 1. Versions
