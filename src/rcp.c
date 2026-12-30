@@ -92,11 +92,12 @@ static inline void claim(u64 **done, const void *p, int n) {
     *done = d;
 }
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
-    u16 rgb[3][64]; int sh = f->any_sh ? 3 : 1, at = 0; const u16 *k = f->change, *n = k + f->nchanges;
+    u16 rgb[3][64] __attribute__((aligned(8))); int sh = f->any_sh ? 3 : 1, at = 0; const u16 *k = f->change, *n = k + f->nchanges;
     if (both) { rcp_wait_rdp(); both = 0; }
     which ^= 1; u64 *q = lists[which], *end = q + LIST - 40; u16 *tl = tluts[which], *tl_end = tl + sizeof tluts[0] / 2 - 200;
     int H = f->height, W = f->h40 ? 320 : 256, y0 = (240 - H) / 2, pal = -1, bg = 0; u32 back = ~0u, top = 0;
     u64 *qc = q, *tc = (u64 *)tl;                                               // how far they are claimed
+    int next = 0; const u8 *more = f->more;                                     // the next stretch of lines (md.h)
     #define C(x) (*q++ = (x))
     #define SYNC() C(0x27ull << 56)
     for (int s = 0; s < sh; s++) for (int i = 0; i < 64; i++) rgb[s][i] = md_rgb[s][IDX(f->pal0[i])];
@@ -131,17 +132,19 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
                 }
                 if (hi >= lo && tl < tl_end) {
                     if (!first) SYNC();
+                    lo &= ~3; hi |= 3;                          // in words of 64 bits
                     claim(&tc, tl, (hi - lo + 4) * sh / 4);
                     for (int s = 0; s < sh; s++) {
                         C(0x3dull << 56 | 2ull << 51 | PhysicalAddr(tl));
                         C(0x35ull << 56 | (u64)(256 + s * 64 + lo) << 32 | 7ull << 24);     // tile 7: this part of the palette
                         C(0x30ull << 56 | 7ull << 24 | (u64)((hi - lo) << 2) << 12);
-                        for (int i = lo; i <= hi; i++) *tl++ = rgb[s][i];
-                        tl = (u16 *)(((u32)tl + 7) & ~7);
+                        typedef u64 __attribute__((may_alias)) four; const four *p = (const four *)&rgb[s][lo], *e = (const four *)&rgb[s][hi + 1]; four *to = (four *)tl;
+                        do { u64 v = *p++; asm("" : "+r"(v)); *to++ = v; } while (p < e);      // (not memcpy(): that would push this function out of the cache)
+                        tl = (u16 *)to;
                     }
                 }
             }
-            while (l < stop && f->line[l].pal == pal && f->line[l].bg == bg) l++;
+            for (;;) { while (next < l) next += more[next] + 1; if (next > l) l = next; if (l >= stop) { l = stop; break; } if (f->line[l].pal != pal || f->line[l].bg != bg) break; l++; }
             C(0x24ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)((y0 + l - 1) << 2) << 32 | (y0 + from) << 2);
             C((u64)(from << 5) << 32 | (4 << 10) << 16 | 1 << 10);
         }

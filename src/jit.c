@@ -2001,9 +2001,23 @@ static s32 line_int_at(int n) { u32 l = vdp.hc_line + vdp.hc + n * (vdp.reg[10] 
 static void over_lines(u32 h, u32 vb) { last_line = h; lines_end = vb; wait_int_at = line_int_at; wait_ints = 0; }
 static void lines_done(void) { wait_int_at = 0; if (wait_ints) vdp.hc_line += vdp.hc + 1 + (wait_ints - 1) * (vdp.reg[10] + 1), vdp.hc = vdp.reg[10]; }
 static int wait_c(u32 pc);
+// Line interrupts that the 68000 doesn't take now only leave a mark, and the waiting goes on over them too, as in jit_bulk_c().
+// (irq: a turn that lets them in is none that can be left out)
+static int wait_masked(u32 pc, u32 vb) {
+    u32 was = md.slice_end, irq = cpu68k.irq; s32 c = cpu68k.cycles += vb - was; md.slice_end = vb; if (vdp.reg[0] & 0x10) cpu68k.irq = 4;
+    int gone = wait_c(pc); if (!gone) cpu68k.pc = pc;
+    if (c == cpu68k.cycles) { cpu68k.cycles -= vb - was; md.slice_end = was; cpu68k.irq = irq; return gone; }
+    if (md.held) return 1;
+    u32 h = jit_x[11], now = vb - cpu68k.cycles, next = vdp.hc_line + vdp.hc;
+    while (next <= h && now >= LINE_AT(next)) vdp.hint = 1, vdp.hc = vdp.reg[10], vdp.hc_line = next + 1, next += 1 + vdp.reg[10];
+    cpu68k.irq = vdp.vint && vdp.reg[1] & 0x20 ? 6 : vdp.hint && vdp.reg[0] & 0x10 ? 4 : 0; u32 end = vdp.reg[0] & 0x10 && next <= h && LINE_AT(next) < vb ? LINE_AT(next) : vb; cpu68k.cycles -= vb - end; md.slice_end = end;
+    return gone || cpu68k.cycles <= 0 || cpu68k.irq > cpu68k.imask;
+}
 // at such a place: 1 if the 68000 isn't there any more
 int jit_wait_c(u32 pc) {
-    u32 vb = jit_x[12]; if (!jit_x[11] || md.slice_end >= vb || cpu68k.imask >= 4 || cpu68k.irq || md.held || md.irq_late || !jit_no_lines()) return wait_c(pc);
+    u32 vb = jit_x[12]; if (!jit_x[11] || md.slice_end >= vb || md.held || md.irq_late) return wait_c(pc);
+    if (cpu68k.imask >= 4) return wait_masked(pc, vb);
+    if (cpu68k.irq || !jit_no_lines()) return wait_c(pc);
     u32 was = md.slice_end; s32 c = cpu68k.cycles += vb - was; md.slice_end = vb; over_lines(jit_x[11], vb);
     int gone = wait_c(pc); lines_done(); if (!gone) cpu68k.pc = pc;
     if (c == cpu68k.cycles) { cpu68k.cycles -= vb - was; md.slice_end = was; return gone; }
@@ -2029,7 +2043,7 @@ static int wait_c(u32 pc) {
     // (but where line interrupts keep it short each time, once is enough for all of them)
     if (c < waits[k].span * 960 && (!known || w->once || !wait_regs(w)) && (short_ones[k] < 60 ? ++short_ones[k] : 0)) return 0;
     short_ones[k] = 0;
-    cpu68k.pc = pc; wait_steps = 0; int v = wait_skip(w);
+    cpu68k.pc = pc; wait_steps = 0; if (!known) w->dead = ~live_at(pc, 2) & fALL; int v = wait_skip(w);
     // A turn on trial takes the interpreter as long as 20 in translated code. Where it keeps being for nothing (a loop that is
     // too long, or works after all), the next trial comes later and later. (Often only the first turn of a picture has something
     // to do.)

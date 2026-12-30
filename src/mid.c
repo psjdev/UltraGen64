@@ -19,6 +19,7 @@ u32 mid_t, mid_from;                    // a DMA's start, and the address it beg
 void mid_begin(void) { before |= vram_dirty; vram_dirty = mid = 0; nkept = 0; }
 void mid_drawn(void) { before = vram_dirty = mid = 0; nkept = 0; }
 u64 mid_all(void) { return before | vram_dirty; }
+int mid_any(void) { return mid != 0; }
 void mid_keep(void *to, const void *from) { u64 *d = to; const u64 *s = from; for (u64 *e = d + 128; d < e; d += 2, s += 2) { CLAIM(d); d[0] = s[0]; d[1] = s[1]; } }
 __attribute__((noinline)) void vram_first(u32 a) {
     u32 k = a >> 10 & 63; vram_dirty |= BIT(k); if (!in_display) return;

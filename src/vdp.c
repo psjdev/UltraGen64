@@ -35,7 +35,7 @@ u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
 static u8 cols_new;         // the column scrolls have changed since they were noted
 void vdp_frame_start(void) {
     mid_begin();
-    frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
+    frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = frame->any_win = frame->any_on = 0; frame->all_on = 255;
     V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = cols_new = 1; in_display = 1;
     frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) & 6) == 6 ? 1 | V->odd << 1 : 0; frame->field = R(12) & 2 ? 1 + V->odd : 0;
 }
@@ -70,7 +70,23 @@ void vdp_catch_up(int upto) {
     t.pal = frame->npals - 1;
     if (t.flags & LF_COLS) { int k = frame->ncols; if (!cols_new) t.cols = k - 1; else { t.cols = k; frame->ncols++; cols_new = 0;
         if (frame->interlace) for (int c = 0; c < 40; c++) frame->cols[k][c] = half(V->vsram[c]); else memcpy(frame->cols[k], V->vsram, 80); } }
+    frame->all_on &= t.flags; frame->any_on |= t.flags;
     int hm = R(11) & 3; u32 va = V->vsram[0], vb = V->vsram[1]; if (frame->interlace) { va = half(va); vb = half(vb); }
+#ifdef N64
+    // The same in words of 64 bits, for as many lines as the window stays as it is: most pictures come here once, for all of theirs.
+    typedef u64 __attribute__((may_alias)) four; four *o = (four *)&frame->line[l]; const u8 *hs = vram + hs_base; u32 low = R(18) & 0x80;
+    while (l < upto) {
+        int e = upto, in = low ? l >= wy : l < wy; if (l < wy && wy < e) e = wy;
+        if (in) t.win0 = 0, t.win1 = cells; else if (R(17) & 0x80) t.win0 = wx, t.win1 = cells; else t.win0 = 0, t.win1 = wx;
+        if (t.win1 > t.win0) frame->any_win = 1;
+        u64 what = ((const four *)&t)[1]; u32 both = wm << 16 | wm;
+        while (l < e) {         // stretches with one scroll value: all, a row of 8, or a single line
+            const u8 *h = hs + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4); int to = hm == 0 ? e : hm == 2 ? (l | 7) + 1 : l + 1; if (to > e) to = e; frame->more[l] = to - l - 1;
+            u32 v = *(const u32 *)h; u64 a = (u64)(((0u - (v & 0xffff0000u)) | (-v & 0xffff)) & both) << 32;
+            do { CLAIM(o); o[0] = a | (u64)((va + l) & 0xffff) << 16 | ((vb + l) & 0xffff); o[1] = what; o += 2; } while (++l < to);
+        }
+    }
+#else
     for (; l < upto; l++) {
         line_t *o = &frame->line[l]; CLAIM(o); *o = t;
         u32 h = hs_base + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4);
@@ -78,7 +94,9 @@ void vdp_catch_up(int upto) {
         o->vs_a = va + l; o->vs_b = vb + l;
         int wv = R(18) & 0x80 ? l >= wy : l < wy;
         if (wv) { o->win0 = 0; o->win1 = cells; } else if (R(17) & 0x80) { o->win0 = wx; o->win1 = cells; } else { o->win0 = 0; o->win1 = wx; }
+        if (o->win1 > o->win0) frame->any_win = 1;
     }
+#endif
 }
 // The sprite list, in the chip's order, for these lines. Games that write it while the picture is shown change it line by
 // line, mostly at sprites that are elsewhere: if the lines before look the same with it, they and these are one group.
