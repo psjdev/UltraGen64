@@ -30,7 +30,7 @@ def tell(name, D):
 
 def by_band(D): return ' '.join('%d:%+.1f' % (MID[i], np.nanmean(D[i])) for i in range(26) if np.isfinite(D[i]).sum() > 50)
 
-def align(a, ra, b, rb, first=3, step=.25, window=1.5, slack=.05):
+def align(a, ra, b, rb, first=6, step=.25, window=1.5, slack=.05):
     """moments of b that belong to a's hundredths of a second. Two emulators don't start together and drift, so the place is looked
     for again every quarter of a second, near the last one. Gives bands of a and of b at those moments, and the offset in seconds."""
     A = bands(a - a.mean(), ra); fine = 400; B = bands(b - b.mean(), rb, np.arange(int(len(b) / rb * fine)) / fine); n = A.shape[1]; at, off = [], []; last = None
