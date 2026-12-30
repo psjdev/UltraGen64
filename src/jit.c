@@ -2152,7 +2152,7 @@ void jit_init(u32 bytes) {
     for (int i = 0; i < nparts; i++) parts[i].base = code_base + part_size / 4 * i, parts[i].end = parts[i].base + part_size / 4, parts[i].first = side / sizeof *blocks * i, parts[i].marks0 = side / 4 * (nparts - 1 - i);
     samples = jit_sample_at = memalign(8192, 8192); jit_code_lo = (u32)code_base; jit_code_hi = (u32)code_end;
     extern void jit_hot_end(void); hot = (u32)jit_hot_end & 0x3fff;
-    jit_flush(); jit_flushes = 0;
+    jit_flush(); jit_flushes = 0; for (int k = 0; k < STOPS; k++) stops[k].pc = 1;       // (empty, not address 0: a game may jump there)
     // jit_leave with a stale mark: at = pc
     extern void jit_stale(void);
     stale_code[0] = 2u << 26 | ((u32)jit_stale >> 2 & 0x3ffffff); stale_code[1] = 0; flush_icache(stale_code, 8);
