@@ -94,7 +94,6 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 
 ## What isn't there
 
-- SSG-EG envelopes (rare)
 - written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
 - patterns rewritten in the middle of the picture
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips

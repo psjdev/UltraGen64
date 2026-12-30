@@ -75,13 +75,16 @@ static void set_tl(int ch, int g) {
     }
     poke(FM_TL + g * 16 + ch * 2, v);
 }
+static struct { u8 at[24], n; struct { s16 level, heard; u8 mode, state, up, key, sl, lost, rate[4]; } o[32]; } ssg;
+#define SSG_ON(o) (ssg.o[o].mode & 8)
 static void set_rates(int ch, int g) {
     int b = ch / 3, r = ch % 3 + g * 4, kc; u32 fb; op_freq(ch, g, &fb, &kc);
     int ks = kc >> (3 - (reg[b][0x50 + r] >> 6)), o = g << 3 | ch;
     int q[4] = { reg[b][0x50 + r] & 31, reg[b][0x60 + r] & 31, reg[b][0x70 + r] & 31, (reg[b][0x80 + r] & 15) << 1 | 1 };
-    for (int s = 0; s < 4; s++) { int v = q[s] ? q[s] * 2 + ks : 0; if (v > 63) v = 63; pokeb(FM_RATE + (s << 5 | o), v); }
+    for (int s = 0; s < 4; s++) { int v = q[s] ? q[s] * 2 + ks : 0; if (v > 63) v = 63; ssg.o[o].rate[s] = v; pokeb(FM_RATE + (s << 5 | o), SSG_ON(o) ? 0 : v); }
     cmd(FMC_RELOAD | o);
 }
+static inline int sl_of(int v) { v >>= 4; return v == 15 ? 62 : v * 2; }
 static void set_alg(int ch) {
     int b = ch / 3, a = reg[b][0xb0 + ch % 3] & 7, f = reg[b][0xb0 + ch % 3] >> 3 & 7; u32 l = ch * 2;
     #define M(at, bits) poke(at + l, (bits) >> a & 1 ? 0xffff : 0)
@@ -93,12 +96,54 @@ static void set_alg(int ch) {
 static void set_pan(int ch) {
     u32 v = reg[ch / 3][0xb4 + ch % 3]; poke(FM_PANL + ch * 2, v & 0x80 ? 0xffff : 0); poke(FM_PANR + ch * 2, v & 0x40 ? 0xffff : 0);
 }
+
+// ---- SSG-EG: envelopes that start over, turn around or stay loud ----
+// Few games use them, so the RSP knows nothing of them: it holds such an operator's level still, and the program follows the
+// envelope here, sample by sample as the chip does, and orders each level that is heard.
+u32 fm_ran;                     // samples made before this frame: the RSP's envelope clock (its third part, FM_EGCNT) goes by them
+static int ssg_inc(int rate, int cnt) {         // what a tick of the envelope clock does at this rate: 0 nothing, else 1 to 4
+    if (rate < 48) { int s = (rate >> 2) + __builtin_ctz(cnt) + 1 & 15; return !rate ? 0 : s == 12 ? 1 : s == 13 ? rate >> 1 & 1 : s == 14 ? rate & 1 : 0; }
+    static const u8 more[4] = { 0, 1, 5, 7 }; int i = (rate >> 2) - 11 + (more[rate & 3] >> (cnt & 3) & 1); return i > 4 ? 4 : i;
+}
+static __attribute__((noinline)) void ssg_run(int n) {
+    int ran = fm_ran + cur, wait = 0, busy = 1;
+    while (n) {
+        int third = ran % 3, cnt = 0; if (!busy) { int k = 2 - third; if (k >= n) { wait += n; break; } wait += k; n -= k; ran += k; third = 2; }
+        if (third == 2) cnt = ran / 3 % 4095 + 1;
+        busy = 0;
+        for (int i = 0; i < ssg.n; i++) {
+            int o = ssg.at[i], l = ssg.o[o].level, was = l, m = ssg.o[o].mode, st = ssg.o[o].state, next = st, key = ssg.o[o].key, up = ssg.o[o].up, again = 0, start = 0, at = (o >> 3) * 16 + (o & 7) * 2;
+            if (l & 0x200) { start = !(m & 3); again = key && !(m & 1); if ((m & 3) == 2) up ^= 1; if ((m & 3) == 3) up = 1; }
+            up &= key; int heard = (up ^ m >> 2) & key ? 512 - l & 0x3ff : l, stay = key && ((m & 7) == 5 || (m & 7) == 3);
+            if (heard != ssg.o[o].heard) { if (wait) cmd(FMC_RUN | wait), wait = 0; poke(FM_LEVEL + at, heard); ssg.o[o].heard = full.on ? -1 : heard; }
+            int rate = ssg.o[o].rate[again ? 0 : st], inc = cnt ? ssg_inc(rate, cnt) : 0;
+            if (again) { next = 0; if (rate >= 62) l = 0; else if (!st && l && inc) l += (int)((u32)~l << inc) >> 5; }
+            else if (!st) { if (!l) next = 1; else if (inc && rate < 62) l += (int)((u32)~l << inc) >> 5; }
+            else {
+                if (st == 1 && l >> 4 == ssg.o[o].sl) next = 2; else if (l < 512 && inc) l += 4 << (inc - 1);
+                if (was & 0x200 && !stay) next = 3, l = 0x3ff;
+            }
+            if (start) { if (wait) cmd(FMC_RUN | wait), wait = 0; poke(FM_PH_HI + at, 0); poke(FM_PH_LO + at, 0); }
+            if (l != was || next != st || up != ssg.o[o].up || start) busy = 1;
+            ssg.o[o].level = l; ssg.o[o].state = next; ssg.o[o].up = up;
+        }
+        wait++; n--; ran++;
+    }
+    if (wait) cmd(FMC_RUN | wait);
+}
+static inline void run(int n) { if (ssg.n) ssg_run(n); else cmd(FMC_RUN | n); }
+static void ssg_list(void) { ssg.n = 0; for (int o = 0; o < 32; o++) if (SSG_ON(o)) ssg.at[ssg.n++] = o; }
 static void dac_run_to(int s);
 static void key(int ch, int bits) {     // bit per group
     int b = ch / 3; if (fm_ncmd > FM_CMDS - 128) is_full(0);     // (all of it or nothing, with a step of the LFO on the way: see catch_up())
     for (int i = 1; i <= 4; i++) {
         int g = i & 3; if (!g && cur < most && (bits ^ keyon[ch]) & 1) dac_run_to(cur + 1);     // S1 hears of it a sample later
         int on = bits >> g & 1, was = keyon[ch] >> g & 1, o = g << 3 | ch; if (on == was) continue;
+        if (SSG_ON(o)) {
+            if (on) { poke(FM_PH_HI + g * 16 + ch * 2, 0); poke(FM_PH_LO + g * 16 + ch * 2, 0); ssg.o[o].state = 0; ssg.o[o].up = 0; if (ssg.o[o].rate[0] >= 62) ssg.o[o].level = 0; }
+            else ssg.o[o].level = ssg.o[o].heard & 0x3ff, ssg.o[o].state = 3;
+            ssg.o[o].key = on; continue;
+        }
         if (on) {
             int kc; u32 fb; op_freq(ch, g, &fb, &kc); int r = ch % 3 + g * 4, ar = reg[b][0x50 + r] & 31;
             int v = ar ? ar * 2 + (kc >> (3 - (reg[b][0x50 + r] >> 6))) : 0;
@@ -122,13 +167,13 @@ static int lfo_left(void) {
 static void dac_run_to(int s) {
     if (s > SND_MAX) s = SND_MAX;
     if (!lfo.en && cur < s) {
-        int n = s - cur, left = lfo_left(); cmd(FMC_RUN | n); cur = s;
+        int n = s - cur, left = lfo_left(); run(n); cur = s;
         if (n >= left) n = (n - left) % lfo_len[lfo.freq], lfo.quo = 0;
         lfo.quo += n;
     }
     while (cur < s) {
         int n = s - cur, left = lfo_left(); if (n > left) n = left;
-        if (n) { cmd(FMC_RUN | n); cur += n; lfo.quo += n; }
+        if (n) { run(n); cur += n; lfo.quo += n; }
         if (n == left) {
             lfo.quo = 0; lfo.cnt = (lfo.cnt + 1) & 127;
             for (int ch = 0; ch < 6; ch++) {
@@ -138,6 +183,14 @@ static void dac_run_to(int s) {
             }
         }
     }
+}
+static __attribute__((noinline)) void ssg_set(int ch, int g, int v) {
+    int o = g << 3 | ch, was = SSG_ON(o), on = v & 8; ssg.o[o].mode = v & 15; if (on == was) return;
+    int key = keyon[ch] >> g & 1;
+    if (on) ssg.o[o].key = key, ssg.o[o].level = 0x3ff, ssg.o[o].heard = -1, ssg.o[o].up = 0, ssg.o[o].state = 3, ssg.o[o].sl = sl_of(reg[ch / 3][0x80 + ch % 3 + g * 4]);     // (in the middle of a tone: from its end on)
+    else poke(FM_LEVEL + g * 16 + ch * 2, ssg.o[o].level), pokeb(FM_STATE + o, key ? ssg.o[o].state : 3);
+    if (full.on) ssg.o[o].lost = !on;
+    ssg_list(); set_rates(ch, g);
 }
 static inline int sample_at(u32 t) { int s = place_of(t) / MCLK_SAMPLE; return s < most ? s : most; }
 
@@ -197,7 +250,8 @@ static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
     case 4: set_tl(ch, g); break;
     case 5: case 7: set_rates(ch, g); break;
     case 6: if ((old ^ v) & 0x80) set_tl(ch, g); if ((old ^ v) & 0x7f) set_rates(ch, g); break;
-    case 8: { int sl = v >> 4; pokeb(FM_SL + (g << 3 | ch), sl == 15 ? 62 : sl * 2); set_rates(ch, g); break; }
+    case 8: { pokeb(FM_SL + (g << 3 | ch), ssg.o[g << 3 | ch].sl = sl_of(v)); set_rates(ch, g); break; }
+    case 9: ssg_set(ch, g, v); break;
     case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
     }
 }
@@ -214,7 +268,7 @@ static void op_off(int ch, int g) { pokeb(FM_STATE + (g << 3 | ch), 3); poke(FM_
 static void fm_init_state(void) {
     if (fm_ncmd > FM_CMDS - 400) is_full(0); if (full.on) full.reset = 1, memset(full.keyon, 0, 6);
     memset(inc_was, 255, sizeof inc_was);
-    memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; addr_latch = bank_latch = 0;
+    memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); memset(&ssg, 0, sizeof ssg); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; addr_latch = bank_latch = 0;
     poke(FM_DACEN + 10, 0);
     for (int ch = 0; ch < 6; ch++) {
         reg[ch / 3][0xb4 + ch % 3] = 0xc0; set_alg(ch); set_pan(ch);
@@ -230,8 +284,10 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
     for (int ch = 0; ch < 6; ch++) {
         set_alg(ch); set_pan(ch);
         for (int g = 0; g < 4; g++) {
-            int sl = reg[ch / 3][0x80 + ch % 3 + g * 4] >> 4; pokeb(FM_SL + (g << 3 | ch), sl == 15 ? 62 : sl * 2);
-            if (full.reset) op_off(ch, g); set_inc(ch, g); set_tl(ch, g); set_rates(ch, g);
+            ssg.o[g << 3 | ch].heard = -1; pokeb(FM_SL + (g << 3 | ch), sl_of(reg[ch / 3][0x80 + ch % 3 + g * 4]));
+            if (full.reset) op_off(ch, g);
+            int o = g << 3 | ch, key = want[ch] >> g & 1; if (ssg.o[o].lost) ssg.o[o].lost = 0, poke(FM_LEVEL + g * 16 + ch * 2, ssg.o[o].level), pokeb(FM_STATE + o, !key ? 3 : ssg.o[o].state == 3 ? 0 : ssg.o[o].state);
+            set_inc(ch, g); set_tl(ch, g); set_rates(ch, g);
         }
     }
     for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
@@ -326,7 +382,7 @@ void snd_reset(void) {
 int snd_frame_end(void) {
     u32 t = LINES * MCLK_LINE; int n = most;
     timers(t); base_t += t; t_next = 0;
-    dac_run_to(n); if (full.on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
+    dac_run_to(n); fm_ran += n; if (full.on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
     return n;
 }
 // on to the next frame; the set just closed stays as it is until the one after
