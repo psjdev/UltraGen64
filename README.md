@@ -21,7 +21,7 @@ share memory. Expect a real console to be slower; by how much is a guess until s
     python3 tools/pack.py ultragen64.z64 GAME.bin GAME.z64
 
 The game goes 2 MB into the file, which is also where N64FlashcartMenu loads games for outside
-emulators. Plain dumps (.bin, .md, .gen) and Super Magic Drive dumps (.smd) work, up to 4 MB. Saves of games with battery memory go into the N64 cartridge's
+emulators. Plain dumps (.bin, .md, .gen) and Super Magic Drive dumps (.smd) work, up to 5 MB. Saves of games with battery memory go into the N64 cartridge's
 32 KB save memory. The Expansion Pak is needed.
 
 Controls: stick or cross pad = pad; B = A, A = B, C-down or R = C, C-left = X, C-up = Y, C-right = Z, L = Mode.
@@ -95,7 +95,6 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 
 ## What isn't there
 
-- written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
 - patterns rewritten at several places of one picture: all of them change at the last of these lines
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
 
