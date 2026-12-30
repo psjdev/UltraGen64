@@ -1,13 +1,18 @@
 | Start-up of the test game: vectors, header, interrupts.
     .section .boot, "ax"
     .long 0x01000000, start
-    .rept 26
-    .long crash
+| exceptions: a page that says which and where (tools.s). The highest byte means nothing to a 68000, but it keeps UltraGen64 from
+| following these addresses before the tools are opened (see HIDDEN in the Makefile)
+    .macro CRASH from, to
+    .set n, \from
+    .rept \to + 1 - \from
+    .long exceptions + 4 * n + 0x1000000
+    .set n, n + 1
     .endr
-    .long hintram, crash, vint, crash       | levels 4 to 7; the line interrupt goes through a jump in RAM, so that a part can bring its own
-    .rept 32
-    .long crash
-    .endr
+    .endm
+    CRASH 2, 27
+    .long hintram, exceptions + 4 * 29 + 0x1000000, vint, exceptions + 4 * 31 + 0x1000000       | levels 4 to 7; the line interrupt goes through a jump in RAM, so that a part can bring its own
+    CRASH 32, 63
     .ascii "SEGA MEGA DRIVE "
     .ascii "(C)TEST 2026.DEC"
     .ascii "GENBENCH60 - SPEED AND PICTURE TEST             "

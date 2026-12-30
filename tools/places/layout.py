@@ -12,7 +12,7 @@ unit = {}
 for line in open(sys.argv[2]):
     name, at, size = line.split()
     unit[name] = int(at, 16) & 0x1fffffff, int(size)
-least = int(sys.argv[3]) if len(sys.argv) > 3 else 3000
+least = int(sys.argv[3]) if len(sys.argv) > 3 else 2000
 fixed, others = [], []
 for line in open(sys.argv[1]):
     name, place, phase, _, visits = line.split()[:5]

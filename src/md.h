@@ -114,7 +114,7 @@ void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
 void md_reset(void);
 u32 md_late(u32 at, u32 end);
 void md_frame(void);                        // one frame; calls md_vblank at its line 224
-extern u8 md_look; void md_looks(void);      // the host wants to see the 68000 once shortly before that
+extern u8 md_look; void md_looks(int h, u32 vb);      // the host wants to see the 68000 once shortly before that
 void md_vblank(void);                       // given by the host: the noted frame is complete
 void md_run68k(s32 cycles);                 // given by the host: translator or interpreter
 
@@ -153,6 +153,7 @@ u32  fm_status(u32 t);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples
 void snd_frame_next(int n);
+void snd_stretch(s32 t);
 // FM synthesis in C, the model for the RSP's
 void fmref_reset(void);
 void fmref_run(s16 *stereo, int n);

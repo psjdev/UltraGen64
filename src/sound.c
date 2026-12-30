@@ -14,6 +14,9 @@ static u8 reg[2][256], addr_latch; static int bank_latch;
 static u8 keyon[6]; static u8 fn_latch[2], fn3_latch;
 static int cur;                 // samples already ordered this frame
 static u32 frac;                // master clocks the frame's start lies behind sample 0
+static s32 more, slope;         // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 65536ths of the time
+static int most = SND_MAX - 1;  // samples of this frame
+static inline u32 place_of(u32 t) { return t + ((s32)t * slope >> 16) + frac; }        // where a time of the frame lies in its sound, from sample 0
 static int dac_at; static s16 dac_v;
 static struct { u32 cnt, quo; int en, freq; } lfo; static int lfo_at;
 static u64 ta_start, tb_start, base_t; static u8 t_run, t_flag; // timers; base_t is the frame's start
@@ -84,7 +87,7 @@ static void dac_run_to(int s);
 static void key(int ch, int bits) {     // bit per group
     int b = ch / 3;
     for (int i = 1; i <= 4; i++) {
-        int g = i & 3; if (!g && cur < 880 && (bits ^ keyon[ch]) & 1) dac_run_to(cur + 1);     // S1 hears of it a sample later
+        int g = i & 3; if (!g && cur < most && (bits ^ keyon[ch]) & 1) dac_run_to(cur + 1);     // S1 hears of it a sample later
         int on = bits >> g & 1, was = keyon[ch] >> g & 1, o = g << 3 | ch; if (on == was) continue;
         if (on) {
             int kc; u32 fb; op_freq(ch, g, &fb, &kc); int r = ch % 3 + g * 4, ar = reg[b][0x50 + r] & 31;
@@ -115,7 +118,7 @@ static void dac_run_to(int s) {
         }
     }
 }
-static inline int sample_at(u32 t) { int s = (t + frac) / MCLK_SAMPLE; return s < SND_MAX ? s : SND_MAX - 1; }
+static inline int sample_at(u32 t) { int s = place_of(t) / MCLK_SAMPLE; return s < most ? s : most; }
 
 static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3))) * MCLK_SAMPLE; }
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
@@ -256,7 +259,8 @@ static void psg_run(s32 t) {
     psg_t += n * TICK;
 }
 void psg_write(u32 t, u32 v) {
-    t += frac; psg_run(t);
+    // The 68000 may have waited for the Z80's bus until long after the end; snd_frame_next() carries over three samples.
+    t = place_of(t); u32 last = (most + 2) * MCLK_SAMPLE - 1; if (t > last) t = last; psg_run(t);
     int r = v & 0x80 ? (psg.latch = v >> 4 & 7) : psg.latch, c = r >> 1;
     if (r & 1) { psg.vol[c] = v & 15; psg_level(c, psg_t > (s32)t ? psg_t : (s32)t); }
     else if (c == 3) { psg.noise = v & 7; psg.lfsr = 0x8000; }
@@ -282,17 +286,23 @@ static void psg_out(int n) {       // and the DAC's last value from dac_at on; p
 void snd_reset(void) {
     memset(&psg, 0, sizeof psg); for (int i = 0; i < 4; i++) { psg.vol[i] = 15; psg.left[i] = 1; } psg.lfsr = 0x8000;
     memset(psgbuf, 0, sizeof psgbuf); memset(psg_amp, 0, sizeof psg_amp); psg_t = 0; psg_sum = 0;
-    cur = dac_at = fm_ncmd = 0; frac = 0; base_t = 0; fm_init_state();
+    cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
 }
 int snd_frame_end(void) {
-    u32 t = LINES * MCLK_LINE; int n = (t + frac) / MCLK_SAMPLE;
+    u32 t = LINES * MCLK_LINE; int n = most;
     timers(t); base_t += t; t_next = 0;
     dac_run_to(n); cmd(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
     return n;
 }
 // on to the next frame; the set just closed stays as it is until the one after
 void snd_frame_next(int n) {
-    psgbuf[0] = psgbuf[n]; psgbuf[n] = psgbuf[n + 1] = 0;       // a step's rest may lie past the end; psg_out() has emptied the others
-    psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE - n * MCLK_SAMPLE;
+    for (int i = 0; i < 3; i++) psgbuf[i] = psgbuf[n + i], psgbuf[n + i] = 0;       // steps and their rests may lie past the end; psg_out() has emptied the others
+    psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE + more - n * MCLK_SAMPLE; more = slope = 0; most = (LINES * MCLK_LINE + frac) / MCLK_SAMPLE;
     cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
+}
+// The next frame's sound gets longer by so many master clocks (or shorter), evenly from its start to its end: put in at one
+// place they would hold the DAC's value there and roughen voices and drums. The number of samples is even, because the N64
+// plays two at a time and would leave the last one out; what is over goes on to the frame after.
+void snd_stretch(s32 t) {
+    more = t; slope = t * 65536 / (s32)(LINES * MCLK_LINE); most = (LINES * MCLK_LINE + more + frac) / MCLK_SAMPLE & ~1; if (most > SND_MAX - 2) most = SND_MAX - 2;
 }

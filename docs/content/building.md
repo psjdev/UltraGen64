@@ -18,7 +18,7 @@ The test game in `bench/` is already built, as `bench/bench.bin`. `bench/Makefil
 
 ## Without an N64 toolchain
 
-Much of the emulator can be worked on with nothing but gcc. This builds it for the PC and checks 5,200 pictures and their sound:
+Much of the emulator can be worked on with nothing but gcc and Python 3. This builds it for the PC and checks 14,700 pictures and their sound:
 
 ```bash
 tests/pc.sh
@@ -53,7 +53,6 @@ flowchart LR
   B --> C{Checks pass?}:::cpu
   C -->|no| A
   C -->|yes| D[Merged as<br/>one commit]:::rdp
-  D --> E[Release tag<br/>with the ROM]:::rdp
 ```
 
 Three rules hold for every change:
@@ -63,3 +62,18 @@ Three rules hold for every change:
 - **Speed must not cost picture or sound.** A change for speed comes with numbers from before and after. A change that is meant to look or sound different says what a real console does, and how that is known.
 
 `CONTRIBUTING.md` in the repository has the details.
+
+## Releases
+
+A release is published by merging a pull request, and only after the whole library of games has been played with that very ROM. The games aren't on GitHub, so the two are tied together by the ROM's checksum:
+
+```mermaid title="The way of a release"
+flowchart LR
+  A[ROM built with<br/>its version in it]:::ext --> B[Whole library<br/>played with it]:::ext
+  B --> C[Pull request with<br/>counts and checksum]:::ext
+  C --> D{GitHub builds the<br/>same ROM?}:::cpu
+  D -->|no| A
+  D -->|yes| E[Merged: tag<br/>and release]:::rdp
+```
+
+Every ROM can be built again from its tag, bit for bit, with the same compiler and libdragon in `/opt/libdragon`. In the source archives of a release, which know nothing of the tag, name the version: `make RELEASE=v0.2.5 ultragen64.z64`.

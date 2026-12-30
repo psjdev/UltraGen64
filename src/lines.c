@@ -1,8 +1,11 @@
 // The shown lines of a picture, for games that take an interrupt on many of them (md_lines in md.c says the same in few
-// words). All that lies between two pieces of translated code is here in one place, for the instruction cache.
+// words). Most line interrupts don't even come here: jit_line in jit_entry.S does those that are nothing special.
 #include "md.h"
 #include "jit.h"
 #define C (&cpu68k)
+_Static_assert(__builtin_offsetof(vdp_t, vint) == 245 && __builtin_offsetof(vdp_t, hint) == 246 && __builtin_offsetof(vdp_t, hc) == 248 && __builtin_offsetof(vdp_t, hc_line) == 252
+    && __builtin_offsetof(md_t, slice_end) == 72 && __builtin_offsetof(md_t, held) == 76 && __builtin_offsetof(md_t, per_clk) == 80 && __builtin_offsetof(md_t, irq_late) == 120, "jit_line has these");
+extern void jit_lines(void *code, int last, u32 blank);
 #define IRQ() (vdp.vint && vdp.reg[1] & 0x20 ? 6 : vdp.hint && vdp.reg[0] & 0x10 ? 4 : 0)
 void md_lines(int h, u32 vb) {
     for (;;) {
@@ -18,13 +21,13 @@ void md_lines(int h, u32 vb) {
                 u32 a = C->r[15] - 6; if (!C->super || a << 8 < 0xe0000000u || a & 1 || (a & 0xffff) > 0xfffa) goto slow;
                 u16 *p = (u16 *)(jit_ram + (a & 0xffff)); p[0] = m68k_sr(); p[1] = pc >> 16; p[2] = pc;
                 C->r[15] = a; C->trace = 0; C->imask = l; if (l == 6) vdp.vint = 0; else vdp.hint = 0;
-                C->irq = IRQ(); C->cycles -= 56; C->pc = pc = ((const u32 *)jit_rom)[24 + l];
+                DEBUG_INT(l) C->irq = IRQ(); C->cycles -= 56; C->pc = pc = ((const u32 *)jit_rom)[24 + l];
             }
             struct jit_ent *e = &jit_table[pc >> 1 & 0x3fff];
             if (e->pc != pc) goto slow;
-            jit_enter(e->code);
+            jit_x[14] = ((const u32 *)jit_rom)[28]; jit_lines(e->code, h, vb); end = md.slice_end;
             if (C->cycles > 0) { at = end - md.held - C->cycles; continue; }     // (rte with the next interrupt waiting already)
-            if (0) slow: jit_go();
+            if (0) slow: jit_go(), end = md.slice_end;
             if (!md.held) break;                // else it stopped early: go on with what changed
             at = end - md.held - C->cycles; md.held = 0; C->cycles = 0; md.slice_end = at;
         } while (!(vdp.reg[0] & 0x10) && at < end);

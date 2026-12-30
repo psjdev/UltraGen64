@@ -23,8 +23,14 @@ These games started without trouble in the automatic tests, so more games may ha
 | Changes within a line | effects that change a colour or register in the middle of a line show from the next one |
 | Tiles rewritten in the middle of the picture | a few special effects |
 | SSG-EG envelopes of the FM chip | rare |
-| PAL timing | European games may run at the wrong speed |
+| 50 pictures a second on an old TV | European games run at their own 50 pictures a second on every console; an old NTSC TV may not be able to show that |
 | Saves on flash chips | rare |
+| Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 and the self-check of GENBENCH60 |
+| "Queue full" of the video chip, after many quick writes | hardly anybody |
+| The exception for an access to an odd address | programs with a mistake, and some copy protections |
+| The exact length of the sound processor's interrupt: a very short routine for it runs five times in a picture, four times on a Genesis | hardly anybody |
+
+The last four were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
 
 ## Written, not tested yet
 

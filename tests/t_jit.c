@@ -18,8 +18,8 @@ static void put(u32 a, u8 v) {
     *p = v;
 }
 static u8 peek(u32 a) { a &= 0xffffff; return a >= 0xe00000 ? ram[a & 0xffff] : a >= 0x400000 ? io[a & 0xfff] : rom[a & (ROMSZ - 1)]; }
-u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { return peek(a) << 8 | peek(a + 1); }
-void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { put(a, v >> 8); put(a + 1, v); }
+u32 bus_r8(u32 a) { return peek(a); } u32 bus_r16(u32 a) { a &= ~1; return peek(a) << 8 | peek(a + 1); }
+void bus_w8(u32 a, u32 v) { put(a, v); } void bus_w16(u32 a, u32 v) { a &= ~1; put(a, v >> 8); put(a + 1, v); }
 void bus_irq_ack(int l) {}
 u32 vdp_wait(u32 mask, u32 ago) { return 0; }
 u32 vdp_asks(u32 pc) { return 0; }
@@ -30,7 +30,8 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
-extern u8 jit_wary; extern void jit_enter(void *); extern void *jit_lookup(u32);
+vdp_t vdp; s32 (*wait_int_at)(int); int wait_ints, wait_changed;
+extern u8 jit_wary; void jit_old(u32); extern void jit_enter(void *); extern void *jit_lookup(u32); void jit_next(void), jit_forget(int);
 
 static int ealen(int ea, int sz) { int m = ea >> 3 & 7; return m < 5 ? 0 : m < 7 ? 1 : (ea & 7) == 1 ? 2 : (ea & 7) == 4 ? (sz == 2 ? 2 : 1) : 1; }
 static void ea_ext(u16 **p, int ea, int sz) {
@@ -122,12 +123,13 @@ static int gen(u16 **pp, int seq, u16 *end) {
 ok: (void)bytep; *pp = p; return 1;
 }
 
-static int fails, flags;        // flags: address registers start with something in the upper byte
+static int fails, flags, odds;  // flags: address registers start with something in the upper byte. odds: A0 is odd
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
     for (int i = 0; i < 8; i++) st.r[i] = i < 4 ? (rnd() & 3 ? rnd() : (rnd() & 1 ? 0 : 0x7fff7f80 + (rnd() & 0xff))) : (u32)(s32)((s16)rnd() >> 5 & ~1);
     for (int i = 0; i < 8; i++) st.r[8 + i] = i == 4 ? 0x40000 + (rnd() & 0x3fffe) : i == 5 ? 0xc02000 + (rnd() & 0x1ffe) : (rnd() & 1 ? 0xffff0000 : 0x00ff0000) + 0x4000 + (rnd() & 0x7ffe);
     jit_wary = flags; if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
+    st.r[8] |= odds;
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
     for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 480) for (int q = 0; q < 2; q++) for (int z = 1; z <= 6; z++) put(s[q] - z, peek(s[q] - z));     // a trap writes there past the log
@@ -160,6 +162,7 @@ int main(void) {
     for (int i = 0; i < 65536; i += 4) *(u32 *)(ram + i) = rnd(); memcpy(shadow, ram, 65536);
     for (int i = 0; i < 4096; i++) io[i] = rnd();
     jit_init(1 << 20); jit_map(rom, ROMSZ, ram);
+    for (int w = 2; w < 8; w++) jit_window(w, rom + (w & 1) * 0x80000);     // as peek() has it
     int total = 0, packs = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
         jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8;
@@ -174,16 +177,32 @@ int main(void) {
             for (int again = 0; again < 2 && seq; again++) { one((u8 *)s - rom, n, (u8 *)end - rom); total++; }
             if (seq && n > 4) { int k = 1 + rnd() % (n - 4); one((u8 *)at[k] - rom, n - k, (u8 *)end - rom); total++; }
             p = end + 4;
+            // translated code is thrown away a part at a time: what is left has to do without it
+            static int turn; if (!(++turn % 150)) jit_next(); if (turn % 170 == 80) jit_forget(1);
             // the last ones, as if they were what a game does most: they move, and then have to do the same as before
             static struct { u32 pc, n, end; } last[12]; static int nl; last[nl].pc = (u8 *)s - rom; last[nl].n = n; last[nl++].end = (u8 *)end - rom;
             if (nl == 12) {
                 static int k; nl = 0; if (k++ % 12) continue;
-                jit_look_around(1000000); jit_look_around(0); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
+                jit_look_around(1000000); jit_look_around(0); jit_old(last[k & 3].pc); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
                 packs += jit_pack();
-                for (int again = 0; again < 3; again++) for (int i = 0; i < 12; i++) { one(last[i].pc, last[i].n, last[i].end); total++; }
+                for (int again = 0; again < 4; again++) for (int i = 0; i < 12; i++) { if (again > 1 && i % (k % 7 + 3) == 2) if (k % 5) jit_next(); else jit_forget(1); one(last[i].pc, last[i].n, last[i].end); total++; }
             }
         }
     }
+    // words at an odd address: a Genesis would stop the program there, this has to go on like the interpreter. Fixed, by a register, read, written
+    static const u16 odd[][3] = { { 0x3038, 1 }, { 0x3010 }, { 0x3028, 0x20 }, { 0x3080 }, { 0x31c0, 0x9001 }, { 0xd050 }, { 0x4a50 }, { 0x3018, 0x3218, 0x3418 }, { 0x3100, 0x3101 }, { 0x3039, 0xff, 0x9001 }, { 0x3039, 0xc0, 1 } };
+    jit_flush(); odds = 1;
+    for (int k = 0; k < sizeof odd / 6; k++) { u16 *p = (u16 *)(rom + 0x40000 + k * 256), n = k == 7 ? 3 : k == 8 ? 2 : 1; for (int i = 0; i < 3; i++) p[i] = odd[k][i] || (i == 1 && !k) ? odd[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
+        for (int again = 0; again < 20; again++) { one((u8 *)p - rom, n, (u8 *)p - rom + 6); total++; } }
+    // what only the supervisor may do, translated for that mode and then met in user mode (ANDI to SR goes there): it has to raise the exception
+    static const u16 priv[][3] = { { 0x46fc, 0x2700 }, { 0x46d8 }, { 0x46c1 }, { 0x007c, 0x700 }, { 0x0a7c, 0x2000 }, { 0x4e60 }, { 0x4e69 }, { 0xc041, 0x46c0 }, { 0xc041, 0x4e61 }, { 0xd041, 0x027c, 0x2700 }, { 0xc041, 0x4e61, 0xd041 }, { 0x4e73 } };
+    odds = 0;
+    // an address register loaded with something in the upper byte, now harmless, now not (0x80 to 0xbf)
+    flags = 0;
+    for (int k = 0; k < 40; k++) { u16 *p = (u16 *)(rom + 0x44000 + k * 256); p[0] = 0x2c50; p[1] = 0x1a16; p[2] = 0x4e72; data_cache_hit_writeback(p, 16);
+        for (int again = 0; again < 20; again++) { one((u8 *)p - rom, 2, (u8 *)p - rom + 4); total++; } }
+    for (int k = 0; k < sizeof priv / 6; k++) { u16 *p = (u16 *)(rom + 0x48000 + k * 256), n = k == 10 ? 3 : k >= 7 && k < 10 ? 2 : 1; p[0] = 0x027c; p[1] = 0xdfff; for (int i = 0; i < 3; i++) p[2 + i] = priv[k][i] ? priv[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
+        for (int again = 0; again < 20; again++) { one((u8 *)(p + 2) - rom, n, (u8 *)p - rom + 10); one((u8 *)p - rom, n + 1, (u8 *)p - rom + 10); total += 2; } }
     debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);
     debugf("DONE\n");
     while (1) {}

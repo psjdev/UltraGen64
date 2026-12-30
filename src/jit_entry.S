@@ -50,6 +50,10 @@
 #define FX    (CTX + 0x50)
 #define PC    (CTX + 0x54)
 #define CYC   (CTX + 0x58)
+#define SUPER (CTX + 0x60)
+#define TRACE (CTX + 0x61)
+#define IMASK (CTX + 0x62)
+#define IRQ   (CTX + 0x64)
 #define X     (CTX + 0x80)      /* the slow path's own words */
 #define zero $0
 #define X_ADDR (X + 0)
@@ -63,6 +67,22 @@
 #define X_RET  (X + 32)
 #define X_CSP  (X + 36)
 #define X_LATE (X + 40)
+#define X_LINES (X + 44)        /* the last line that counts for line interrupts, 0: jit_line is not to be used */
+#define X_BLANK (X + 48)        /* the 68000 clock at which the lines are over */
+#define X_WANT  (X + 52)        /* jit_want_flush, jit_one_step */
+#define X_HPC   (X + 56)        /* where the program takes line interrupts */
+#define X_LINE  (X + 60)
+#define VDP_REG0  0
+#define VDP_REG1  1
+#define VDP_REG10 10
+#define VDP_VINT  245
+#define VDP_HINT  246
+#define VDP_HC    248
+#define VDP_LINE  252
+#define MD_END    72
+#define MD_HELD   76
+#define MD_CLK    80
+#define MD_LATE   120
 
     .section .bss.jitframe, "aw", @nobits
     .balign 16
@@ -99,15 +119,19 @@ jit_x:
     lw fp, CYC(sp)
     .endm
 
-# void jit_enter(void *code)
-    .globl jit_enter
+# void jit_enter(void *code), void jit_lines(void *code, int last, u32 blank): with jit_line for line interrupts
+    .globl jit_enter, jit_lines
 jit_enter:
+    li a1, 0
+jit_lines:
     addiu sp, sp, -96
     sd s0, 0(sp);  sd s1, 8(sp);  sd s2, 16(sp); sd s3, 24(sp)
     sd s4, 32(sp); sd s5, 40(sp); sd s6, 48(sp); sd s7, 56(sp)
     sd fp, 64(sp); sd ra, 72(sp); sd gp, 80(sp)
     la v1, jit_frame
     sw sp, X_CSP(v1)
+    sw a1, X_LINES(v1)
+    sw a2, X_BLANK(v1)
     move sp, v1
     move v0, a0
     LOAD68
@@ -118,7 +142,11 @@ jit_enter:
 # leave with the 68000 pc in at
     .globl jit_leave
 jit_leave:
+    lw v0, X_LINES(sp)
+    beqz v0, jit_leave_nopc
     sw AT, PC(sp)
+    j jit_line
+    nop
     .globl jit_leave_nopc
 jit_leave_nopc:
     SAVE68
@@ -214,11 +242,147 @@ jit_wait:
     jr ra
     nop
 
+# As the clocks run out, or an interrupt may come in again: the next line interrupt, without leaving, as md_lines() in
+# lines.c would do it. Whatever is not just that goes there. at = the 68000's pc, also stored; v0 = X_LINES
+    .section .text.jit_line, "ax", @progbits
+    .weak vdp                # (the tests of the translator alone have none)
+    .globl jit_line
+jit_line:
+    lui v1, %hi(md)
+    lw a0, %lo(md + MD_HELD)(v1)
+    lhu ra, X_WANT(sp)
+    or a0, a0, ra
+    lw v1, %lo(md + MD_END)(v1)
+    andi AT, AT, 1
+    or a0, a0, AT
+    lw ra, SUPER(sp)                # and TRACE, IMASK, STOPPED: 1, 0, 0 to 7, 0
+    lui AT, 0x0100
+    xor ra, ra, AT
+    sltiu ra, ra, 0x800
+    xori ra, ra, 1
+    or a0, a0, ra
+    addiu ra, t7, -6
+    lui AT, 0xe000
+    sll ra, ra, 8
+    sltu ra, ra, AT                 # the stack: in the memory, at an even place, all of it
+    or a0, a0, ra
+    andi AT, t7, 1
+    or a0, a0, AT
+    andi AT, t7, 0xffff
+    sltiu AT, AT, 6
+    or a0, a0, AT
+    bnez a0, 9f
+    lui a0, %hi(vdp)
+    addiu a0, a0, %lo(vdp)
+    lbu AT, VDP_VINT(a0)
+    beqz AT, 1f
+    lbu ra, VDP_REG1(a0)
+    andi ra, ra, 0x20
+    bnez ra, 9f
+1:  lw ra, IRQ(sp)
+    beqz ra, 2f
+    lui AT, %hi(md + MD_LATE)
+    lw AT, %lo(md + MD_LATE)(AT)
+    bnez AT, 9f
+    nop
+2:  blez fp, 3f
+    lbu AT, IMASK(sp)
+    sltu AT, AT, ra
+    beqz AT, 9f
+    lbu ra, VDP_HINT(a0)
+    beqz ra, 9f
+    lbu ra, VDP_REG0(a0)
+    andi ra, ra, 0x10
+    bnez ra, 5f
+    nop
+9:  j jit_leave_nopc
+    nop
+3:  subu v1, v1, fp                 # now
+    lw AT, X_BLANK(sp)
+    sltu AT, v1, AT
+    beqz AT, 9b
+    lbu ra, VDP_REG0(a0)
+    andi ra, ra, 0x10
+    beqz ra, 9b
+    lw AT, VDP_HC(a0)               # the counter begins anew after this line; the one that it comes to an end on next
+    lw ra, VDP_LINE(a0)
+    addu ra, ra, AT
+    slt AT, v0, ra
+    bnez AT, 9b
+    lbu AT, VDP_REG10(a0)
+    addiu ra, ra, 1
+    sw ra, X_LINE(sp)
+    addu AT, AT, ra
+    slt ra, v0, AT
+    bnez ra, 4f
+    lw v0, X_BLANK(sp)
+    li ra, 3420 << 10               # its time, by TO_68K
+    multu AT, ra
+    mflo AT
+    li ra, (3420 - 2690) << 10
+    subu AT, AT, ra
+    lui ra, %hi(md + MD_CLK)
+    lw ra, %lo(md + MD_CLK)(ra)
+    multu AT, ra
+    mfhi AT
+    srl AT, AT, 12
+    sltu ra, v1, AT
+    beqz ra, 9b                     # that late already
+    sltu ra, AT, v0
+    beqz ra, 4f
+    nop
+    move v0, AT
+4:  lui ra, %hi(md)
+    sw v0, %lo(md + MD_END)(ra)
+    subu fp, v0, v1
+    lw AT, X_LINE(sp)
+    lbu ra, VDP_REG10(a0)
+    sw AT, VDP_LINE(a0)
+    sw ra, VDP_HC(a0)
+    lbu v0, IMASK(sp)
+    sltiu v0, v0, 4
+    li ra, 1
+    bnez v0, 5f
+    li v0, 4
+    sb ra, VDP_HINT(a0)             # it has to wait
+    sw v0, IRQ(sp)
+    j jit_jump
+    lw AT, PC(sp)
+5:  sb zero, VDP_HINT(a0);          .ifdef DEBUG; lui v0, %hi(debug_ints); lw v1, %lo(debug_ints)(v0); addiu v1, v1, 1; sw v1, %lo(debug_ints)(v0); .endif
+    sw zero, IRQ(sp)
+    lbu v1, IMASK(sp)               # the status register, as jit_getsr
+    sll v0, a3, 4
+    sll v1, v1, 8
+    or v1, v1, v0
+    ori v1, v1, 0x2000
+    srl v0, t8, 31
+    sll v0, v0, 3
+    or v1, v1, v0
+    sltiu v0, t9, 1
+    sll v0, v0, 2
+    or v1, v1, v0
+    srl v0, a2, 31
+    sll v0, v0, 1
+    or v1, v1, v0
+    or v1, v1, a1
+    lui v0, %hi(jit_ram)
+    lw v0, %lo(jit_ram)(v0)
+    addiu t7, t7, -6
+    andi AT, t7, 0xffff
+    addu v0, v0, AT
+    lw AT, PC(sp)
+    sh v1, 0(v0)
+    srl v1, AT, 16
+    sh v1, 2(v0)
+    sh AT, 4(v0)
+    li v1, 4
+    sb v1, IMASK(sp)
+    lw AT, X_HPC(sp)
+    addiu fp, fp, -56
+    j jit_jump
+    sw AT, PC(sp)
+    .section .text.jit_sr, "ax", @progbits
 # the status register: from at (v1: an interrupt may come in now, or anything else that C has to look at), and to at
-#define SUPER (CTX + 0x60)
-#define TRACE (CTX + 0x61)
-#define IMASK (CTX + 0x62)
-#define IRQ   (CTX + 0x64)
     .globl jit_setsr, jit_getsr, jit_rte
 jit_setsr:
     lbu v0, SUPER(sp)
@@ -242,16 +406,8 @@ jit_setsr:
     srl a3, a3, 4
     jr ra
     sltu v1, v0, v1
-2:  sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal m68k_set_sr
-    move a0, AT
-    lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    jr ra
-    li v1, 1
+2:  j jit_setsr_c
+    nop
 jit_getsr:
     lbu v0, TRACE(sp)
     lbu v1, SUPER(sp)
@@ -276,6 +432,31 @@ jit_getsr:
     or AT, AT, a1
 # rarely needed: not in the part of the instruction cache that is kept free (see src/hot.txt)
     .section .text.jit_cold, "ax", @progbits
+jit_setsr_c:
+    lbu v0, SUPER(sp)
+    beqz v0, jit_user
+    sw ra, X_RET(sp)
+    SAVE68
+    SAVET
+    jal m68k_set_sr
+    move a0, AT
+    lw ra, X_RET(sp)
+    LOAD68
+    LOADT
+    jr ra
+    li v1, 1
+# not allowed in user mode: ra = where it was called from
+    .globl jit_user
+jit_user:
+    SAVE68
+    SAVET
+    move a0, ra
+    jal jit_user_c
+    nop
+    LOAD68
+    LOADT
+    j jit_leave_nopc
+    nop
     .globl jit_setccr
 jit_setccr:
     andi a1, AT, 1
@@ -289,6 +470,7 @@ jit_setccr:
     jr ra
     srl a3, a3, 4
 
+    .section .text.jit_div, "ax", @progbits
 # DIVU and DIVS: v1 / v0 to v1 (as it was if the result is too big), the flags and the time; v0: 1 if by zero
     .globl jit_divu, jit_divs, jit_div0
     .macro ONES q                   # the time is shorter by two for each one in the upper 15 bits of the result
@@ -417,7 +599,7 @@ jit_div0:                           # at = the next instruction
     LOADT
     j jit_leave_nopc
     nop
-    .section .text.jit_entry, "ax", @progbits
+    .section .text.jit_sr, "ax", @progbits
 # RTE, at = its address
 jit_rte:
     sw AT, PC(sp)
@@ -448,13 +630,13 @@ jit_rte:
     addiu t7, t7, 6
     jal jit_setsr
     addiu fp, fp, -20
-    bnez v1, jit_leave_nopc
+    bnez v1, 4f
     lw AT, PC(sp)
     j jit_jump
     nop
 3:  jal jit_interp
     nop
-    j jit_leave_nopc
+4:  j jit_leave_nopc
     nop
 
 # after a turn of a loop that writes to the video chip: at = what it does (bulk.c)
@@ -501,6 +683,7 @@ jit_idle:
     jr ra
     nop
 
+    .section .text.jit_slow, "ax", @progbits
 # A place that once met a chip may later work on the 68000's memory (an unpacker used for both): that goes first.
 # In: at, v0, v1 are saved, at = the address. \odd: bits that must be 0, \last: the most the low half may be.
     .macro TRY_RAM odd, last, ld, st
@@ -653,7 +836,6 @@ jit_s_sw:
     FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
     FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
 
-    .section .text.jit_cold, "ax", @progbits
     .macro QUIET                    # a write to the cartridge's ROM: nothing happens (cart_quiet in cart.c)
     lw v0, X_ADDR(sp)
     lui AT, %hi(cart_quiet)
@@ -675,6 +857,7 @@ jit_s_sw:
     lw fp, CYC(sp)
 1:  srl v1, v1, 20
     .endm
+    .section .text.jit_cold, "ax", @progbits
 # a write to the video chip had to wait and few clocks are left: queue_put() has the call come back here instead
     .globl fast_late
 fast_late:
@@ -706,6 +889,7 @@ jit_stop_late:
     move fp, v1
 1:  jr v0
     nop
+    .section .text.jit_cart, "ax", @progbits
 jit_sb_cart:
     QUIET
     addiu v1, v1, -2                # an EEPROM?
@@ -714,7 +898,9 @@ jit_sb_cart:
     nop
     jal fast_csb
     addiu a0, sp, X_ADDR
-    bnez v0, fast_out
+    beqz v0, 1f
+    nop
+    j fast_out
     nop
 1:  lui AT, %hi(jit_c_sb)
     j slow_in
@@ -726,7 +912,9 @@ jit_sh_cart:
     addiu a0, sp, X_ADDR
     jal fast_bus
     li a1, 8
-    bnez v0, fast_out
+    beqz v0, 1f
+    nop
+    j fast_out
     nop
 1:
     lui AT, %hi(jit_c_sh)
@@ -755,34 +943,35 @@ jit_vec_tlb:
     nop
     nop
     eret
-1:  la k0, inthandler
+1:  la k0, crash_entry      # (crash_entry.S)
     jr k0
     nop
 jit_vec_tlb_end:
 
-# copied to 0x80000180: a write to a page that is read-only (ROM), or a page marked as empty (nothing at that
-# place of the cartridge), else libdragon's handler
+# copied to 0x80000180: a write to a page that is read-only (ROM), a page marked as empty (nothing at that place of the
+# cartridge), a word at an odd address, an interrupt for libdragon's handler, or a crash
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
     andi k1, k0, 0x807c
     xori k1, k1, 0x8000
-    beqz k1, 2f
+    beqz k1, 3f
     andi k0, k0, 0x7c
+    beqz k0, 2f             # an interrupt
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     or k0, k0, k1
     beqz k0, 1f
     lui k0, 0x8000
     jr k0
     nop
-1:  la k0, inthandler
-    jr k0
+1:  j crash_entry           # (crash_entry.S)
     nop
-2:  la k0, jit_sampler
-    jr k0
+2:  j inthandler
+    move k1, zero           # wakes SLEEP()
+3:  j jit_sampler
     nop
 jit_vec_gen_end:
 # The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
@@ -806,7 +995,7 @@ jit_sampler:
     addu k0, k0, k1
     mtc0 k0, $11             # COMPARE
     nop
-    nop
+    move k1, zero           # wakes SLEEP()
     eret
 
 # The same two for a cartridge that is only partly in memory (pages.c). The first: a piece that is there goes into the
@@ -867,25 +1056,24 @@ jit_vec_gen_page:
     mfc0 k0, C0_CAUSE
     andi k1, k0, 0x807c
     xori k1, k1, 0x8000
-    beqz k1, 3f
+    beqz k1, 4f
     andi k0, k0, 0x7c
+    beqz k0, 2f             # an interrupt
     addiu k0, k0, -48
-    beqz k0, 2f
+    beqz k0, 3f
     addiu k0, k0, 44
-    sltiu k0, k0, 12
+    sltiu k0, k0, 20
     beqz k0, 1f
     nop
-    la k0, jit_page_fault
-    jr k0
+    j jit_page_fault
     nop
-1:  la k0, inthandler
-    jr k0
+1:  j crash_entry
     nop
-2:  la k0, jit_vec_tlb
-    jr k0
+2:  j inthandler
+    move k1, zero           # wakes SLEEP()
+3:  j jit_vec_tlb
     nop
-3:  la k0, jit_sampler
-    jr k0
+4:  j jit_sampler
     nop
 jit_vec_gen_page_end:
 jit_page_fault:
@@ -1021,9 +1209,11 @@ queue_wait:
     sw v0, %lo(cpu68k+88)(AT)
     multu a0, v1
     slti AT, v0, 256
-    bnez AT, queue_wait_late
+    beqz AT, 1f             # (a jump: the cold section may be too far away for a branch)
     mflo v0
-    srl v0, v0, 10
+    j queue_wait_late
+    nop
+1:  srl v0, v0, 10
     jr ra
     addu v0, v0, a1
     .section .text.jit_cold, "ax", @progbits

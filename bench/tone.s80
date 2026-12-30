@@ -1,0 +1,67 @@
+; Sound driver of the tools: a steady 440 Hz from the DAC, and chip writes handed over by the 68000.
+; 0x1f00: how many writes wait (the 68000 sets it when the list is complete), 0x1f01: 0x1e = sine on the DAC, 0x1d = silence.
+; List at 0x1c00: three bytes each: port (0 or 2, the FM chip's parts), register, value
+    .org 0
+    di
+    ld sp, 0x1fe0
+    ld hl, 0x1d00           ; a page of silence, and one of a sine in 32 steps
+    ld de, 0x1d01
+    ld bc, 0xff
+    ld (hl), 0x80
+    ldir
+    ld de, 0x1e00
+2:  ld hl, sine
+    ld bc, 32
+    ldir
+    ld a, d
+    cp 0x1f
+    jr nz, 2b
+    xor a
+    ld (0x1f00), a
+    ld a, 0x1d
+    ld (0x1f01), a
+    ld ix, 0x4000
+    ld de, 0x4001
+    ld l, 0
+; 254 clocks a round: 3,579,545 / 254 / 32 = 440.4 Hz
+main:
+    ld a, (0x1f01)          ; 13
+    ld h, a                 ; 4
+    ld (ix+0), 0x2a         ; 19
+    ld a, (hl)              ; 7
+    ld (de), a              ; 7
+    inc l                   ; 4
+    ld a, (0x1f00)          ; 13
+    or a                    ; 4
+    jr nz, writes           ; 7
+    ld b, 11                ; 7
+1:  djnz 1b                 ; 11 * 13 - 5 = 138
+    ld a, (0x1f00)          ; 13
+    inc bc                  ; 6
+    jr main                 ; 12
+writes:
+    ld b, a
+    push hl
+    ld hl, 0x1c00
+3:  ld e, (hl)
+    inc hl
+    ld a, (hl)
+    inc hl
+    ld (de), a
+    inc e
+    ld a, (hl)
+    inc hl
+    ld (de), a
+    push bc
+    ld b, 6
+4:  djnz 4b
+    pop bc
+    djnz 3b
+    xor a
+    ld (0x1f00), a
+    pop hl
+    ld de, 0x4001
+    jr main
+sine:
+    .byte 128, 147, 165, 183, 198, 211, 220, 226, 228, 226, 220, 211, 198, 183, 165, 147
+    .byte 128, 109, 91, 73, 58, 45, 36, 30, 28, 30, 36, 45, 58, 73, 91, 109

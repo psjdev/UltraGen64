@@ -1,0 +1,25 @@
+; The sound processor reads the cartridge through its window: the sum of the first 256 bytes of a bank (its number at 0x1ff0), kept at 0x1000
+    .org 0
+    di
+    ld hl, (0x1ff0)
+    ld de, 0x6000
+    ld b, 9
+1:  ld a, l
+    ld (de), a
+    srl h
+    rr l
+    djnz 1b
+    ld de, 0x8000
+    ld hl, 0
+    ld b, 0
+    ld c, 0
+2:  ld a, (de)
+    inc e
+    add a, l
+    ld l, a
+    ld a, h
+    adc a, 0
+    ld h, a
+    djnz 2b
+    ld (0x1000), hl
+3:  jr 3b

@@ -8,7 +8,7 @@ md_t md;
 
 #ifdef N64
 void z80_poked(u32 a); void z80_flush(void); extern const u8 *z_bankp;  // z80jit.c
-extern u32 jit_x[];
+#include "jit.h"
 #else
 #define z80_poked(a)
 #define z80_flush()
@@ -23,8 +23,9 @@ void z80_sync(u32 t) {
     if (md.z80_bus || md.z80_reset) { md.z80_t = t; return; }
     s32 n = (t - md.z80_t) / 15; if (n <= 0) return;
     // the clock starts at the target, so that hooks can tell the time from what is left
+    // (z80_lim is only touched when it is needed: it shares a place in the data cache with the stack of the fault handler)
     u32 w = !md.lockstep && md.dma_until > md.z80_t; md.z80_t += n * 15; if (w) z80_lim = (s32)(md.z80_t - md.dma_until) / 15;
-    z80_run(n); md.z80_t -= z80.cycles * 15; z80_lim = Z80_NOLIM;    // cycles is 0 or below
+    z80_run(n); md.z80_t -= z80.cycles * 15; if (w) z80_lim = Z80_NOLIM;    // cycles is 0 or below
 }
 static inline u32 z80_now(void) { return md.z80_t - z80.cycles * 15; }
 
@@ -101,7 +102,7 @@ static u32 z80_area_r(u32 a) {
     return 0xff;
 }
 #ifdef N64
-#define POKE(a, v) do { if (z80_ram[a] != (u8)(v)) { z80_ram[a] = (v); if (z80_ram[(a) + 0x2000]) z80_poked(a); } } while (0)     // (the marks lie behind the RAM, see z80jit.c)
+#define POKE(a, v) do { if (z80_ram[a] != (u8)(v)) { z80_ram[a] = (v); if (z80_ram[(a) + 0x3000]) z80_poked(a); } } while (0)     // (the marks lie behind the RAM, see z80jit.c)
 #else
 #define POKE(a, v) (z80_ram[a] = (v))
 #endif
@@ -121,7 +122,7 @@ u32 md_code(u32 pc) {           // a word of the program, without any traces
 static __attribute__((noinline)) u32 last_word(void) {
     if (md.stepping == 2) return md.seen;       // a read done again by wait.c
 #ifdef N64
-    if (!md.stepping) return ((u32 *)(jit_x[8] & ~63))[14];       // in translated code: put there by jit_do_fault() (jit_x[8]: where the call came from)
+    if (!md.stepping) return seen_word();
 #endif
     return md_code(cpu68k.pc);
 }
@@ -268,12 +269,12 @@ __attribute__((weak)) void md_lines(int h, u32 vb) {
         run_to(to);
     }
 }
-u8 md_look; __attribute__((weak)) void md_looks(void) {}
+u8 md_look; __attribute__((weak)) void md_looks(int h, u32 vb) {} __attribute__((weak)) int jit_no_lines(void) { return 0; }
 static __attribute__((noinline, cold)) void look(int h, u32 vb) {
     md_look = 0; md_lines(h, vb - 5000); u32 at = pos68(), end = vb;
-    if (vdp.reg[0] & 0x10 && vdp.hc_line + vdp.hc <= h) { u32 t = AT68((vdp.hc_line + vdp.hc) * MCLK_LINE - (MCLK_LINE - X_COUNT)); if (t < end) end = t; }
+    if (vdp.reg[0] & 0x10 && !jit_no_lines() && vdp.hc_line + vdp.hc <= h) { u32 t = AT68((vdp.hc_line + vdp.hc) * MCLK_LINE - (MCLK_LINE - X_COUNT)); if (t < end) end = t; }
     if (at >= end || md.irq_late) return;
-    md.held = 0; md.slice_end = end; cpu68k.cycles = end - at; cpu68k.irq = vdp_irq(); md_looks();
+    md.held = 0; md.slice_end = end; cpu68k.cycles = end - at; cpu68k.irq = vdp_irq(); md_looks(h, vb);
 }
 void md_frame(void) {
     vdp_frame_start();

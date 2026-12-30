@@ -10,36 +10,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: tests/no_games.sh
       - run: tests/pc.sh
+      - run: tests/release.sh
   n64:
     name: build for the N64
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      N64_INST: /opt/libdragon
-      LIBDRAGON: 39d0d6096130836a65710da6730290701d060272     # of its preview branch
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: kept
-        with: { path: /tmp/libdragon.tar, key: "libdragon-${{ env.LIBDRAGON }}-1" }
-      - name: libdragon and its compiler
-        if: steps.kept.outputs.cache-hit != 'true'
-        run: |
-          curl -sSfL -o /tmp/gcc.deb https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-x86_64.deb
-          sudo dpkg -i /tmp/gcc.deb && sudo chown -R "$USER" $N64_INST
-          sudo apt-get update -q && sudo apt-get install -yq libpng-dev
-          git clone -q --filter=blob:none https://github.com/DragonMinded/libdragon /tmp/libdragon
-          cd /tmp/libdragon && git checkout -q $LIBDRAGON
-          make -j$(nproc) install && make -j$(nproc) tools-install
-          tar cf /tmp/libdragon.tar -C /opt libdragon
-      - if: steps.kept.outputs.cache-hit == 'true'
-        run: sudo tar xf /tmp/libdragon.tar -C /opt
-      - run: make -j$(nproc) ultragen64.z64 t_md.z64
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/libdragon
+      - run: make -j$(nproc) ultragen64.z64 debug.z64 t_md.z64
       - run: python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: UltraGen64
           path: |

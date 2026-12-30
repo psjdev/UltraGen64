@@ -15,12 +15,13 @@ enum { T0 = 8, T1, T2, T3, T4, T5, A1 = 5, A2 = 6, RA_ = 31, A = 16, F = 17, BC,
 static u32 *cp, *base, *end;
 #include "mips.h"
 
-// The Z80's RAM, its marks and the flag tables, all within reach of one register
-struct { u8 ram[0x2000], mark[0x2000], sz[256], szp[256]; } z_mem __attribute__((aligned(16), section(".bss.place.z")));
+// The Z80's RAM, its marks and the flag tables, all within reach of one register. A byte and its mark must not lie a multiple of
+// 8 KB apart: they would push each other out of the data cache.
+struct { u8 ram[0x2000], sz[256], szp[256], none[0xe00], mark[0x2000]; } z_mem __attribute__((aligned(16), section(".bss.place.z")));
 extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
-#define MARK 0x2000
-#define SZT  0x4000
-#define SZPT 0x4100
+#define MARK 0x3000
+#define SZT  0x2000
+#define SZPT 0x2100
 void *z_table[0x2000]; const u8 *z_bankp;
 extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
@@ -572,7 +573,7 @@ void *zc_stepend(void) {     // block copies go on until they are done
         }
     do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.pc.w == pc && z80.cycles > 0 && !z80.halted);
     z80_stop = 0; pc = z80.pc.w;
-    return z80.cycles > 0 && !z80.halted && !z80.irq && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
+    return z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
 }
 u32 fm_wait(u32 t);
 void zc_idle(s32 c, u32 r, int fm) {
@@ -594,10 +595,13 @@ void z80_run(s32 n) {
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc] < z_cold) {
             cold[pc]++; u32 q;
-            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !z80.irq && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
             z80_stop = 0; if (z80.cycles <= 0) return;
-            pc = z80.pc.w; if (z80.halted || z80.ei_wait || z80.irq || pc >= 0x2000) continue;
+            pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x2000) continue;
         }
         if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z80_interp(); return; }
     }
 }
+
+// For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
+asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = end");

@@ -12,13 +12,21 @@ void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so lon
 void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
 extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];   // by the address' bits 1-14
-extern u8 jit_want_flush, jit_one_step; extern u8 *jit_ram; extern const u8 *jit_rom;
+extern u32 jit_x[16];         // words that jit_entry.S has at hand
+// The word behind the instruction that reads a chip, for the bits that nothing drives. jit_x[8] is where the call came from. A
+// place that was made for a chip has the word behind the call, in an instruction that does nothing (load() in jit.c); the
+// others were made by jit_do_fault(), which keeps it at the end.
+#define SEEN 0x34000000u
+static inline u32 seen_word(void) { u32 *at = (u32 *)jit_x[8]; return at[-1] >> 16 == SEEN >> 16 ? at[-1] : ((u32 *)(jit_x[8] & ~63))[14]; }
+#define jit_want_flush (((u8 *)jit_x)[52])      // before the next stretch: forget all translated code, do one instruction alone
+#define jit_one_step (((u8 *)jit_x)[53])
+extern u8 *jit_ram; extern const u8 *jit_rom;
 void jit_run(s32 cycles);          // cpu68k.cycles counts down from here
 extern int jit_max_insns;          // block length limit (tests set 1)
 extern u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
 extern int jit_step_ops[16];
 u32 jit_code_used(void);
-void jit_interp_c(void); void jit_wait_sample(void);
+void jit_interp_c(void); void jit_wait_sample(void); void jit_wait_soon(void);
 // a cartridge that is only partly in memory (pages.c)
 #define ROM_VA 0x55800000        // as good as no game has something in the upper byte that looks like this
 #define ROM_MOST 0x800000
@@ -32,3 +40,13 @@ struct late { u32 ra, gen, pc; void *o; int k, at, sum, rest; }; extern struct l
 
 const u8 *jit_window_at(u32 a);            // the cartridge's byte there, up to the end of its 512 KB; 0: none
 extern u8 *jit_ram;
+
+// what debug.z64 adds (src/debug.c); here, so that the other ROMs stay the same to the last byte, line numbers and all
+#ifdef DEBUG
+extern u32 debug_ints; void debug_picture(u32 no, u32 used, int late, int store, const u32 *count, u8 *ram);
+#define DEBUG_INT(l) if (l != 6) debug_ints++;
+#define DEBUG_PICTURE(...) debug_picture(__VA_ARGS__);
+#else
+#define DEBUG_INT(l)
+#define DEBUG_PICTURE(...)
+#endif

@@ -10,6 +10,10 @@ build/
 *.32x
 *.srm
 !bench/bench.bin
+!tests/sprites/marks.bin
+!tests/sprites/waits.bin
+!tests/sprites/empty.bin
+!tests/sprites/zero.bin
 
 # notes and settings of coding assistants stay on your own machine
 CLAUDE.md
