@@ -673,6 +673,7 @@ jit_row:
     move AT, v0
 
 # the end of a turn of a loop that waits for a chip: at = the chip's address, v0 = clocks a turn, v1 = bits it looks at
+    .section .text.jit_idle, "ax", @progbits
     .globl jit_idle
 jit_idle:
     sw ra, X_RET(sp)
@@ -1428,3 +1429,17 @@ queue_wait_late:
     lw v0, 16(sp)
     jr ra
     addiu sp, sp, 32
+    .section .text.jit_cold, "ax", @progbits
+# the same where a branch may have left something out: with clocks left too it goes on from there
+    .globl jit_stop_early
+jit_stop_early:
+    SAVET
+    jal jit_unlate
+    nop
+    LOADT
+    lui AT, %hi(jit_stop_pc)
+    lw AT, %lo(jit_stop_pc)(AT)
+    lui v1, %hi(jit_late_cyc)
+    lw v1, %lo(jit_late_cyc)(v1)
+    j jit_leave
+    subu fp, fp, v1
