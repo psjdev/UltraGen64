@@ -1957,8 +1957,25 @@ static void again_later(block_t *b) {
     u32 *old = b->code, *save = cp, *t = new_thunk(old); cp = t; li(AT, b->pc); jmp(jit_leave_stale_entry()); nop(); t[15] = (u32)(old + 1); cp = save; flush_icache(t, 64);
     old[0] = 2u << 26 | ((u32)t >> 2 & 0x3ffffff); old[1] = 0; flush_icache(old, 8);
 }
+// Some games let the video chip interrupt them at each line for nothing, or leave that on: what the interrupt leads to is
+// only an RTE. A waiting loop that takes longer than a line goes on over them (see wait.c).
+#define LINE_AT(l) TO_68K((l) * MCLK_LINE - (MCLK_LINE - X_COUNT))
+int jit_no_lines(void) { u32 to = ((const u32 *)rom)[28]; return vdp.reg[0] & 0x10 && !vdp.hint && !(to & 1) && to < 0x400000 && code16(to) == 0x4e73; }
+static u32 last_line, lines_end;
+static s32 line_int_at(int n) { u32 l = vdp.hc_line + vdp.hc + n * (vdp.reg[10] + 1); return l > last_line ? -1 << 30 : (s32)(lines_end - LINE_AT(l)); }
+static void over_lines(u32 h, u32 vb) { last_line = h; lines_end = vb; wait_int_at = line_int_at; wait_ints = 0; }
+static void lines_done(void) { wait_int_at = 0; if (wait_ints) vdp.hc_line += vdp.hc + 1 + (wait_ints - 1) * (vdp.reg[10] + 1), vdp.hc = vdp.reg[10]; }
+static int wait_c(u32 pc);
 // at such a place: 1 if the 68000 isn't there any more
 int jit_wait_c(u32 pc) {
+    u32 vb = jit_x[12]; if (!jit_x[11] || md.slice_end >= vb || cpu68k.imask >= 4 || cpu68k.irq || md.held || md.irq_late || !jit_no_lines()) return wait_c(pc);
+    u32 was = md.slice_end; s32 c = cpu68k.cycles += vb - was; md.slice_end = vb; over_lines(jit_x[11], vb);
+    int gone = wait_c(pc); lines_done(); if (!gone) cpu68k.pc = pc;
+    if (c == cpu68k.cycles) { cpu68k.cycles -= vb - was; md.slice_end = was; return gone; }
+    u32 l = vdp.hc_line + vdp.hc, end = md.held || l > jit_x[11] || LINE_AT(l) >= vb ? vb : LINE_AT(l); cpu68k.cycles -= md.slice_end - end; md.slice_end = end;
+    return gone || cpu68k.cycles <= 0;
+}
+static int wait_c(u32 pc) {
     static u32 r[16], was; int k = wait_no(pc); s32 c = cpu68k.cycles; if (k == nwaits) return 0;
     int slot = k % TURNS; wait_t *w = &turn[slot < 6 ? slot : slot + 2].w;      // (6 and 7 would push cpu68k and what lies beside it out of the cache)
     int known = w->pc == pc && w->len;
@@ -1977,9 +1994,10 @@ int jit_wait_c(u32 pc) {
     if (c < waits[k].span * 960 && (!known || w->once || !wait_regs(w))) return 0;
     cpu68k.pc = pc; wait_steps = 0; int v = wait_skip(w);
     // A turn on trial takes the interpreter as long as 20 in translated code. Where it keeps being for nothing (a loop that is
-    // too long, or works after all), the next trial comes later and later.
+    // too long, or works after all), the next trial comes later and later. (Often only the first turn of a picture has something
+    // to do.)
     if (v > 0) { if (c - cpu68k.cycles > wait_steps * 80) waits[k].fails = 0; }
-    else if (!v) { waits[k].rest = 100 << waits[k].fails; if (waits[k].fails < 6) waits[k].fails++; }
+    else if (!v) { waits[k].rest = wait_changed && wait_int_at && waits[k].fails < 3 ? 1 : 100 << waits[k].fails; if (waits[k].fails < 6) waits[k].fails++; }
     else if (waits[k].fails) waits[k].rest = 50 << waits[k].fails;
     if (v > 0 && w->len) waits[k].span = w->len / 32;
     waits[k].worth += c - cpu68k.cycles; if (waits[k].worth > 300000) waits[k].worth = 300000;
@@ -1992,8 +2010,8 @@ void jit_wait_sample(void) {
     u32 pc = cpu68k.pc; md_look = 0;
     if (look_rest) look_rest--; else if (nwaits < WAITS && KNOWN(pc) != (u8)(pc >> 11 | 1)) md_look = 1;
 }
-void md_looks(void) {
-    static u32 tr[WAIT_STEPS][2]; static wait_t w; wait_trace = tr; w.len = 0; int v = wait_skip(&w), n = wait_steps; wait_trace = 0;
+void md_looks(int h, u32 vb) {
+    static u32 tr[WAIT_STEPS][2]; static wait_t w; wait_trace = tr; w.len = 0; if (jit_no_lines()) over_lines(h, vb); else wait_ints = 0; int v = wait_skip(&w), n = wait_steps; wait_trace = 0; lines_done();
     if (v <= 0) { int quick = !v && spy_bad && n < 10; look_rest = quick ? 4 : 4 << look_fails; if (look_fails < 4 && !quick) look_fails++; return; }      // (one that cost nothing doesn't count: a wait for a line, say)
     look_fails = 0; u32 top = 0, best = 0; for (int k = 0; k < n; k++) { KNOWN(tr[k][0]) = tr[k][0] >> 11 | 1; if (tr[k][1] > top) top = tr[k][1]; }
     for (int k = 0; k < n; k++) {

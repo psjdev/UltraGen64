@@ -27,7 +27,7 @@ void md_lines(int h, u32 vb) {
             if (e->pc != pc) goto slow;
             jit_x[14] = ((const u32 *)jit_rom)[28]; jit_lines(e->code, h, vb); end = md.slice_end;
             if (C->cycles > 0) { at = end - md.held - C->cycles; continue; }     // (rte with the next interrupt waiting already)
-            if (0) slow: jit_go();
+            if (0) slow: jit_go(), end = md.slice_end;
             if (!md.held) break;                // else it stopped early: go on with what changed
             at = end - md.held - C->cycles; md.held = 0; C->cycles = 0; md.slice_end = at;
         } while (!(vdp.reg[0] & 0x10) && at < end);
