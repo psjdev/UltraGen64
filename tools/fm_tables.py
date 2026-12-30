@@ -20,7 +20,8 @@ rows = [[m(r, c) for r in range(64)] for c in [1, 3] + [1 << t for t in range(1,
 d = sys.argv[1]
 def carr(t, n, a, dim=''): return 'static const %s %s[%s] = {%s};\n' % (t, n, dim, ','.join(map(str, a)))
 with open(d + '/fm_tables.h', 'w') as f:
-    f.write('// made by tools/fm_tables.py\n#define FM_GAIN 14\n' + carr('u16', 'fm_logsin', logsin, 512) + carr('u16', 'fm_exp', exp, 256))
+    # the loudest that never wraps on the RSP: six full voices are 6 * 260 * 20 = 31200, and the tone generator is added with a limit
+    f.write('// made by tools/fm_tables.py\n#define FM_GAIN 20\n' + carr('u16', 'fm_logsin', logsin, 512) + carr('u16', 'fm_exp', exp, 256))
     f.write('static const u8 fm_egrow[14][64] = {%s};\n' % ','.join('{%s}' % ','.join(map(str, r)) for r in rows))
 with open(d + '/fm_tables.inc', 'w') as f:
     def dump(n, kind, a):
