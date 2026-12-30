@@ -62,25 +62,38 @@ The table is from 29 December 2026, shortly before version 0.2.5. It shows the s
 
 ## Games
 
-A robot played 365 game files for 33 seconds each in ares, about 2,000 pictures, and counted lost pictures and gaps in the sound. 103 files were played with version 0.2.5 itself, the other 262 with a build from just before it.
+A robot played 102 game files with version 0.2.6 for 33 seconds each in ares, about 2,000 pictures, and counted lost pictures and gaps in the sound. 42 of them are the hardest and the best-known games, the others were picked at random.
 
 | In 33 seconds | Files |
 |---|---:|
-| no picture lost, no gap in the sound | 245 |
-| fewer than 1% of the pictures lost | 97 |
-| 1% or more lost | 22 |
-| didn't start: a damaged copy, which Genesis Plus GX doesn't start either | 1 |
+| no picture lost, no gap in the sound | 58 |
+| fewer than 1% of the pictures lost | 30 |
+| 1% or more lost | 11 |
+| didn't start: old or damaged copies, which Genesis Plus GX doesn't start either | 3 |
 
-Two of the 22 say little about the emulator: a damaged copy of Hook, and Virtua Racing, whose extra chip is missing here. The worst of the others was The Lawnmower Man, with 12% lost. The hardest games of the library are among the 365, so they aren't an average. A robot pressing buttons doesn't get far into a game either, and later scenes can be harder.
+The hardest games of the library are among the 102, so they aren't an average. A robot pressing buttons doesn't get far into a game either, and later scenes can be harder.
+
+### From release to release
+
+What makes one game faster can make another one slower, so each release is compared with the ones before it over the same play. 0.2.6 against 0.2.5:
+
+| | 0.2.5 | 0.2.6 |
+|---|---:|---:|
+| the 42 hard and well-known games, 33 seconds each: lost pictures | 637 | 516 |
+| the same: gaps in the sound | 364 | 247 |
+| 60 games picked at random, 17 seconds each: lost pictures | 133 | 567 |
+| the same: gaps in the sound | 111 | 547 |
+
+Four of the 102 games are marked as slower: The King of Fighters '98 (unlicensed), which alone lost 395 pictures instead of 39, Burning Force, NHL 97 and NBA Live 97. Two are marked as faster, Duke Nukem 3D and The Lawnmower Man. A game counts as slower when it loses at least 1% more of its pictures, or that many more gaps in the sound, than with any earlier release. It stays marked until a release plays it as well as before.
 
 Still to come, before any game is called ready:
 
-- all other games, which only have a shorter test of an older version
+- all other games, which were last played with an older version
 - longer play without a crash
 - the same in gopher64
 - a real console
 
-The [compatibility](/compatibility) page has the result of each game.
+The [compatibility](/compatibility) page has the result of each game, release by release.
 
 ## Accuracy
 

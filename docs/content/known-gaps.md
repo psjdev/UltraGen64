@@ -4,13 +4,14 @@ description: Known problems, what is missing, and what is written but untested.
 
 # Known gaps
 
-UltraGen64 is in development, and 0.2.5 is an early version. This is what is known to be wrong or missing in it, as of 30 December 2026. Single games are on the [compatibility](/compatibility) page.
+UltraGen64 is in development, and 0.2.6 is an early version. This is what is known to be wrong or missing in it, as of 30 December 2026. Single games are on the [compatibility](/compatibility) page.
 
 ## Problems
 
 | What | Where it was seen |
 |---|---|
-| Lost pictures, mostly with short gaps in the sound | 119 of the 365 game files played for 33 seconds in ares. 22 of them lost 1% of their pictures or more |
+| Lost pictures, mostly with short gaps in the sound | 41 of the 102 game files played for 33 seconds in ares with 0.2.6. 11 of them lost 1% of their pictures or more |
+| Slower than with 0.2.5 | The King of Fighters '98 (unlicensed), Burning Force, NHL 97 and NBA Live 97. The [compatibility](/compatibility) page marks games that a release made slower |
 | Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. Causes were found and fixed in 0.2.4, but nobody has played these games there again yet |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is open |
 
