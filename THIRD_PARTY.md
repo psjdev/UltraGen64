@@ -12,6 +12,7 @@ except for the following.
 
 The ROMs contain [libdragon](https://github.com/DragonMinded/libdragon), which is in the public domain (Unlicense).
 
-Tests compare with [Nuked-MD and Nuked-OPN2](https://github.com/nukeykt) and
-[Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX). None of their code is in here. Where a timing was measured on
+Tests compare with [Nuked-MD, Nuked-OPN2 and Nuked-PSG](https://github.com/nukeykt) and
+[Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX). None of their code is in here; `tests/sound.sh` fetches it.
+The loudness of the tone generator's 16 steps in `src/sound.c` follows Nuked-PSG's figures. Where a timing was measured on
 Nuked-MD, the program that measures it is in `tests/beam`.

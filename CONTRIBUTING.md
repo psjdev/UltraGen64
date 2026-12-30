@@ -32,6 +32,7 @@ A branch is named after what it does, in a few words with hyphens, behind one of
 | `tests/pc.sh` | 5,200 pictures of the test game's tour and 9,500 of its tools, with their sound, on the PC build, against `tests/golden` | gcc, Python 3 |
 | `tests/n64.sh` | the N64 build against the PC build, and 120,000 random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | the screen after a crash: 16 ways to crash, and what its log says | libdragon, ares, Xvfb |
+| `tests/sound.sh GAME.bin` | a game's sound against models of the Genesis' sound chips, by loudness and frequencies; for every change to sound | gcc, Python 3 with numpy; ares for the N64 build |
 | `tests/no_games.sh` | no cartridge images in the repository | |
 | `tests/release.sh` | that `tools/release.py` refuses a version that isn't complete | Python 3 |
 | `tools/prof.sh` | where the time of a frame goes, by function | ares with `tools/ares.patch` |
