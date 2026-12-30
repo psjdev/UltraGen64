@@ -3,18 +3,20 @@ import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import diagrams from './src/plugins/diagrams.mjs';
 
-const REPO = 'https://github.com/psjdev/ultragen64';
-// Links to the repository lead nowhere for visitors as long as it is private. Set this once it is public.
-const REPO_IS_PUBLIC = false;
+const REPO = 'https://github.com/psjdev/UltraGen64';
+// Links to the repository lead nowhere for visitors as long as it is private. .github/workflows/docs.yml says when it is public.
+const REPO_IS_PUBLIC = process.env.REPO_IS_PUBLIC === 'true';
 
-const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;     // set by Vercel
+// Where the site will be: docs.yml sets SITE_URL for GitHub Pages, where it lies in a folder; Vercel sets the other one.
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const site = new URL(process.env.SITE_URL || (host ? `https://${host}/` : 'http://localhost:3000/'));
 
 const config: Config = {
   title: 'UltraGen64',
   tagline: "A Genesis emulator written for the Nintendo 64's own chips",
   favicon: 'img/logo.svg',
-  url: host ? `https://${host}` : 'http://localhost:3000',
-  baseUrl: '/',
+  url: site.origin,
+  baseUrl: site.pathname,
   future: {v4: true, faster: false},
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',

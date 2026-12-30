@@ -34,6 +34,8 @@ pnpm install
 pnpm start
 ```
 
+GitHub builds the site for every change to it, and publishes it on GitHub Pages from `main` (`.github/workflows/docs.yml`). It can also be hosted elsewhere: `SITE_URL` names the address, with the folder if there is one.
+
 Diagrams are [Mermaid](https://mermaid.js.org/) text in the pages. [Pele](https://pele.run/) draws them while the site is built, so a page contains plain SVG. Every diagram needs a title, and a mistake in one stops the build:
 
 ````md
