@@ -1,5 +1,6 @@
-// The boards of unlicensed cartridges: chips that answer with a number, so that a plain copy of the ROM is noticed, and
-// ones that show another part of the ROM at address 0. What each does was read from the programs that use it.
+// What isn't as SEGA sold it: files with a wrong checksum, and the boards of unlicensed cartridges, with chips that answer
+// with a number, so that a plain copy of the ROM is noticed, or that show another part of the ROM at address 0. What each
+// board does was read from the programs that use it.
 #include <string.h>
 #include <stdlib.h>
 #include "md.h"
@@ -29,7 +30,23 @@ static __attribute__((cold, noinline)) void trade(u32 at, u32 n) {
     for (u32 i = 0; i < n; i += 4096) { u8 *p = md_rom_at(md.rom + i), *q = md_rom_at(md.rom + at + i); memcpy(b, p, 4096); memcpy(p, q, 4096); memcpy(q, b, 4096); }
     free(b);
 }
+// The header's checksum, where only that is wrong: many games add up their ROM and stop when it doesn't fit. 0x100 off is
+// one changed byte; 4A20 was written there by some tool, into many games. Any other wrong sum stays: those who change a game
+// often make it expect one.
+static __attribute__((cold, noinline)) void mend(void) {
+    u32 end = mdcart_end(md.rom) + 1, s = 0; if (md.rom_size > 0x200000 || end > md.rom_size || end < 0x400 || end & 3) return;
+    for (const u32 *p = (const u32 *)(md.rom + 0x200), *e = (const u32 *)(md.rom + end); p < e; p++) {
+        u32 v = *p;
+        #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        v = __builtin_bswap32(v);
+        #endif
+        s += v + (v >> 16);
+    }
+    u16 head = md.rom[0x18e] << 8 | md.rom[0x18f], sum = s; if (head == sum || (head != 0x4a20 && head != (u16)(sum + 0x100))) return;
+    u8 *at = md_rom_at(md.rom + 0x18e); at[0] = sum >> 8; at[1] = sum;
+}
 int copy_init(void) {
+    mend();
     const u8 *r = md.rom; kind = PLAIN; copy = 0; free(under); under = 0; shown = 0;
     #define L32(o) (r[o] << 24 | r[(o) + 1] << 16 | r[(o) + 2] << 8 | r[(o) + 3])
     for (u32 i = 0; i < sizeof copies / sizeof *copies; i++) {
