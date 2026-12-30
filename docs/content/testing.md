@@ -14,7 +14,7 @@ flowchart LR
   P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::ext
 ```
 
-These comparisons show whether pictures and sound are computed right. They don't show whether they arrive in time on an N64: crackling, an uneven pace and crashes in longer play need tests of their own, which are still to come.
+These comparisons show whether pictures and sound are computed right. They don't show whether they arrive in time on an N64. For that, a robot plays games in ares while lost pictures and gaps in the sound are counted, see [results](results.md#games). Longer play, and the same in gopher64, are still to come.
 
 ## Two builds of one emulator
 

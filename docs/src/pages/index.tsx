@@ -66,8 +66,8 @@ export default function Home(): ReactNode {
           <div>
             <h2>Where it stands</h2>
             <p>
-            <strong>UltraGen64 is in development and not ready for release.</strong> Most games start, but sound can crackle
-            and games can lag or crash. It has not been run on a real console yet. See{' '}
+            <strong>UltraGen64 is in development, and no game is ready yet.</strong> Most games start, and many lose nothing in a
+            short test. Demanding ones still lose pictures and sound. It has not been run on a real console yet. See{' '}
             <Link to="/compatibility">what each game does so far</Link>, <Link to="/docs/results">the measurements</Link> or{' '}
             <Link to="/docs/known-gaps">what is missing</Link>.
           </p>

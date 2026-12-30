@@ -6,11 +6,11 @@ description: What has been measured so far, and what the measurements leave out.
 
 :::caution[These numbers don't show that a game plays well]
 
-They count the load of two chips and the pictures dropped, in one emulator. Crackling sound, an uneven pace and crashes don't show in them. Games that dropped nothing in ares have crackled, lagged and crashed in gopher64. So no game is called full speed here until it has been tested again.
+They come from short runs in one emulator, ares. With older versions, games that lost nothing in ares have crackled, lagged and crashed in gopher64. So no game is called full speed or ready here.
 
 :::
 
-Measured on 29 December 2026, in ares, not on a real console. ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
+Everything here was measured in ares, not on a real console. ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
 
 ## GENBENCH60
 
@@ -36,7 +36,7 @@ GENBENCH60 is a Genesis game written for this project. It asks the machine for 1
   <figure><img className="shot" src="/img/bench/17.png" alt="A portrait of the red panda at sunset" /><figcaption>17. More colours than the palettes hold</figcaption></figure>
 </div>
 
-The table shows the share of a sixtieth of a second that each chip needs on average. Above 100% a picture would be dropped.
+The table is from 29 December 2026, shortly before version 0.2.5. It shows the share of a sixtieth of a second that each chip needs on average. Above 100% a picture would be dropped.
 
 | Part | Processor | RSP | Pictures dropped |
 |---|---:|---:|---:|
@@ -62,14 +62,25 @@ The table shows the share of a sixtieth of a second that each chip needs on aver
 
 ## Games
 
-There is no result for speed in games yet. A robot has played each game for 15 seconds in ares and counted the dropped pictures, which turned out to be too little to go by. The next tests ask for more:
+A robot played 365 game files for 33 seconds each in ares, about 2,000 pictures, and counted lost pictures and gaps in the sound. 103 files were played with version 0.2.5 itself, the other 262 with a build from just before it.
 
-- the sound has no gaps and no clicks
-- the pictures come at an even pace
-- the game survives longer play without a crash
-- all this holds in gopher64 as well as in ares
+| In 33 seconds | Files |
+|---|---:|
+| no picture lost, no gap in the sound | 245 |
+| fewer than 1% of the pictures lost | 97 |
+| 1% or more lost | 22 |
+| didn't start: a damaged copy, which Genesis Plus GX doesn't start either | 1 |
 
-Until then the [compatibility](/compatibility) page only says which games start and which have known problems.
+Two of the 22 say little about the emulator: a damaged copy of Hook, and Virtua Racing, whose extra chip is missing here. The worst of the others was The Lawnmower Man, with 12% lost. The hardest games of the library are among the 365, so they aren't an average. A robot pressing buttons doesn't get far into a game either, and later scenes can be harder.
+
+Still to come, before any game is called ready:
+
+- all other games, which only have a shorter test of an older version
+- longer play without a crash
+- the same in gopher64
+- a real console
+
+The [compatibility](/compatibility) page has the result of each game.
 
 ## Accuracy
 

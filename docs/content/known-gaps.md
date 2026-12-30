@@ -4,17 +4,17 @@ description: Known problems, what is missing, and what is written but untested.
 
 # Known gaps
 
-UltraGen64 is in development and not ready for release. This is what is known to be wrong or missing, as of 29 December 2026. Single games are on the [compatibility](/compatibility) page.
+UltraGen64 is in development, and 0.2.5 is an early version. This is what is known to be wrong or missing in it, as of 30 December 2026. Single games are on the [compatibility](/compatibility) page.
 
 ## Problems
 
 | What | Where it was seen |
 |---|---|
-| Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3, in the N64 emulator gopher64 |
-| A crash | Comix Zone, in gopher64 |
-| Dropped pictures | about 40 games, in ares |
+| Lost pictures, mostly with short gaps in the sound | 119 of the 365 game files played for 33 seconds in ares. 22 of them lost 1% of their pictures or more |
+| Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. Causes were found and fixed in 0.2.4, but nobody has played these games there again yet |
+| A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is open |
 
-These games started without trouble in the automatic tests, so more games may have the same problems.
+Several ways to stop for good were fixed in 0.2.5. Most games have only been played for seconds, so more may be left.
 
 ## Missing
 

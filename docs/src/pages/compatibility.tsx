@@ -5,13 +5,15 @@ import clsx from 'clsx';
 import data from '../data/games.json';
 import styles from './compatibility.module.css';
 
-type Status = 'starts' | 'problems' | 'fails' | 'no' | 'untested';
+type Status = 'clean' | 'small' | 'starts' | 'problems' | 'fails' | 'no' | 'untested';
 type Game = {title: string; region: string; status: Status; tested: string; note: string; key: string};
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
-  starts: {label: 'Starts', means: 'ran for 15 seconds in ares; not judged yet for sound, even speed or longer play'},
-  problems: {label: 'Has problems', means: 'starts, but is too slow, crackles or crashes'},
+  clean: {label: 'Clean so far', means: 'lost no picture and had no gap in the sound in 33 seconds of play'},
+  small: {label: 'Small hiccups', means: 'lost up to 19 of about 2,000 pictures in that play, or had short gaps in the sound'},
+  problems: {label: 'Has problems', means: 'lost 1% of the pictures or more, or crackled, lagged or crashed when played by hand'},
+  starts: {label: 'Starts', means: 'ran for 15 seconds in an older version; not judged yet for sound, even speed or longer play'},
   fails: {label: "Doesn't run", means: "stops, or the screen stays empty"},
   no: {label: 'Not supported', means: "needs an add-on or a chip that UltraGen64 doesn't have"},
   untested: {label: 'Untested', means: 'nobody has tried it, or only with a faulty copy'},
@@ -35,6 +37,8 @@ const COUNT = GAMES.reduce<Partial<Record<Status, number>>>((n, g) => ({...n, [g
 const USED = (Object.keys(STATUS) as Status[]).filter((s) => COUNT[s]);
 const REGIONS = ['US', 'Europe', 'Japan'];
 const PAGE = 50;
+const VERSION = '0.2.5';
+const RETESTED = GAMES.filter((g) => g.tested.startsWith(VERSION)).length;
 
 const soldIn = (g: Game, region: string) => g.region === 'World' || g.region.includes(region);
 
@@ -61,18 +65,23 @@ export default function Compatibility(): ReactNode {
   };
 
   return (
-    <Layout title="Compatibility" description="Which Genesis games start in UltraGen64, and which have known problems.">
+    <Layout title="Compatibility" description="How each Genesis game does in UltraGen64 so far, and which ones have known problems.">
       <main className={styles.main}>
         <h1>Compatibility</h1>
         <p className={styles.intro}>
-          <strong>UltraGen64 is in development, and no game is ready yet.</strong> This list says which of {GAMES.length}{' '}
-          Genesis and Mega Drive games start, and which have known problems. It doesn&rsquo;t say that a game plays well.
+          <strong>UltraGen64 is in development, and no game is called ready yet.</strong> This list says how {GAMES.length}{' '}
+          Genesis and Mega Drive games have done in tests so far. Even the best status only means that a short test found
+          nothing.
         </p>
         <p className={styles.intro}>
-          So far a robot pressed buttons in each game for 15 seconds in <Link to="https://ares-emu.net/">ares</Link>, an
-          emulator of the N64. That misses crackling sound, uneven speed and crashes later on, which have been seen in{' '}
-          games that passed. All games will be tested again for clean sound, an even pace and longer play, in ares and in
-          gopher64. Nothing has been tried on a real console.
+          {RETESTED} games were tested with version {VERSION}. A robot played each for 33 seconds in{' '}
+          <Link to="https://ares-emu.net/">ares</Link>, an emulator of the N64, while lost pictures and gaps in the sound were
+          counted. &ldquo;{VERSION} preview&rdquo; is a build from just before the release, which lacked one last fix for a crash.
+          The other games still show a shorter test of an older version, which didn&rsquo;t listen for gaps.
+        </p>
+        <p className={styles.intro}>
+          Longer play and gopher64, a second emulator of the N64, are still to come for all of them. Nothing has been tried on
+          a real console.
         </p>
         <p className={styles.intro}>
           Where more than 5% of the pictures differ from Genesis Plus GX, another Genesis emulator, the notes say so. That
@@ -132,7 +141,7 @@ export default function Compatibility(): ReactNode {
                 <th scope="col">Title</th>
                 <th scope="col">Region</th>
                 <th scope="col">Status</th>
-                <th scope="col">Tested on</th>
+                <th scope="col">Tested with</th>
                 <th scope="col">Notes</th>
               </tr>
             </thead>

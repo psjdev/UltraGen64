@@ -50,9 +50,9 @@ In every diagram on this site <span className="chip chip--cpu">blue</span> is th
 
 ## Where it stands
 
-:::caution[In development, not ready for release]
+:::caution[In development, no game is ready yet]
 
-Most games start. That doesn't mean that they play well: crackling sound, lag and a crash have been seen in games that passed the tests so far. No game counts as finished yet.
+Version 0.2.5 is an early one. Most games start, and many lose nothing in a short test. Demanding ones still lose pictures and sound, and longer play is mostly untested. No game counts as finished yet.
 
 It has not run on a real console either. Every speed on this site was measured in [ares](https://ares-emu.net/), a PC emulator of the N64. It counts the clocks of the processor and the RSP, caches included. It does not count the RDP's load, nor the waiting when several chips want the memory at once. A real console will be slower, and nobody knows yet by how much.
 

@@ -109,6 +109,8 @@
 }
 
 /* one colour for each status; the label always says it too */
+.clean { --dot: #1f9d4d; }
+.small { --dot: #9ccc3c; }
 .starts { --dot: #2b57f5; }
 .problems { --dot: #ffc21a; }
 .fails { --dot: #e8202a; }

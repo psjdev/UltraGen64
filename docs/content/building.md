@@ -65,11 +65,11 @@ Three rules hold for every change:
 
 ## Releases
 
-A release is published by merging a pull request, and only after the whole library of games has been played with that very ROM. The games aren't on GitHub, so the two are tied together by the ROM's checksum:
+A release is published by merging a pull request, and only after games have been played with that very ROM: about 100 for a small version, the hardest ones and others picked at random, and the whole library for a big one like 1.0. The games aren't on GitHub, so the two are tied together by the ROM's checksum:
 
 ```mermaid title="The way of a release"
 flowchart LR
-  A[ROM built with<br/>its version in it]:::ext --> B[Whole library<br/>played with it]:::ext
+  A[ROM built with<br/>its version in it]:::ext --> B[Games<br/>played with it]:::ext
   B --> C[Pull request with<br/>counts and checksum]:::ext
   C --> D{GitHub builds the<br/>same ROM?}:::cpu
   D -->|no| A
