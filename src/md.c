@@ -269,12 +269,12 @@ __attribute__((weak)) void md_lines(int h, u32 vb) {
         run_to(to);
     }
 }
-u8 md_look; __attribute__((weak)) void md_looks(void) {}
+u8 md_look; __attribute__((weak)) void md_looks(int h, u32 vb) {} __attribute__((weak)) int jit_no_lines(void) { return 0; }
 static __attribute__((noinline, cold)) void look(int h, u32 vb) {
     md_look = 0; md_lines(h, vb - 5000); u32 at = pos68(), end = vb;
-    if (vdp.reg[0] & 0x10 && vdp.hc_line + vdp.hc <= h) { u32 t = AT68((vdp.hc_line + vdp.hc) * MCLK_LINE - (MCLK_LINE - X_COUNT)); if (t < end) end = t; }
+    if (vdp.reg[0] & 0x10 && !jit_no_lines() && vdp.hc_line + vdp.hc <= h) { u32 t = AT68((vdp.hc_line + vdp.hc) * MCLK_LINE - (MCLK_LINE - X_COUNT)); if (t < end) end = t; }
     if (at >= end || md.irq_late) return;
-    md.held = 0; md.slice_end = end; cpu68k.cycles = end - at; cpu68k.irq = vdp_irq(); md_looks();
+    md.held = 0; md.slice_end = end; cpu68k.cycles = end - at; cpu68k.irq = vdp_irq(); md_looks(h, vb);
 }
 void md_frame(void) {
     vdp_frame_start();

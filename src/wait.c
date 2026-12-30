@@ -16,7 +16,17 @@ u8 spy, spy_bad;            // 1: accesses are noted, 2: they are answered from 
 u32 (*wait_trace)[2]; int wait_steps;         // where to put each step's address and stack, for who looks for a place to watch
 enum { WRITE = 1, WIDE = 2 }; enum { LIVE, PAD, STATUS };
 static wait_t *W; static int at, limit; static s32 begun; static u32 ones, zeros;
+static s32 open;            // the clocks left as an interrupt could last come in
 
+// Line interrupts that do nothing but return: how many clocks are left at the n-th from here, if there are any. Each takes its
+// clocks as the 68000 lets it in, and the waiting goes on.
+s32 (*wait_int_at)(int n); int wait_ints;
+int wait_changed;           // a turn came back to where it began, but has changed something in memory
+static void step(void) {
+    STEP(); if (cpu68k.imask >= 4 || cpu68k.cycles <= 0) return;
+    if (wait_int_at && wait_int_at(wait_ints) >= cpu68k.cycles) cpu68k.cycles -= 76, begun -= 76, open -= 76, wait_ints++;
+    if (open - cpu68k.cycles > W->shut) W->shut = open - cpu68k.cycles; open = cpu68k.cycles;
+}
 static u32 access(int kind, u32 a, u32 v) {
     if (kind & WRITE) { if (kind & WIDE) bus_w16(a, v); else bus_w8(a, v); return v; }
     return kind & WIDE ? bus_r16(a) : bus_r8(a);
@@ -41,7 +51,7 @@ u32 spy_on(int kind, u32 a, u32 v) {
     int status = !(kind & WRITE) && (a & 0xfffffc) == 0xc00004, z80 = a >= 0xa00000 && a < 0xa10000, pad = a >> 8 == 0xa100, ok = status ? 1 : z80 ? (a & 0x7fff) < 0x2000 || (!(kind & WRITE) && (a & 0x7fff) - 0x4000 < 0x2000) : (pad && a < 0xa10020) || a >> 8 == 0xa111;
     if (!ok || W->nops == WAIT_OPS || begun - cpu68k.cycles > 8000 || !room(12)) spy_bad = 1;
     s32 c = cpu68k.cycles; spy = 0; v = access(kind, a, v); spy = 1;
-    if (!spy_bad) { struct wait_op *o = &W->op[W->nops++]; o->kind = kind; o->sort = status ? STATUS : pad ? PAD : LIVE; o->a = a; o->v = v; o->at = begun - c; o->cost = c - cpu68k.cycles; }
+    if (!spy_bad) { struct wait_op *o = &W->op[W->nops++]; o->kind = kind; o->sort = status ? STATUS : pad ? PAD : LIVE; o->a = a; o->v = v; o->at = begun - c; o->in = begun - open; o->cost = c - cpu68k.cycles; }
     return v;
 }
 // what each byte of memory was when the turn first met it
@@ -81,11 +91,11 @@ static int try(u32 set, u32 clear) {
 // one turn: runs the interpreter, and fills W; as wait_skip()
 static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
-    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0;
+    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; wait_changed = 0; W->shut = 0; open = begun; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0;
     for (int k = 0; ; k++) {
         if (k == WAIT_STEPS) { spy = 0; return 0; }
         if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; u32 from = cpu68k.pc;
-        regs |= regs_of(cpu68k.pc); STEP(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
+        regs |= regs_of(cpu68k.pc); step(); if (cpu68k.imask < W->mask) W->mask = cpu68k.imask;
         if (from >> 23 & 1 && !spy_bad) {       // a loop in memory: its code belongs to what has to be the same
             u32 n = cpu68k.pc - from; if (n > 10) n = 6; if (room(n * 4)) while (n--) spy_ram(from + n, 0); else ram = 1;
         }
@@ -94,10 +104,10 @@ static __attribute__((noinline)) int note(void) {
             if (same_state()) break;
             if (++back > 12) { spy = 0; return 0; }
             // the first time around only the way in was another one (the flags that an interrupt or the code before left)
-            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = 0; regs = 0x8000; ram = 0; k = -1; }
+            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = W->shut = 0; regs = 0x8000; ram = 0; k = -1; }
         }
     }
-    spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || !same_memory()) return 0;
+    spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || (wait_changed = !same_memory())) return 0;
     W->len = len; W->regs = regs; W->once = ram; W->bits = 0; W->hands = hands_of(W);
     for (int k = 0; k < W->nops; k++) if (W->op[k].sort == STATUS) {
         if (cpu68k.cycles <= len) { W->once = 1; return 1; }
@@ -120,14 +130,21 @@ static int hands_of(wait_t *w) {
     return !live ? 0 : pads ? 2 : 1;       // 2: the controllers are asked too, which the Z80 doesn't notice
 }
 static int met;             // the access that brought it, -1: none
+static s32 int_next, spare; // when the next line interrupt comes (wait_int_at); the clocks that they can take from one turn
+static inline s32 let_in(s32 left, int at) { while (int_next >= left - at) left -= 76, int_next = wait_int_at(++wait_ints); return left; }
+static s32 later_by(s32 left, s32 len, s32 n) {
+    if (!wait_int_at) return left - n * len;
+    while (n-- > 0 && left > len + spare) left = let_in(left, len) - len;
+    return left;
+}
 static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
     s32 len = w->len, base = md.slice_end - md.held; u8 bus = md.z80_bus; met = -1; int n = 0;
-    struct { s16 at; u8 z, cost; u16 a; u8 v, k; } ops[WAIT_OPS], *end;       // (close together: the Z80 needs the data cache too)
-    for (int k = 0; k < w->nops; k++) { struct wait_op *o = &w->op[k]; if (o->sort) continue; ops[n].at = o->at; ops[n].z = o->z; ops[n].cost = o->cost; ops[n].a = o->a & 0x1fff; ops[n].v = o->v & 0xff; ops[n++].k = k; }
+    struct { s16 at, in; u8 z, cost; u16 a; u8 v, k; } ops[WAIT_OPS], *end;       // (close together: the Z80 needs the data cache too)
+    for (int k = 0; k < w->nops; k++) { struct wait_op *o = &w->op[k]; if (o->sort) continue; ops[n].at = o->at; ops[n].in = o->in; ops[n].z = o->z; ops[n].cost = o->cost; ops[n].a = o->a & 0x1fff; ops[n].v = o->v & 0xff; ops[n++].k = k; }
     end = ops + n;
-    for (; left > len; left -= len)
+    for (; left > len + spare; left = later_by(left, len, 1))
         for (typeof(&ops[0]) o = ops; o < end; o++) {
-            s32 at = left - o->at, c = o->z == LOOK ? at - 1 : at, cost = at - c;
+            left = let_in(left, o->in); s32 at = left - o->at, c = o->z == LOOK ? at - 1 : at, cost = at - c;
             if (!bus) {
                 cpu68k.cycles = c; z80_sync(TO_MCLK(base - c)); cost = at - cpu68k.cycles; if (o->z == TAKE) bus = md.z80_bus = 1;
             } else if (o->z == GIVE) {      // it stood still, and its clock is put right as it goes on
@@ -145,36 +162,38 @@ int wait_skip(wait_t *w) {
     if (cpu68k.irq > cpu68k.imask || cpu68k.stopped || cpu68k.trace || md.held || md.irq_late) return -1;
     W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && wait_regs(w) && w->othersp == cpu68k.othersp && w->sr == m68k_sr() && same_input();     // else it is noted anew
     if (!full) { int v = note(); if (v <= 0) return v; }
-    s32 left = cpu68k.cycles, len = w->len; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
-    if (full && left > len) write_again();
+    if (wait_int_at && w->shut > 480) return 0;        // (two could come as one)
+    int_next = wait_int_at ? wait_int_at(wait_ints) : -1 << 30;
+    s32 left = cpu68k.cycles, len = w->len; spare = wait_int_at ? (len / 400 + 1) * 76 : 0; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
+    if (full && left > len + spare) write_again();
     if (w->hands == 1) {
         left = turns(w, left); cpu68k.cycles = left; if (met < 0) return 1;
-        w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
+        w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) step(); return 1;
     }
-    for (; left > len; left -= len) {
+    for (; left > len + spare; left = later_by(left, len, 1)) {
         // a turn in full, until the controllers have been asked often enough
         if (w->bits && live) full = 1;
         if (!full) for (int k = 0; k < w->nops; k++) if (w->op[k].sort == PAD && !is_still(&w->op[k])) full = 1;
         if (!full && w->hands) {
             s32 from = left; left = turns(w, left); if (left != from) quiet(left + len, w->nops); if (met >= 0) quiet(left, met);
             cpu68k.cycles = left; if (met < 0) return 1;
-            w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) STEP(); return 1;
+            w->len = 0; limit = met + 1; at = 0; spy = 2; while (spy) step(); return 1;
         }
         if (!full && !live) {
-            s32 n = (left - 1) / len; if (!w->bits) { left -= n * len; break; }
+            s32 n = (left - 1) / len; if (!w->bits) { left = later_by(left, len, n); if (left > len + spare) left = later_by(left, len, (left - 1) / len); break; }
             // (what the status was when the turn before read it holds from there)
             s32 ago = len; for (int k = 0; k < w->nops; k++) if (w->op[k].sort == STATUS) { ago = len - w->op[k].at; break; }
-            cpu68k.cycles = left + ago; s32 m = ((s32)TO_68K(vdp_wait(w->bits, 0)) - ago) / len - 1; if (m < n) n = m; if (n > 0) { left -= n * len; if (left <= len) break; }
+            cpu68k.cycles = left + ago; s32 m = ((s32)TO_68K(vdp_wait(w->bits, 0)) - ago) / len - 1; if (m < n) n = m; if (n > 0) { left = later_by(left, len, n); if (left <= len + spare) break; }
             full = 1;
         }
         for (int k = 0; k < w->nops; k++) {
-            struct wait_op *o = &w->op[k]; if (o->sort && !full) continue;
+            struct wait_op *o = &w->op[k]; if (o->sort && !full) continue; left = let_in(left, o->in);
             cpu68k.cycles = left - o->at; u32 v = again(o); s32 cost = left - o->at - cpu68k.cycles;
             u32 look = o->sort == STATUS ? o->kind & WIDE || o->a & 1 ? w->bits : 0 : ~0u;
             if (!((v ^ o->v) & look) && cost == o->cost) continue;
             // something new: this turn is done up to here with what was already answered
             if (!full) quiet(left + len, w->nops), quiet(left, k);
-            o->v = v; o->cost = cost; w->len = 0; cpu68k.cycles = left; limit = k + 1; at = 0; spy = 2; while (spy) STEP();
+            o->v = v; o->cost = cost; w->len = 0; cpu68k.cycles = left; limit = k + 1; at = 0; spy = 2; while (spy) step();
             return 1;
         }
         full = 0;

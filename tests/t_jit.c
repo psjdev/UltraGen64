@@ -30,6 +30,7 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
+vdp_t vdp; s32 (*wait_int_at)(int); int wait_ints, wait_changed;
 extern u8 jit_wary; void jit_old(u32); extern void jit_enter(void *); extern void *jit_lookup(u32); void jit_next(void), jit_forget(int);
 
 static int ealen(int ea, int sz) { int m = ea >> 3 & 7; return m < 5 ? 0 : m < 7 ? 1 : (ea & 7) == 1 ? 2 : (ea & 7) == 4 ? (sz == 2 ? 2 : 1) : 1; }
