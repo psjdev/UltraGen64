@@ -75,6 +75,8 @@
 #define VDP_REG0  0
 #define VDP_REG1  1
 #define VDP_REG10 10
+#define VDP_ADDR  240
+#define VDP_FILL  260
 #define VDP_VINT  245
 #define VDP_HINT  246
 #define VDP_HC    248
@@ -82,6 +84,7 @@
 #define MD_END    72
 #define MD_HELD   76
 #define MD_CLK    80
+#define MD_CLKS   84
 #define MD_LATE   120
 
     .section .bss.jitframe, "aw", @nobits
@@ -762,12 +765,19 @@ jit_s_sh:
     lhu a0, X_VAL+2(sp)
     bne v0, v1, 9f
     sw fp, CYC(sp)
-    jal fast_w
+    jal vram_put
     nop
+    bnez v0, fast_done
+    lw ra, X_RET(sp)
+last_half:
+    lhu a0, X_VAL+2(sp)
+    jal fast_w
+    sw fp, CYC(sp)
 fast_out:
     beqz v0, 9f
     lw fp, CYC(sp)
     lw ra, X_RET(sp)
+fast_done:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
@@ -779,8 +789,19 @@ jit_s_sw:
     lw a0, X_VAL(sp)
     bne v0, v1, 8f
     sw fp, CYC(sp)
-    jal fast_l
+    jal vram_put
+    srl a0, a0, 16
+    beqz v0, 7f
     nop
+    jal vram_put                    # (the other half is as a write of its own)
+    lhu a0, X_VAL+2(sp)
+    bnez v0, fast_done
+    lw ra, X_RET(sp)
+    b last_half
+    nop
+7:  lw a0, X_VAL(sp)
+    jal fast_l
+    sw fp, CYC(sp)
     beqz v0, 9f
     lw fp, CYC(sp)
     b fast_out
@@ -795,6 +816,161 @@ jit_s_sw:
 9:  lui AT, %hi(jit_c_sw)
     b slow_in
     addiu AT, AT, %lo(jit_c_sw)
+
+# the word a0 into the video memory, as word() and queue_put() do it (fast.c, vdp_queue.h), if nothing special is with it: the
+# address even and set for that, no fill or copy going on, and no table there that something is kept of. v0 = 0: nothing is done.
+# Changes AT v0 v1 a0 ra, and fp if the 68000 has to wait.
+vram_put:
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lw v0, VDP_ADDR(AT)             # address << 16 | code << 8 | pending
+    sw ra, 24(sp)
+    lui ra, 1
+    ori ra, ra, 0x0f00
+    and ra, ra, v0
+    xori ra, ra, 0x0100
+    lbu v1, VDP_FILL(AT)
+    or ra, ra, v1
+    lbu v1, %gp_rel(copying)(gp)
+    or ra, ra, v1
+    bnez ra, 9f
+    srl v0, v0, 16
+    lw v1, %gp_rel(sat_base)(gp)
+    subu v1, v0, v1
+    sltiu v1, v1, 640
+    bnez v1, 9f
+    lw v1, %gp_rel(in_display)(gp)
+    beqz v1, 5f
+    lw v1, %gp_rel(hs_base)(gp)
+    subu v1, v0, v1
+    sltiu v1, v1, 1024
+    bnez v1, 9f
+    lbu v1, VDP_REG1(AT)
+    andi v1, v1, 0x40
+    beqz v1, 5f
+    lw v1, %gp_rel(queue_end)(gp)
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp); sw t9, FZ(sp)
+    lui a1, %hi(md)
+    addiu a1, a1, %lo(md)
+    lw a2, MD_END(a1)
+    lw a3, MD_HELD(a1)
+    lw t8, MD_CLKS(a1)
+    subu a2, a2, a3
+    subu a2, a2, fp
+    multu a2, t8
+    lui a3, %hi(queue)
+    addiu a3, a3, %lo(queue)
+    lw t8, %gp_rel(queue_at)(gp)
+    mflo a2
+    srl a2, a2, 10                  # now, in master clocks
+    sltu v1, a2, v1
+    beqz v1, 4f                     # (a stretch of translated code went on beyond the last line)
+    sll v1, t8, 2
+    addu t9, a3, v1
+    lw v1, 0(t9)
+    sltu ra, a2, v1
+    bnez ra, 7f
+    addiu ra, t8, 3
+vram_go_on:
+3:  andi ra, ra, 3
+    sll ra, ra, 2
+    addu ra, a3, ra
+    lw a3, 0(ra)                    # behind the last one that waits, or now
+    sltu v1, a3, a2
+    bnezl v1, 1f
+    move a3, a2
+1:  lbu ra, 12(AT)
+    lw v1, %gp_rel(queue_wide)(gp)
+    andi ra, ra, 1
+    bne ra, v1, 6f
+    lw a1, %gp_rel(queue_slot)(gp)
+    addiu a1, a1, 1
+2:  lw v1, %gp_rel(queue_line)(gp)
+    subu a3, a3, v1
+    sltiu a2, a3, 3420
+    beqz a2, 8f
+    sll ra, ra, 6
+10: lui a2, %hi(queue_slots)
+    addiu a2, a2, %lo(queue_slots)
+    addu a2, a2, ra
+    sll v1, a1, 1
+    addu a2, a2, v1
+    lhu v1, 0(a2)
+    sltu v1, a3, v1
+    bnez v1, 12f
+    addiu a1, a1, 1
+11: addiu a2, a2, 2
+    lhu v1, 0(a2)
+    sltu v1, a3, v1
+    beqz v1, 11b
+    addiu a1, a1, 1
+12: lhu v1, 2(a2)                   # (a word takes two places)
+    lw a3, %gp_rel(queue_line)(gp)
+    addiu t8, t8, 1
+    andi t8, t8, 3
+    addu v1, v1, a3
+    sw v1, 0(t9)
+    sw a1, %gp_rel(queue_slot)(gp)
+    sw t8, %gp_rel(queue_at)(gp)
+4:  lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp); lw t8, FN(sp); lw t9, FZ(sp)
+5:  lw v1, %gp_rel(vram)(gp)
+    li ra, 1
+    addu v1, v1, v0
+    sh a0, 0(v1)
+    srl v1, v0, 10
+    xori v1, v1, 63
+    dsllv ra, ra, v1
+    ld v1, %gp_rel(vram_dirty)(gp)
+    or ra, ra, v1
+    lbu v1, 15(AT)
+    sd ra, %gp_rel(vram_dirty)(gp)
+    addu v0, v0, v1
+    sh v0, VDP_ADDR(AT)
+    lw ra, 24(sp)
+    sb zero, VDP_ADDR+3(AT)
+    jr ra
+    li v0, 1
+9:  lw ra, 24(sp)
+    jr ra
+    move v0, zero
+6:  sw ra, %gp_rel(queue_wide)(gp)
+    b 2b
+    move a1, zero
+8:  srl a2, ra, 5                   # some lines later
+    addiu a2, a2, 16
+1:  addiu v1, v1, 3420
+    addiu a3, a3, -3420
+    subu a1, a1, a2
+    sltiu t9, a3, 3420
+    beqz t9, 1b
+    nop
+    sw v1, %gp_rel(queue_line)(gp)
+    lui t9, %hi(queue)
+    addiu t9, t9, %lo(queue)
+    sll v1, t8, 2
+    addu t9, t9, v1
+    bgez a1, 10b
+    nop
+    b 10b
+    move a1, zero
+7:  subu v1, v1, a2                 # four wait already: until the first has gone (queue_wait below)
+    lw ra, MD_CLK(a1)
+    sll v1, v1, 10
+    multu v1, ra
+    lw ra, MD_CLKS(a1)
+    mfhi v1
+    srl v1, v1, 12
+    addiu v1, v1, 1
+    subu fp, fp, v1
+    multu v1, ra
+    slti ra, fp, 256
+    mflo v1
+    srl v1, v1, 10
+    addu a2, a2, v1
+    beqz ra, 3b
+    addiu ra, t8, 3
+    j vram_late
+    nop
 
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
     .macro FAST_Z name, fn, pad, slow, ld, st, cart
@@ -858,6 +1034,16 @@ jit_s_sw:
 1:  srl v1, v1, 20
     .endm
     .section .text.jit_cold, "ax", @progbits
+vram_late:                          # few clocks are left: waited() in fast.c, which keeps the rest
+    sw a0, 28(sp)
+    jal waited
+    sw fp, CYC(sp)
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lhu v0, VDP_ADDR(AT)
+    lw a0, 28(sp)
+    j vram_go_on
+    addiu ra, t8, 3
 # a write to the video chip had to wait and few clocks are left: queue_put() has the call come back here instead
     .globl fast_late
 fast_late:

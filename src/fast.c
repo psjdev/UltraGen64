@@ -11,6 +11,8 @@ __attribute__((noinline)) void waited(void) {
     jit_x[10] = jit_x[8], jit_x[8] = (u32)fast_late;
 }
 _Static_assert(__builtin_offsetof(md_t, per_clk) == 80 && __builtin_offsetof(md_t, clk) == 84, "queue_wait() in jit_entry.S has these");
+_Static_assert(__builtin_offsetof(vdp_t, addr) == 240 && __builtin_offsetof(vdp_t, code) == 242 && __builtin_offsetof(vdp_t, pending) == 243 && __builtin_offsetof(vdp_t, fill) == 260, "vram_put in jit_entry.S has these");
+extern const u16 queue_slots[2][32] __attribute__((alias("slots")));
 extern u64 vram_dirty; extern u8 copying;
 // (in one copy each: small enough to stay in the part of the instruction cache that is kept free for them)
 static __attribute__((noinline)) int word(u32 v) {
