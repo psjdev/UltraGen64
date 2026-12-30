@@ -133,7 +133,7 @@ static void one(u32 pc, int n, int endpc) {
     st.r[8] |= odds;
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
-    for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 480) for (int q = 0; q < 2; q++) for (int z = 1; z <= 6; z++) put(s[q] - z, peek(s[q] - z));     // a trap writes there past the log
+    for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 460) for (int q = 0; q < 2; q++) for (int z = 1; z <= 14; z++) put(s[q] - z, peek(s[q] - z));    // a trap writes there past the log, 14 bytes after an odd address
         cy += m68k_step(); if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff; if (cpu68k.pc == endpc || cpu68k.pc == behind || cpu68k.pc < at || cpu68k.pc > at + 100) break; at = cpu68k.pc; }
     if (!cy) { for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old); return; }  // not a real instruction
     logging = 0; a = cpu68k; u32 sra = m68k_get_sr();
@@ -191,7 +191,7 @@ int main(void) {
             }
         }
     }
-    // words at an odd address: a Genesis would stop the program there, this has to go on like the interpreter. Fixed, by a register, read, written
+    // words at an odd address: this has to go on like the interpreter, which raises the exception for fixed ones. Fixed, by a register, read, written
     static const u16 odd[][3] = { { 0x3038, 1 }, { 0x3010 }, { 0x3028, 0x20 }, { 0x3080 }, { 0x31c0, 0x9001 }, { 0xd050 }, { 0x4a50 }, { 0x3018, 0x3218, 0x3418 }, { 0x3100, 0x3101 }, { 0x3039, 0xff, 0x9001 }, { 0x3039, 0xc0, 1 } };
     jit_flush(); odds = 1;
     for (int k = 0; k < sizeof odd / 6; k++) { u16 *p = (u16 *)(rom + 0x40000 + k * 256), n = k == 7 ? 3 : k == 8 ? 2 : 1; for (int i = 0; i < 3; i++) p[i] = odd[k][i] || (i == 1 && !k) ? odd[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
