@@ -849,6 +849,10 @@ vram_put:
     or ra, ra, v1
     bnez ra, 9f
     srl v0, v0, 16
+    ld ra, %gp_rel(vram_dirty)(gp)
+    srl v1, v0, 10
+    dsllv ra, ra, v1
+    bgez ra, 9f                     # (the first change of this KB in the picture: mid.c)
     lw v1, %gp_rel(sat_base)(gp)
     subu v1, v0, v1
     sltiu v1, v1, 640
@@ -928,16 +932,9 @@ vram_go_on:
     sw t8, %gp_rel(queue_at)(gp)
 4:  lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp); lw t8, FN(sp); lw t9, FZ(sp)
 5:  lw v1, %gp_rel(vram)(gp)
-    li ra, 1
     addu v1, v1, v0
     sh a0, 0(v1)
-    srl v1, v0, 10
-    xori v1, v1, 63
-    dsllv ra, ra, v1
-    ld v1, %gp_rel(vram_dirty)(gp)
-    or ra, ra, v1
     lbu v1, 15(AT)
-    sd ra, %gp_rel(vram_dirty)(gp)
     addu v0, v0, v1
     sh v0, VDP_ADDR(AT)
     lw ra, 24(sp)

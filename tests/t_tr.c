@@ -16,7 +16,7 @@ static u32 rh(void) { u32 h = 7; for (int i = 0; i < 16; i++) h = h * 31 + cpu68
 void md_window(int w, const u8 *at) { jit_window(w, at); }
 int md_hide(u32 from, u32 to, int on) { return 0; }
 void md_run68k(s32 cyc0) { jit_run(cyc0); if (!quiet) LOGC(debugf); }
-void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
+void md_vblank(void) { if (quiet) return; memset(img, 0, sizeof img); render_mid(&fr, img[0], 320); mid_drawn(); }
 static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
 int main(void) {
     debug_init_isviewer();

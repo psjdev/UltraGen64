@@ -21,7 +21,7 @@ Several ways to stop for good were fixed in 0.2.5. Most games have only been pla
 | What | Who notices |
 |---|---|
 | Changes within a line | effects that change a colour or register in the middle of a line show from the next one |
-| Tiles rewritten in the middle of the picture | a few special effects |
+| Tiles rewritten at several places of one picture: all of them change at the last of these lines | a few special effects |
 | 50 pictures a second on an old TV | European games run at their own 50 pictures a second on every console; an old NTSC TV may not be able to show that |
 | Saves on flash chips | rare |
 | Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 and the self-check of GENBENCH60 |

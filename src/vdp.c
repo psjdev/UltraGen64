@@ -27,13 +27,14 @@ u16 vdp_rgb555(u16 c, int shade) {
     return Q(r) << 11 | Q(g) << 6 | Q(b) << 1 | 1;
 }
 void vdp_reset(void) {
-    memset(V, 0, sizeof *V); memset(vram, 0, 65536);
+    memset(V, 0, sizeof *V); memset(vram, 0, 65536); vram_dirty = ~0ull;
     R(1) = 4; R(12) = 0x81; R(15) = 2; R(10) = 0xff; V->hc = 255; bases();
 }
 #include "vdp_queue.h"
 u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
 static u8 cols_new;         // the column scrolls have changed since they were noted
 void vdp_frame_start(void) {
+    mid_begin();
     frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = 0;
     V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = cols_new = 1; in_display = 1;
     frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) & 6) == 6 ? 1 | V->odd << 1 : 0; frame->field = R(12) & 2 ? 1 + V->odd : 0;
@@ -184,15 +185,12 @@ static __attribute__((noinline)) void sprites_before(void) {
 static void sat_write(u32 a) {      // keep the chip's own copy of y, size, link
     u32 o = a - sat_base, k = o >> 3; if (k < 80 && !(o & 4)) V->satcache[k] = (u32)VR16(sat_base + k * 8) << 16 | VR16(sat_base + k * 8 + 2);
 }
-// The RSP keeps a copy of the video memory: note what changes (1 KB a bit, the first one on top),
-// and let it finish copying before that.
+// The RSP keeps a copy of the video memory: note what changes (DIRTY in md.h), and let it finish copying before that.
 #ifdef N64
-extern u64 vram_dirty; extern u8 copying; void draw_sync(void);
+extern u8 copying; void draw_sync(void);
 #define TOUCH() do { if (__builtin_expect(copying, 0)) draw_sync(); } while (0)
-#define DIRTY(a) (vram_dirty |= 1ull << (63 - ((a) >> 10)))
 #else
 #define TOUCH()
-#define DIRTY(a)
 #endif
 // Whole cache lines are claimed without reading them from memory first.
 static void vram_set(u32 a, u8 b, u32 n) {
@@ -292,7 +290,7 @@ static __attribute__((noinline)) u32 dma_steps(const u8 *p, u32 run, u32 inc) {
 static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
-    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took);
+    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took); mid_t = t0 + 1; mid_from = V->addr;
     if (md.sram_light && src >> 19 == md.sram_start >> 19) sram_settle();
     // the source counter wraps in 128 KB
     while (n) {
@@ -311,7 +309,7 @@ static void dma_68k(void) {
         else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
         n -= run; src = (src & 0xfe0000) | ((src + run * 2) & 0x1ffff);
     }
-    src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;
+    mid_t = 0; src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;
 }
 // does a fill or copy reach these bytes?
 static int fills(u32 at, u32 n, u32 len, u32 inc) { u32 a = V->addr, e = a + len * inc; return (a < at + n && e > at) || e > at + 0x10000; }

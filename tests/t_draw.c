@@ -41,15 +41,15 @@ int main(void) {
     // all of it: many a header tells less than there is
     u32 size = 0x400000; u8 *rom = memalign(0x100000, size), *ram = memalign(0x10000, 0x10000), *vr = memalign(0x10000, 0x10000), *sr = memalign(16, 0x10000);
     data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
-    jit_init(512 * 1024); jit_map(rom, size, ram);
+    jit_init(352 * 1024); jit_map(rom, size, ram);
     frame = &fr; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
-    rcp_init(); rcp_colors(); draw_init(640 * 1024); u32 tot = 0, max = 0, cpu = 0; int bad = 0; struct { u32 n, tot, max; } part[20] = { 0 };     // by part of the test game (bench/)
+    rcp_init(); rcp_colors(); draw_init(640 * 1024); u32 tot = 0, max = 0, cpu = 0; int bad = 0, parts = 0; struct { u32 n, tot, max; } part[20] = { 0 };     // by part of the test game (bench/)
     for (int i = -SKIP; i < FRAMES; i++) {
         // the play of the PROF build (src/main.c)
         if (SKIP) { u32 n = i + SKIP + 1, k = n & 127; md.pad[0] = n < 1500 ? k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0 : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0); }
         md_frame(); int k = snd_frame_end(); snd_frame_next(k);
-        if (i < 0) { if (i >= -WARM) { draw_frame(&fr, got[0]); rcp_wait(); } continue; }
-        memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); rcp_picture(&fr, got[0], screen[0], 320);
+        if (i < 0) { if (i >= -WARM) { render_mid(&fr, img[0], 320); draw_frame(&fr, got[0]); rcp_wait(); } continue; }
+        memset(img, 0, sizeof img); parts += render_mid(&fr, img[0], 320) > 0; memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); rcp_picture(&fr, got[0], screen[0], 320);
         u32 t0 = TICKS_READ(); draw_frame(&fr, got[0]); u32 t1 = TICKS_READ(); rcp_wait(); u32 t2 = TICKS_READ(); rcp_wait_rdp(); cpu += t1 - t0; t2 -= t1; tot += t2; if (t2 > max) max = t2; if (*(u32 *)ram == 0x42454e43 && ram[5] < 20) { typeof(&part[0]) q = &part[ram[5]]; q->n++; q->tot += t2; if (t2 > q->max) q->max = t2; }
         data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;    // the backdrop too
         int w = fr.h40 ? 320 : 256, n = 0, fx = 0, fy = 0; for (int y = 0; y < fr.height; y++) if (memcmp(got[y], img[y], w)) for (int x = 0; x < w; x++) if (got[y][x] != img[y][x]) { if (!n) fx = x, fy = y; n++; }
@@ -60,7 +60,7 @@ int main(void) {
     fr.any_sh = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
         fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
     }
-    memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got);
+    memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
     { int was = bad_screens; check_screen(FRAMES, fr.h40 ? 320 : 256); debugf("MANY COLOURS: %s\n", bad_screens == was ? "right" : "wrong"); }
     // sprites that a game uses again further down: up to 12 lists in a picture, 240 sprites in all, some of them in two lists that follow each other
     int wrong = 0, most = 0; u32 seed = 1; fr.any_sh = 0; fr.interlace = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH, fr.line[l].pal = 0;
@@ -81,7 +81,17 @@ int main(void) {
         int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("%d lists, %d sprites: %d dots differ\n", g, fr.nspr, n);
     }
     debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
+    // graphics that change before and while the picture is shown, some KBs of them twice, at any line
+    wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 60; t++) {
+        #define SCRIBBLE(k) do { int k_ = k; DIRTY(k_ << 10); for (int q = 0; q < 1024; q += 4) if (!(q >> 5 & 3)) *(u32 *)(vram + k_ * 1024 + q) ^= seed * (q + 1); } while (0)
+        mid_begin(); in_display = 0; for (int i = RND(10); i--;) SCRIBBLE(RND(64));
+        mid_begin(); in_display = 1; int line = 0; for (int i = RND(14); i--;) { line += RND(30); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; SCRIBBLE(RND(64)); }
+        mid_t = 0; in_display = 0; draw_sync(); memset(img, 0, sizeof img); two += render_mid(&fr, img[0], 320) > 0;
+        draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
+        int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("changes %d: %d dots differ\n", t, n);
+    }
+    debugf("MANY CHANGES: %d of 60 differ, %d were drawn in two parts\n", wrong, two);
     for (int i = 0; i < 20; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
-    debugf("SCREEN: %d of %d differ\n", bad_screens, FRAMES); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
+    debugf("SCREEN: %d of %d differ, %d were drawn in two parts\n", bad_screens, FRAMES, parts); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
     while (1) {}
 }

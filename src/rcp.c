@@ -21,10 +21,15 @@ static void fm_start(void) {
     rsp_load_data(rsp_fm.data, (u8 *)rsp_fm.data_end - rsp_fm.data, 0);
     fm_waits = 0; running = 2; rcp_t0 = TICKS_READ(); rsp_run_async();
 }
+static const u32 *volatile second;       // what the drawing's second part gets, if there is one
 static void draw_start(void) {
     rsp_load_code(rsp_vdp.code, (u8 *)rsp_vdp.code_end - rsp_vdp.code, 0);
     rsp_load_data(rsp_vdp.data + VDATA, (u8 *)rsp_vdp.data_end - rsp_vdp.data - VDATA, VDATA);
     draw_waits = 0; running = 1; rcp_t0 = TICKS_READ(); rsp_run_async();
+}
+static void draw_on(void) {              // (the code is there, the upper part's numbers aren't what this one starts with)
+    rsp_load_data(rsp_vdp.data + VDATA, (u8 *)rsp_vdp.data_end - rsp_vdp.data - VDATA, VDATA); rsp_load_data((void *)second, VPARAMS, VDATA);
+    second = 0; running = 1; rsp_run_async();
 }
 static void rdp_start(void) {
     u32 a = PhysicalAddr(rdp_list), b = PhysicalAddr(rdp_end); rdp_busy = 1; rdp_t0 = TICKS_READ(); MEMORY_BARRIER();
@@ -33,6 +38,7 @@ static void rdp_start(void) {
 }
 static void sp_done(void) {
     if (!(*SP_STATUS & SP_STATUS_HALTED) || !running) return;
+    if (running == 1 && second) { draw_on(); return; }
     int was = running; running = 0; u32 t = rcp_ticks[was - 1] = TICKS_READ() - rcp_t0; if (t > rcp_ticks[was + 2]) rcp_ticks[was + 2] = t;
     if (was == 1 && rdp_list) rdp_start();
     // a frame's drawing comes before its sound, and that before the next frame's drawing
@@ -65,7 +71,7 @@ void rcp_fm_queue(s16 *out, int n) {
     disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
-void rcp_draw_start(void) { disable_interrupts(); if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
+void rcp_draw_start(const u32 *more) { disable_interrupts(); second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
 
 // ---- the picture ----
 // Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower half holds 2 KB), the

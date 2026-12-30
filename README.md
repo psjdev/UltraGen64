@@ -40,6 +40,7 @@ Controllers 1 and 2 work, as six-button pads.
 - Double-height pictures (Sonic 2's two player mode) go to the TV interlaced, as from a Genesis: 480 lines, every second one
   in each picture.
 - Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
+- Where graphics change while the picture is shown, it is drawn in two parts, the upper one with the old contents (`src/mid.c`).
 - Code, small variables and translated code have fixed places in the caches, so that they do not push each other out. A search over recordings of about 180 games found the places of the code (`tools/places/`).
 - When pictures get full, a timer looks for a second where the processor is, and the busiest translated code moves together, so that none of it pushes other parts out (`jit_pack()` in `src/jit.c`). The sound program's code is packed the same way once the game has settled.
 - European games run at 50 pictures a second, on NTSC consoles too: the N64's video chip sends 313 lines then.
@@ -95,7 +96,7 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 ## What isn't there
 
 - written but not tested yet: games above 4 MB, saves on EEPROM chips, adapters for 3 and 4 players
-- patterns rewritten in the middle of the picture
+- patterns rewritten at several places of one picture: all of them change at the last of these lines
 - the Mega CD, 32X and the SVP chip (Virtua Racing); saves on flash chips
 
 ## Building

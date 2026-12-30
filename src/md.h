@@ -68,6 +68,9 @@ typedef struct {
 } vdp_t;
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
+// what changes in it while the picture is shown (mid.c)
+extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void);
+#define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
 #define PLACE(x) __attribute__((section(".bss.place." #x)))
@@ -128,6 +131,7 @@ void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v)
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
+u64 mid_show(const frame_t *f, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k);
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 

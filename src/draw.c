@@ -12,9 +12,7 @@ static u32 arena_size;                  // for the strips
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
 #define LISTS 15                        // of sprites, for 16 lines each
 static vspr_t *many;                    // 80 for each list
-static u32 params[VPARAMS / 4] __attribute__((aligned(16)));
-u64 vram_dirty;                         // KBs changed since the last picture, bit 63 first (not in .data: that lies where the stack of
-                                        // the translated code does in the cache, and each of the two would push the other out)
+static u32 params[VPARAMS / 4] __attribute__((aligned(16))), lower_part[VPARAMS / 4] __attribute__((aligned(16)));
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
 
@@ -84,11 +82,16 @@ static void rows_check(u64 dirty) {     // what changed isn't good any more
         r->deps = all;
     }
 }
-static void rows_build(void) {          // lists what is missing
+// for mid.c: which pieces of this row have to be made
+static u32 rows_news(u32 nt, int mask) {
+    int i = rowof[ROWKEY(nt)]; if (i == 255 || rows[i].nt != nt || rows[i].mask != mask >> 2) return ~0u;
+    u32 m = rows[i].need & ~rows[i].good; return rows[i].cells == 128 ? m : m | m << 16;
+}
+static void rows_build(u64 old) {          // lists what is missing. old: KBs whose names are those in the RSP's copy
     int page = tall ? 4 : 5;            // 1 KB: 16 or 32 patterns
     for (int k = 0; k < nwant; k++) {
-        row_t *r = &rows[want[k]]; r->used = 0; u32 m = r->need & ~r->good; if (!m) continue;
-        const u64 *v = (const u64 *)(vram + (r->nt & 0xfffe)); u32 at = names(r->nt, r->mask * 8 + 7); r->good |= m; int n = r->cells / 4;
+        row_t *r = &rows[want[k]]; u32 m = r->need & ~r->good; if (!m) continue;
+        const u64 *v = (const u64 *)((old & r->ntbit ? copy : vram) + (r->nt & 0xfffe)); u32 at = names(r->nt, r->mask * 8 + 7); r->good |= m; int n = r->cells / 4;
         for (int c = 0; c < n; c++) {
             if (!(m >> c & 1)) continue;
             int e = c; for (; e < n && m >> e & 1 && e - c < 10 && (e < 12) == (c < 12); e++) {
@@ -103,7 +106,6 @@ static void rows_build(void) {          // lists what is missing
     }
 }
 void draw_init(u32 bytes) {
-    vram_dirty = ~0ull;
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
     arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
@@ -207,8 +209,8 @@ static __attribute__((noinline)) int sprites_many(const frame_t *f, int held, u3
 void draw_frame(const frame_t *f, u8 *out) {
     static u32 ww[MAXH]; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
-    if (tall != !!f->interlace) { tall = !tall; rows_drop(); vram_dirty = ~0ull; }
-    rows_check(vram_dirty);
+    u64 dirty = mid_all(); if (tall != !!f->interlace) { tall = !tall; rows_drop(); dirty = ~0ull; }
+    rows_check(dirty);
     int any = 0; for (int l = 0; l < H; l++) if (f->line[l].win1 > f->line[l].win0 && f->line[l].flags & LF_ON) { any = 1; break; }
     vseg_t *w = base, *list = any ? segs : base; for (int l = 0; l < H; l++) CLAIM(&w[l]);     // without a window the lines' places are the list for the RSP already
 restart:
@@ -225,7 +227,26 @@ restart:
         l = e;
     }
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
-    rows_build();
+    // Graphics that changed while the picture was shown (mid.c): the lines above that are drawn first, with what was there
+    // before, and the rest in a second run of the RSP. That one gets the new contents packed, from the arena.
+    int cut = 0, nseg = 0; u64 show = full ? 0 : mid_show(f, copy, &cut, rows_news); u8 *news = 0;
+    if (show) {
+        u32 n = __builtin_popcountll(show) * 1024; if (kept + n > top) show = 0;
+        else {
+            top -= n; news = arena + top; u8 *to = news; dirty &= ~show;
+            for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
+                memcpy(to, vram + k * 1024, 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
+                if (mid_kept(k)) { memcpy(c, mid_old(k, copy), 1024); data_cache_hit_writeback(c, 1024); }
+            }
+            for (int i = 0; i < nrows; i++) if (rows[i].ntbit & show) rows[i].good = 0;
+        }
+    }
+    int straight = nstrip; rows_build(show); int upper = nstrip;
+    if (show) {
+        for (int i = 0; i < straight && nstrip < MAXSTRIP; i++) strips[nstrip++] = strips[i];           // (those of columns(), again)
+        rows_check(show); rows_build(0);
+    }
+    for (int k = 0; k < nwant; k++) rows[want[k]].used = 0;
     // sprites: a strip of 8 lines each for the RSP
     u32 mask = 0, ops = 0, lists[LISTS]; int held = sprites_held(f), ns = 0, nr = 0;
     if (held <= 80) {
@@ -248,6 +269,7 @@ restart:
     // the lines
     vseg_t *g = list; u32 spr = PhysicalAddr(slayer);
     for (int l = 0; l < H; l++, spr += ROWLEN) {
+        if (l == cut) nseg = g - list;
         const line_t *t = &f->line[l]; int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
         u32 a = w[l].a, b = w[l].b; if (any) FRESH(g);
         if (!(t->flags & LF_ON)) { *g++ = (vseg_t){ 0, 0, 0, SEG_ANY | SEG_OFF | SEG_LAST, l, spr }; continue; }
@@ -261,8 +283,8 @@ restart:
     }
     u32 *p = params; memset(p, 0, sizeof params);
     #define P(x) p[((x) - VDATA) / 4]
-    P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = vram_dirty >> 32; P(VP_DIRTY + 4) = vram_dirty;
-    P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = nstrip; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
+    P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = dirty >> 32; P(VP_DIRTY + 4) = dirty; P(VP_CLEAN) = 1024;
+    P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = show ? upper : nstrip; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
     P(VP_SEGS) = PhysicalAddr(list); P(VP_NSEG) = g - list; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
     P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to; for (int b = 0; b < LISTS; b++) P(VP_LISTS + b * 8) = lists[b];
     for (int i = 0; i < 8; i++) {
@@ -270,13 +292,19 @@ restart:
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
     }
     // what the RSP reads leaves the cache
-    if (!tall) for (int k = 0; k < 64; k++) if (vram_dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
-    if (tall) { halves(vram_dirty); P(VP_DIRTY) = P(VP_DIRTY + 4) = 0; }
-    vram_dirty = 0;
+    if (!tall) for (int k = 0; k < 64; k++) if (dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
+    if (tall) { halves(dirty); P(VP_DIRTY) = P(VP_DIRTY + 4) = 0; }
+    mid_drawn();
     data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(list, (u8 *)g - (u8 *)list);
-    memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
+    if (show) {                         // the lower part: from cut on, with sprites from the 8 lines that it is in
+        P(VP_SMASK) = mask & ((2u << ((cut - 1) >> 3)) - 1); P(VP_NSEG) = nseg;
+        memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
+        P(VP_VRAM) = PhysicalAddr(news); P(VP_CLEAN) = 0; P(VP_DIRTY) = show >> 32; P(VP_DIRTY + 4) = show;
+        P(VP_STRIPS) = PhysicalAddr(strips + upper); P(VP_NSTRIP) = nstrip - upper; P(VP_SMASK) = mask & ~0u << (cut >> 3);
+        P(VP_SEGS) = PhysicalAddr(list + nseg); P(VP_NSEG) = g - list - nseg; memcpy(UncachedAddr(lower_part), p, sizeof params);
+    } else memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
     *SP_STATUS = SP_WSTATUS_CLEAR_SIG0;
-    copying = 1; rcp_draw_start();
+    copying = 1; rcp_draw_start(show ? lower_part : 0);
 }
 void draw_sync(void) { while (!(*SP_STATUS & SP_STATUS_SIG0)) ; copying = 0; }
 void draw_strips(int *n, u32 *bytes) { *n = nstrip; *bytes = kept + arena_size - top; }
