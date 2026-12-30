@@ -31,7 +31,7 @@ static void counters(u32 *c) { c[0] = t.z80 - z_t; c[1] = t.lists + draw_t; c[2]
 
 void __real_z80_run(s32 n); void __wrap_z80_run(s32 n) { u32 t0 = TICKS_READ(); __real_z80_run(n); t.z80 += TICKS_READ() - t0; z80_runs++; }
 void __real_bus_irq_ack(int l); void __wrap_bus_irq_ack(int l) { if (l == 4) debug_ints++; __real_bus_irq_ack(l); }
-int __real_jit_pack(void); int __wrap_jit_pack(void) { int r = __real_jit_pack(); if (r) packs++; return r; }
+int __real_jit_pack(void); int __wrap_jit_pack(void) { int r = __real_jit_pack(); if (r > 0) packs++; return r; }
 static volatile int over_on, over_busy, over_wide; static volatile u32 over_fb, rdp_ticks, over_ticks;
 void __real_rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw);
 void __wrap_rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {

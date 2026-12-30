@@ -184,7 +184,7 @@ int main(void) {
             if (nl == 12) {
                 static int k; nl = 0; if (k++ % 12) continue;
                 jit_look_around(1000000); jit_look_around(0); jit_old(last[k & 3].pc); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
-                packs += jit_pack();
+                packs += jit_pack() > 0;
                 for (int again = 0; again < 4; again++) for (int i = 0; i < 12; i++) { if (again > 1 && i % (k % 7 + 3) == 2) if (k % 5) jit_next(); else jit_forget(1); one(last[i].pc, last[i].n, last[i].end); total++; }
             }
         }

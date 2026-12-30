@@ -70,10 +70,12 @@ void rcp_draw_start(void) { disable_interrupts(); if (running) draw_waits = 1; e
 // ---- the picture ----
 // Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower half holds 2 KB), the
 // palette lies in the upper half; between lines only what has changed of it is loaded.
-// There is room for all 64 colours in normal, shadow and highlight on each of 240 lines, and for the commands of that.
-_Static_assert(48 * 1024 - 200 >= 240 * 3 * 64 && 3300 - 40 >= 240 * 12 + 40 * 5 + 6, "room for a picture");
+// There is room for all 64 colours in normal, shadow and highlight on each of 240 lines, and for the commands of that: a
+// picture that needs more than its half of the palettes (none of 947 games had one) goes on in the other half, once the
+// picture before is done with it.
+_Static_assert(2 * (24 * 1024 - 200) >= 240 * 3 * 64 && 3300 - 40 >= 240 * 12 + 40 * 5 + 6, "room for a picture");
 #define LIST 3300
-static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][48 * 1024] __attribute__((aligned(16))); static int which;
+static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][24 * 1024] __attribute__((aligned(16))); static int which, both;
 u16 md_rgb[3][512];                     // colours for the screen by the Mega Drive's 9 bits: normal, shadow, highlight
 void rcp_colors(void) { for (int s = 0; s < 3; s++) for (int i = 0; i < 512; i++) md_rgb[s][i] = vdp_rgb555((i & 7) << 1 | (i & 0x38) << 2 | (i & 0x1c0) << 3, s); }
 #define IDX(c) (((c) >> 1 & 7) | ((c) >> 2 & 0x38) | ((c) >> 3 & 0x1c0))
@@ -85,6 +87,7 @@ static inline void claim(u64 **done, const void *p, int n) {
 }
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
     u16 rgb[3][64]; int sh = f->any_sh ? 3 : 1, at = 0; const u16 *k = f->change, *n = k + f->nchanges;
+    if (both) { rcp_wait_rdp(); both = 0; }
     which ^= 1; u64 *q = lists[which], *end = q + LIST - 40; u16 *tl = tluts[which], *tl_end = tl + sizeof tluts[0] / 2 - 200;
     int H = f->height, W = f->h40 ? 320 : 256, y0 = (240 - H) / 2, pal = -1, bg = 0; u32 back = ~0u, top = 0;
     u64 *qc = q, *tc = (u64 *)tl;                                               // how far they are claimed
@@ -116,6 +119,10 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
                     back = cram[bg]; for (int s = 0; s < sh; s++) rgb[s][0] = rgb[s][16] = md_rgb[s][back];     // 16: empty with priority, see draw.c
                     lo = 0; if (hi < 16) hi = 16; if (from == 0) top = rgb[0][0];
                 }
+                if (hi >= lo && tl >= tl_end && !both) {
+                    rcp_wait_rdp(); both = 1; data_cache_hit_writeback(tluts[which], sizeof tluts[0]);
+                    tl = tluts[!which]; tl_end = tl + sizeof tluts[0] / 2 - 200; tc = (u64 *)tl;
+                }
                 if (hi >= lo && tl < tl_end) {
                     if (!first) SYNC();
                     claim(&tc, tl, (hi - lo + 4) * sh / 4);
@@ -139,6 +146,6 @@ void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw) {
         c = rgb[0][0]; SYNC(); C(0x37ull << 56 | c << 16 | c); C(0x36ull << 56 | (u64)((W - 1) << 2) << 44 | (u64)(239 << 2) << 32 | (239 - y0 + 1) << 2);
     }
     C(0x29ull << 56);
-    data_cache_hit_writeback(lists[which], (u8 *)q - (u8 *)lists[which]); data_cache_hit_writeback(tluts[which], (u8 *)tl - (u8 *)tluts[which]);
+    data_cache_hit_writeback(lists[which], (u8 *)q - (u8 *)lists[which]); u16 *half = tluts[which ^ both]; data_cache_hit_writeback(half, (u8 *)tl - (u8 *)half);
     rdp_end = q; MEMORY_BARRIER(); rdp_list = lists[which];
 }

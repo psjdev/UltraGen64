@@ -56,12 +56,31 @@ int main(void) {
         if (n && bad++ < 8) debugf("frame %d: %d pixels differ, first at %d,%d: %02x, should be %02x\n", i, n, fx, fy, got[fy][fx], img[fy][fx]);
         check_screen(i, w);
     }
-    // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take
+    // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take, three times without a wait
     fr.any_sh = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
         fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
     }
-    memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got);
+    memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got);
     { int was = bad_screens; check_screen(FRAMES, fr.h40 ? 320 : 256); debugf("MANY COLOURS: %s\n", bad_screens == was ? "right" : "wrong"); }
+    // sprites that a game uses again further down: up to 12 lists in a picture, 240 sprites in all, some of them in two lists that follow each other
+    int wrong = 0, most = 0; u32 seed = 1; fr.any_sh = 0; fr.interlace = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH, fr.line[l].pal = 0;
+    for (int t = 0; t < 40; t++) {
+        #define RND(n) ((seed = seed * 1103515245 + 12345) >> 16 & 0x7fff) % (n)
+        int g = fr.ngroups = 1 + t % 12, each = 240 / g > 60 ? 60 : 240 / g, was = 0; fr.nspr = 0; memset(img, 0, sizeof img);
+        for (int k = 0; k < g; k++) {
+            int from = fr.group[k].from = k * fr.height / g + (k ? RND(8) : 0), to = fr.group[k].to = k == g - 1 ? fr.height : (k + 1) * fr.height / g; if (k) fr.group[k - 1].to = from; int first = fr.nspr;
+            for (int i = 0; i < each; i++) {
+                spr_t s = { .y = from - 24 + RND(to - from + 24), .x = RND(40) ? RND(360) - 32 : -128, .w = 1 + RND(4), .h = 1 + RND(4), .attr = seed >> 8, .group = k };
+                if (k && i & 1 && was < first) { s = fr.spr[was++]; s.group = k; }      // goes on from the list before
+                if (s.y + s.h * 8 > from && s.y < to + 7) fr.spr[fr.nspr++] = s;
+            }
+            was = first;
+        }
+        if (fr.nspr > most) most = fr.nspr;
+        render_ref(&fr, img[0], 320); draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
+        int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("%d lists, %d sprites: %d dots differ\n", g, fr.nspr, n);
+    }
+    debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
     for (int i = 0; i < 20; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
     debugf("SCREEN: %d of %d differ\n", bad_screens, FRAMES); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
     while (1) {}
