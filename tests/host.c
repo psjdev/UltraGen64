@@ -27,7 +27,7 @@ void md_run68k(s32 cycles) {
         if (waits && cpu68k.cycles > 0) wait_look();
     }
 }
-void md_vblank(void) { render_ref(&fr, img[0], 320); }
+void md_vblank(void) { render_mid(&fr, img[0], 320); mid_drawn(); }
 static u32 hash(const u8 *p, int n, int snd) { u32 h = 2166136261u; for (; n > 0; n -= 4, p += 4) { u32 w = snd ? (u32)p[1] << 24 | p[0] << 16 | p[3] << 8 | p[2] : (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; h = (h ^ w) * 16777619u; } return h; }
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); u8 *rom = calloc(1, 0x800000); int n = fread(rom, 1, 0x800000, f); fclose(f);

@@ -70,6 +70,7 @@ flowchart LR
 | `pages.c` | cartridges above 2 MB, fetched piece by piece |
 | `cart.c` | battery memory, EEPROM chips, bank switching, extra controller sockets |
 | `vdp.c`, `vdp_queue.h`, `fast.c`, `bulk.c` | the video chip as programs see it, with short cuts for common writes |
+| `mid.c` | graphics that change while the picture is shown |
 | `draw.c`, `rsp_vdp.S` | the picture: work lists, and the RSP code that carries them out |
 | `sound.c`, `rsp_fm.S`, `fm.h` | the sound: register writes become commands, the RSP code synthesises |
 | `rcp.c` | which job the RSP does next, and the RDP's command lists |

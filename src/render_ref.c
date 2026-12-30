@@ -25,9 +25,9 @@ u32 frame_colours(const frame_t *f) {
 static u32 col_scroll(const frame_t *f, const line_t *t, int x, u32 hs, int b) {
     const u16 *v = f->cols[t->cols]; x -= -hs & 15; return x < 0 ? (t->flags & LF_H40 ? v[38] & v[39] : 0) : v[(x >> 4) * 2 + b];
 }
-void render_ref(const frame_t *f, u8 *out, int stride) {
-    tall = f->interlace;
-    for (int l = 0; l < f->height; l++, out += stride) {
+static void lines(const frame_t *f, u8 *out, int stride, int l, int to) {
+    tall = f->interlace; out += l * stride;
+    for (; l < to; l++, out += stride) {
         const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int w = t->flags & LF_H40 ? 320 : 256;
         memset(out, 0, 320); if (!(t->flags & LF_ON)) continue;
         u8 spr[320]; memset(spr, 0, sizeof spr);
@@ -63,4 +63,30 @@ void render_ref(const frame_t *f, u8 *out, int stride) {
         }
         if (t->flags & LF_LEFT) memset(out, 0, 8);
     }
+}
+void render_ref(const frame_t *f, u8 *out, int stride) { lines(f, out, stride, 0, f->height); }
+// The rows of cells that a picture shows, as draw.c finds them
+static int rows_seen(const frame_t *f, seen_t *o) {
+    int n = 0, H = f->height;
+    for (int b = 0; b < 2; b++) for (int l = 0, cols = 0, last = -1; l < H; l++) {
+        const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int W = t->flags & LF_H40 ? 40 : 32;
+        if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 >= W)) continue;
+        if (t->flags & LF_COLS) { if (!cols) cols = 1, o[n++] = (seen_t){ .line = l, .first = b }; continue; }
+        cols = 0; int x = (b ? t->hs_b : t->hs_a) >> 3 & p->wmask, nt = ((b ? p->nt_b : p->nt_a) + ((((b ? t->vs_b : t->vs_a) >> 3) & p->hmask) << (p->wsh + 1))) & 0xffff;
+        if (last != (nt << 8 | x)) last = nt << 8 | x, o[n++] = (seen_t){ l, p->wmask, x, W + 1, nt };
+    }
+    for (int l = 0; l < H; l += 8) {
+        const line_t *t = &f->line[l]; int lo = 99, hi = 0; for (int k = l; k < l + 8 && k < H; k++) { const line_t *q = &f->line[k]; if (q->win1 > q->win0 && q->flags & LF_ON) { if (q->win0 < lo) lo = q->win0; if (q->win1 > hi) hi = q->win1; if (hi == q->win1) t = q; } }
+        if (hi > lo) { int sh = t->flags & LF_H40 ? 7 : 6; o[n++] = (seen_t){ l, (1 << (sh - 1)) - 1, lo, hi - lo, f->set[t->set].nt_w + ((l >> 3) << sh) }; }
+    }
+    return n;
+}
+// In two parts, as draw.c does it, if graphics changed while the picture was shown. Returns the first line of the lower one. (mid_drawn() is for the caller.)
+int render_mid(const frame_t *f, u8 *out, int stride) {
+    static u8 last[65536], now[65536]; static seen_t seen[MAXSEEN]; int cut; u64 show = mid_show(f, seen, rows_seen(f, seen), last, &cut, 0); if (!show) cut = 0;
+    if (show) {
+        memcpy(now, vram, 65536); for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) memcpy(vram + k * 1024, mid_old(k, last), 1024);
+        lines(f, out, stride, 0, cut); memcpy(vram, now, 65536);
+    }
+    lines(f, out, stride, cut, f->height); memcpy(last, vram, 65536); return cut;
 }

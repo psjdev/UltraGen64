@@ -15,7 +15,7 @@ void md_window(int w, const u8 *at) { jit_window(w, at); }
 int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
 static int quiet;
-void md_vblank(void) { jit_wait_sample(); if (quiet) return; memset(img, 0, sizeof img); render_ref(&fr, img[0], 320); }
+void md_vblank(void) { jit_wait_sample(); if (quiet) return; memset(img, 0, sizeof img); render_mid(&fr, img[0], 320); mid_drawn(); }
 static u32 hash(const void *p, int n) { const u32 *q = p; u32 h = 2166136261u; for (; n > 0; n -= 4) h = (h ^ *q++) * 16777619u; return h; }
 static void play(int i) {           // the same as tests/host.c with ROBOT set
 #ifdef ROBOT

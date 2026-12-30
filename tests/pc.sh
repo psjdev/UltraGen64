@@ -3,9 +3,9 @@
 # tools behind START. Every one must be what it was before (tests/golden/genbench60.txt and tools.txt). A change that is meant
 # to show or sound different makes the lists again with "update", and says why.
 cd "$(dirname "$0")/.." && T=$(mktemp -d) && trap 'rm -r "$T"' EXIT || exit 1
-${CC:-gcc} -O2 -w tests/host.c src/{m68k,z80,vdp,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/host || exit 1
+${CC:-gcc} -O2 -w tests/host.c src/{m68k,z80,vdp,mid,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/host || exit 1
 ${CC:-gcc} -O2 -w tests/fm_limits.c src/fmref.c -lm -o $T/fm && $T/fm || exit 1
-${CC:-gcc} -O2 -w tests/marks.c src/{m68k,z80,vdp,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/marks && $T/marks || exit 1
+${CC:-gcc} -O2 -w tests/marks.c src/{m68k,z80,vdp,mid,md,wait,cart,sound,fmref,render_ref}.c -lm -o $T/marks && $T/marks || exit 1
 play() { HASH=1 $T/host bench/bench.bin $2 $T/$1 100000 ${3:+"$3"} || echo "$1: stopped"; }        # play NAME PICTURES KEYS
 # the tools: the self-check with all 17 tests; then sound and sync, the sliders, and some tests stopped and moved on by single pictures
 CHECK=$(python3 tests/keys.py "w60 S w40 D S w300 S") || exit 1

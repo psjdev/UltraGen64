@@ -44,6 +44,12 @@ A pixel in the layers is one byte:
 
 Colour 0 is transparent and is stored as a zero byte. With that, "is there something?" and "who is on top?" become simple comparisons for a vector unit.
 
+## Graphics that change on the way down
+
+The picture is drawn at its end, but some games write tiles while the TV is still showing it: most often they load the next ones a little too early or late, and a few do it on purpose. `src/mid.c` notes the line of the first such write to each kilobyte, and what was there before if no copy has it. When the picture is over, it looks up which of these kilobytes are seen above their line. Mostly none is, and nothing more happens.
+
+If one is, the picture is drawn in two parts. The RSP runs once for the lines above the change, with the old contents, and once for the rest. There is only one cut: when graphics change at several places, it is at the last of them. In a trial with the 22 games that do this most, that was better than the first or the middle one, and only a few of them gained from more than one cut.
+
 ## The RDP adds the colours
 
 What the RSP leaves behind are colour *numbers*: 0 to 63, plus 64 in shadow, plus 128 when highlighted. The N64's graphics chip can look up numbers in a palette while it copies a rectangle, and that is all it is asked to do.

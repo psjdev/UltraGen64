@@ -13,10 +13,11 @@ __attribute__((noinline)) void waited(void) {
 _Static_assert(__builtin_offsetof(md_t, per_clk) == 80 && __builtin_offsetof(md_t, clk) == 84, "queue_wait() in jit_entry.S has these");
 _Static_assert(__builtin_offsetof(vdp_t, addr) == 240 && __builtin_offsetof(vdp_t, code) == 242 && __builtin_offsetof(vdp_t, pending) == 243 && __builtin_offsetof(vdp_t, fill) == 260, "vram_put in jit_entry.S has these");
 extern const u16 queue_slots[2][32] __attribute__((alias("slots")));
-extern u64 vram_dirty; extern u8 copying;
+extern u8 copying;
+#define FIRST(a) ((long long)(vram_dirty << ((a) >> 10)) >= 0)       // the first change of its KB is for vdp.c
 // (in one copy each: small enough to stay in the part of the instruction cache that is kept free for them)
 static __attribute__((noinline)) int word(u32 v) {
-    u32 a = vdp.addr, o = a - sat_base; if (a & 1) return 0;
+    u32 a = vdp.addr, o = a - sat_base; if (a & 1 || FIRST(a)) return 0;
     if (o < 640) {              // the sprite table, of which the chip keeps a part for itself: while the picture is shown only if nothing changes
         u32 *c = &vdp.satcache[o >> 3]; if (in_display && (*(u16 *)(vram + a) != v || (!(o & 4) && (u16)(*c >> (o & 2 ? 0 : 16)) != v))) return 0;
         if (!(o & 4)) ((u16 *)c)[o >> 1 & 1] = v;
@@ -25,7 +26,7 @@ static __attribute__((noinline)) int word(u32 v) {
         if (a - hs_base < 1024) return 0;
         if (R(1) & 0x40) queue_put(R(12) & 1, 1);
     }
-    *(u16 *)(vram + a) = v; vram_dirty |= 1ull << (63 - (a >> 10)); vdp.addr = a + R(15); return 1;
+    *(u16 *)(vram + a) = v; vdp.addr = a + R(15); return 1;
 }
 // Colours, n of them, as long as they are for a line that has been noted up to the one before (color() in vdp.c)
 // With queue_put() of vdp_queue.h in it, so that nothing is worked out twice.
@@ -68,7 +69,7 @@ int fast_w(u32 v) {
 int fast_l(u32 v) {
     if ((vdp.code & 15) == 3 && !vdp.fill) return colors(v, 2);
     if ((vdp.code & 15) != 1 || vdp.fill || copying) return 0;
-    u32 a = vdp.addr, b = (u16)(a + R(15)); if (a & 1 || b & 1 || a - sat_base < 640 || b - sat_base < 640 || a - hs_base < 1024 || b - hs_base < 1024) return 0;
+    u32 a = vdp.addr, b = (u16)(a + R(15)); if (a & 1 || b & 1 || a - sat_base < 640 || b - sat_base < 640 || a - hs_base < 1024 || b - hs_base < 1024 || FIRST(a) || FIRST(b)) return 0;
     for (int k = 2; k--; v <<= 16) word(v >> 16);
     vdp.pending = 0; return 1;
 }
