@@ -103,6 +103,9 @@ void mdcart_init(void) {
     }
     md.save_bytes = ee.bits ? ee.mask + 1 : 0;
     if (want && md.sram) { md.sram_start = s & 0xfffffe; md.sram_end = e | 1; }
+    // Such a chip is there again and again in the empty half (Barkley 2 says 200001 and uses 230001 on), and headers may say
+    // too little (Jack Nicklaus' Power Challenge Golf: 1 KB of the 2 it uses): 64 KB, repeated.
+    if (ra && want && md.sram_start == 0x200000 && md.rom_size <= 0x200000) md.sram_end = 0x27ffff;
     if (!wire && !want) md.sram = 0;
     cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
     cart_loud = want && md.sram ? md.sram_end + 1 : 0x400000; if (wire && cart_loud < 0x400000) cart_loud = 0x400000;

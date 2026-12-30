@@ -23,8 +23,11 @@ void m68k_set_sr(u32 s) {
 
 static u32 r32(u32 a) { u32 h = bus_r16(a) << 16; return h | bus_r16(a + 2); }
 static void w32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff); }
-static u32 rd(u32 a, int sz) { return sz == 0 ? bus_r8(a) : sz == 1 ? bus_r16(a) : r32(a); }
-static void wr(u32 a, u32 v, int sz) { if (sz == 0) bus_w8(a, v & 0xff); else if (sz == 1) bus_w16(a, v & 0xffff); else w32(a, v); }
+// A word at an odd address: the bus never sees it, and the instruction ends with exception 3.
+static struct { u8 met, how; u32 at; } odd;
+static __attribute__((noinline)) u32 odd_access(u32 a, int how) { if (!odd.met) odd.met = 1, odd.at = a, odd.how = how; return 0; }
+static u32 rd(u32 a, int sz) { if (!sz) return bus_r8(a); if (__builtin_expect(a & 1, 0)) return odd_access(a, 0x10); return sz == 1 ? bus_r16(a) : r32(a); }
+static void wr(u32 a, u32 v, int sz) { if (!sz) bus_w8(a, v & 0xff); else if (__builtin_expect(a & 1, 0)) odd_access(a, 0); else if (sz == 1) bus_w16(a, v & 0xffff); else w32(a, v); }
 #ifdef N64
 u32 jit_fetch(u32 pc);
 static u32 f16(void) { u32 a = C->pc; C->pc = a + 2; return jit_fetch(a); }
@@ -262,8 +265,17 @@ static __attribute__((noinline, cold)) int odd_pc(void) {
     if (C->pc & 1) C->pc &= ~1, C->stopped = 1, C->imask = 7;
     return 50;
 }
+static __attribute__((noinline)) int odd_done(u32 pc) {
+    u32 sr = C->super, op = bus_r16(pc); odd.met = 0; m68k_exception(3, C->pc); push16(op); push32(odd.at); push16(odd.how | 8 | (sr ? 5 : 1));
+    if (C->pc & 1 || SP & 1) C->pc &= ~1, C->stopped = 1, C->imask = 7;
+    return 50;
+}
+static int step(void);
 int m68k_step(void) {
     if (__builtin_expect(C->pc & 1, 0)) return odd_pc();
+    u32 at = C->pc; int c = step(); return __builtin_expect(odd.met, 0) ? odd_done(at) : c;
+}
+static __attribute__((always_inline)) inline int step(void) {
     u32 op = f16(), v, a; int ea = op & 63, m = ea >> 3, n = ea & 7, rx = op >> 9 & 7, sz = op >> 6 & 3, c;
     switch (op >> 12) {
     case 0:

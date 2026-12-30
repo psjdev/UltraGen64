@@ -106,7 +106,7 @@ static void look_new(u32 pc, ins_t *i) {
     #define STEP(l) do { i->kind = K_STEP; i->len = (l); i->uses = fALL; i->sets = fALL; i->cyc = 0; return; } while (0)
     #define STEPEND() do { i->kind = K_STEPEND; i->uses = fALL; i->cyc = 0; return; } while (0)
     if (!legal_ea(ea) && r != 6 && r != 7 && r != 14 && r != 4) STEPEND();
-    if (op == 0x839 ? vdp_asks(pc + 8) : ((op & 0xf1ff) == 0x3039 || (op & 0xf1ff) == 0x1039) && vdp_asks(pc + 6)) STEP(op == 0x839 ? 8 : 6);       // the sprites' marks
+    if (op == 0x839 ? vdp_asks(pc + 8) : (op & 0xd03f) == 0x1039 && vdp_asks(pc + 6)) STEP(op == 0x839 ? 8 : 6 + ea_len((op >> 3 & 56) | rx, r == 3));       // the sprites' marks
     switch (r) {
     case 0:
         if (op & 0x100) {
@@ -240,6 +240,13 @@ static void look(u32 pc, ins_t *i) {
     if (op == 0x839 || (op & 0xd1ff) == 0x1039) return;      // (a read of the sprites' marks or not: their address and what follows tell)
     if ((op & 0xff38) == 0x0800 || (op & 0xf03f) == 0x003c || (op & 0xfb80) == 0x4880 || (op & 0xffc0) == 0x46c0 || (op & 0xfff0) == 0x4e60 || !op) return;
     looked[h].known[0] = i->known[0]; looked[h].known[1] = i->known[1];
+}
+
+// Does this MOVE have a word at a fixed odd address? Then the interpreter does it, which knows what a Genesis makes of that. (An
+// odd address in a register is not noticed: the word below it is taken.)
+static int at_odd(u32 pc, const ins_t *i) {
+    int op = i->op, r = op >> 12, s = op & 63, d = op >> 6 & 7; if ((r != 2 && r != 3) || i->kind != K_NORMAL) return 0;
+    return ((s & ~1) == 0x38 && code16(pc + (s & 1 ? 4 : 2)) & 1) || (d == 7 && (op >> 9 & 7) < 2 && code16(pc + i->len - 2) & 1);
 }
 
 // which flags can still be read from here on
@@ -1373,6 +1380,7 @@ static block_t *compile(u32 pc) {
     int through = 1;
     while (n < max) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
+        if (at_odd(p, &t[n])) t[n].kind = K_STEPEND, t[n].uses = t[n].sets = fALL, t[n].cyc = t[n].dyn = 0;
         p += t[n].len; n++;
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || ends_here(&t[n - 1])) break;
         if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)

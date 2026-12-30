@@ -25,12 +25,10 @@ Several ways to stop for good were fixed in 0.2.5. Most games have only been pla
 | Tiles rewritten at several places of one picture: all of them change at the last of these lines | a few special effects |
 | 50 pictures a second on an old TV | European games run at their own 50 pictures a second on every console; an old NTSC TV may not be able to show that |
 | Saves on flash chips | rare |
-| Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 and the self-check of GENBENCH60 |
-| "Queue full" of the video chip, after many quick writes | hardly anybody |
-| The exception for an access to an odd address | programs with a mistake, and some copy protections |
-| The exact length of the sound processor's interrupt: a very short routine for it runs five times in a picture, four times on a Genesis | hardly anybody |
+| Sprite collision and overflow flags, read in an unusual way | a few games, and test 3 of GENBENCH60 |
+| The exception for an access to an odd address, where a register holds the address and the code is translated (a fixed address is noticed) | programs with a mistake, and some copy protections |
 
-The last four were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
+Everything the [self-check in GENBENCH60](test-tools.md#self-check) asks for is answered as on a Genesis.
 
 ## Tested, but not with everything
 

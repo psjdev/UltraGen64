@@ -7,6 +7,7 @@
 // Within a line, from where the horizontal counter is 0 (measured on Nuked-MD with tests/beam):
 #define X_COUNT 2690        // the line counter steps on, line interrupts come
 #define X_VINT 58           // the interrupt of the first line after the picture
+#define X_ZINT (168 * 15)   // so long the Z80 hears of it: a program of 165 clocks for it runs twice on Nuked-MD, one of 169 once
 #define X_BLANK 2905        // the status tells of the horizontal blank from here
 #define X_BLANK_END 100     // to here in the next line
 // Seven master clocks are one of the 68000's, but it loses 2 in 128 to the refreshing of the memory, and some to the

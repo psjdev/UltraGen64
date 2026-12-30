@@ -144,9 +144,11 @@ enum { MARK_HIT = 0x20, MARK_MANY = 0x40 };
 __attribute__((cold, noinline)) u32 vdp_asks(u32 pc) {
     u32 m = 0, at = md_code(pc - 2); if (md_code(pc - 4) != 0xc0 || (at & ~1) != 4) return 0;
     if (md_code(pc - 8) == 0x839) return at & 1 ? 1u << (md_code(pc - 6) & 7) & 0x60 : 0;                      // btst #n,$c00005
-    u32 d = md_code(pc - 6); if ((d & 0xf1ff) != 0x3039 && (d & 0xf1ff) != 0x1039) return 0;                   // move $c00004,Dn
+    u32 d = md_code(pc - 6); if ((d & 0xd03f) != 0x1039) return 0;                                             // move $c00004,...
+    if (d & 0x1c0) return (d & 0x1c0) != 0x40 && (d >> 13 & 1 || at & 1) ? 0x60 : 0;                           // into memory: for later, whatever it is
     d = d >> 9 & 7; for (int k = 0; k < 10; k += 2) {
         u32 op = md_code(pc + k), v = md_code(pc + k + 2);
+        if (!k && ((op & 0xf03f) == (0x3000 | d) || (op & 0xf03f) == (0x1000 | d)) && (op & 0x1c0) > 0x40) return 0x60;      // move Dn,(memory)
         if (op == (0x800 | d)) m |= 1u << (v & 31);                                                            // btst #n,Dn
         else if ((op == (0x200 | d) || op == (0x240 | d)) && !(v & 0xff & ~0x60)) m |= v;                      // andi #n,Dn
     }
@@ -462,6 +464,7 @@ static u32 status(void) {
     if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;
+    if (in_display && queue[(queue_at + 3) & 3] > t) s ^= queue[queue_at] > t ? 0x300 : 0x200;     // words wait in the queue, or it is full
     if (V->odd) s |= 0x10;
 #ifdef N64
     if (md.stepping == 1) s |= ask();           // (the translator leaves those reads to the interpreter)
@@ -488,6 +491,7 @@ u32 vdp_wait(u32 mask, u32 ago) {
     n -= t;
     if (mask & 4) { u32 x = t % MCLK_LINE, h = x < X_BLANK_END ? X_BLANK_END - x : x < X_BLANK ? X_BLANK - x : MCLK_LINE + X_BLANK_END - x; if (h < n) n = h; }
     u32 v = frame->height; if (l < v) { if (COUNTS(v) - t < n) n = COUNTS(v) - t; } else if (l < LINES - 1 && COUNTS(LINES - 1) - t < n) n = COUNTS(LINES - 1) - t;
+    if (mask & 0x300 && in_display) for (int k = 0; k < 4; k++) if (queue[k] > t && queue[k] - t < n) n = queue[k] - t;
     if (mask & 2 && t < V->dma_end && V->dma_end - t < n) n = V->dma_end - t;
     return n;
 }

@@ -178,7 +178,7 @@ void bus_w8(u32 a, u32 v) {
     if (a >= 0xe00000) { a &= 0xffff; if (spy & 1) spy_ram(a, 1); md.ram[a] = v; return; }
     if (spy && a >= 0x400000) { spy_on(1, a, v); return; }
     if (a < 0x400000) { spy_bad = 1;  if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; if (md.win[a >> 19] && !md.sram_light) *md_rom_at(md.win[a >> 19] + (a & 0x7ffff)) = v; } else mdcart_w(a, v, 1); return; }
-    if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; return; }
+    if (md.sram_on && a >= md.sram_start && a <= md.sram_end) { md.sram[(a - md.sram_start) & 0xffff] = v; md.sram_dirty = 1; return; }
     if (a >= 0xc00000) { vdp_write(a & 0x1e, v * 0x101); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v); return; }
     if ((a & 0xffff00) == 0xa10000) { io_w(a, v); return; }
@@ -287,7 +287,7 @@ void md_frame(void) {
     z80_sync(h * MCLK_LINE);
     md_vblank();
     vdp.vint = 1; z80.irq = 1;
-    z80_sync((h + 1) * MCLK_LINE); z80.irq = 0;     // the Z80's line is held for one line
+    z80_sync(h * MCLK_LINE + X_ZINT); z80.irq = 0;
     u32 all = AT68(LINES * MCLK_LINE);
     u32 l0 = AT68(LINES * MCLK_LINE - (MCLK_LINE - X_COUNT));         // the line counter steps to 0: the first count of the next frame
     while (pos68() < l0) run_to(l0);
