@@ -2,7 +2,7 @@
 """release.py: from a version of main to a release on GitHub. CONTRIBUTING.md, "Making a release", has the whole way.
 
   release.py rom v0.2.5                    build that version's ROMs into build/v0.2.5 and write their sums into releases/v0.2.5.json
-  release.py record v0.2.5 TABLE GAMES     add the result of the full library: TABLE has a row for each file in the folder GAMES
+  release.py record v0.2.5 TABLE GAMES     add the result of the games played: TABLE has a row for each file in the folder GAMES
   release.py check OUT                     what GitHub does: build the version that has no tag yet again, refuse it if anything doesn't
                                            fit, and put the release's files into OUT and its text into OUT.md
 
@@ -16,7 +16,7 @@ TOP = pathlib.Path(__file__).resolve().parent.parent
 RELEASES = TOP / 'releases'
 ROMS = ['ultragen64.z64', 'genprof.z64']     # the emulator, and the same with a log, which plays the library
 GAME = 'genbench60-n64.z64'                  # the test game in the emulator
-LIBRARY = 900                                # a full run plays at least so many games
+MANY, LIBRARY = 100, 900                     # so many games are played at least, and for a big version (v1.0.0, v2.0.0)
 BEFORE = 'v0.2.4', 'fe4811d'                 # the last version that was handed out before releases were made on GitHub, and its commit
 RESULTS = {'full': 'no picture lost, no gap in the sound', 'drops': 'pictures lost or gaps in the sound',
            'fails': "stops, or doesn't start", 'none': 'not played'}
@@ -68,7 +68,7 @@ def rom(v):
     RELEASES.mkdir(exist_ok=True)
     save(v, {'commit': git('rev-parse', 'HEAD', check=True), 'compiler': compiler(), 'roms': sums})
     for f, s in sums.items(): print(s, to / f)
-    print(f'Now play the whole library with these, and write releases/{v}.md.')
+    print(f'Now play {least(v)} games or more with these, and write releases/{v}.md.')
 
 def save(v, d): (RELEASES / f'{v}.json').write_text(json.dumps(d, indent=2) + '\n')
 def load(v):
@@ -93,17 +93,18 @@ def record(v, table, games):
     if bad: refuse(f'the run is not complete, {len(bad)} faults\n' + '\n'.join(bad[:20]))
     d['library'] = {'date': datetime.date.today().isoformat(), 'table': sha(pathlib.Path(table)), **{k: sum(r['n64'] == k for r in rows) for k in RESULTS},
                     'why none': sorted({r['n64_note'] for r in rows if r['n64'] == 'none'}), 'gopher64': sum(bool(r.get('gopher64')) for r in rows)}
-    complete(d['library']); save(v, d); print(json.dumps(d['library'], indent=2))
+    complete(v, d['library']); save(v, d); print(json.dumps(d['library'], indent=2))
 
-def complete(l):
-    n = sum(l[k] for k in RESULTS if k != 'none')
-    if n < LIBRARY: refuse(f'only {n} games were played, a full run has at least {LIBRARY}')
+def least(v): major, minor, patch = number(v)[:3]; return LIBRARY if major and not minor and not patch else MANY
+def played(l): return sum(l[k] for k in RESULTS if k != 'none')
+def complete(v, l):
+    if played(l) < least(v): refuse(f'only {played(l)} games were played, {v} needs at least {least(v)}')
 
 def text(v, d):
     l = d['library']; old, since = last('-' not in v); site = f'https://github.com/{os.environ.get("GITHUB_REPOSITORY", "psjdev/UltraGen64")}'
     also = f'{l["gopher64"]} of the games were played in gopher64 too. ' if l['gopher64'] else ''
-    out = [(RELEASES / f'{v}.md').read_text().strip(), '', '## The library with this version', '',
-           f'The whole test library was run with exactly this build, by a robot in ares, an emulator of the N64, not on a real console. '
+    out = [(RELEASES / f'{v}.md').read_text().strip(), '', '## The games played with this version', '',
+           f'{played(l)} of the {played(l) + l["none"]} games of the test library were played with exactly this build, by a robot in ares, an emulator of the N64, not on a real console. '
            f'{also}The run was finished on {l["date"]}.', '',
            '| Result | Games |', '|---|---:|', *(f'| {RESULTS[k]}{": " + ", ".join(l["why none"]) if k == "none" else ""} | {l[k]} |' for k in RESULTS if l[k])]
     out += ['', f'## All changes since {old}', '', git('log', '--no-merges', '--format=- %s', f'{since}..HEAD', '--', '.', ':!releases', check=True), '',
@@ -123,11 +124,11 @@ def check(out):
         v = new[0]; is_next(v); d = load(v); out = pathlib.Path(out).resolve()
         now = build(v, out)
         if other := [f for f in now if now[f] != d.get('roms', {}).get(f)]:
-            refuse(f'{", ".join(other)}: not the ROM that was built for the run of the library\n'
+            refuse(f'{", ".join(other)}: not the ROM that the games were played with\n'
                    f'Compiler then: {d.get("compiler")}\nCompiler now:  {compiler()}\nChanged since:\n{changed(d.get("commit", ""))}')
         tell('notice', f'{v}: the ROMs are the same as those built for the run, bit for bit')
-        if 'library' not in d: refuse(f'the library has not been run with {v} yet; "release.py record" adds the result')
-        complete(d['library'])
+        if 'library' not in d: refuse(f'no games have been played with {v} yet; "release.py record" adds the result')
+        complete(v, d['library'])
         notes = RELEASES / f'{v}.md'
         if not notes.exists() or not notes.read_text().strip(): refuse(f'releases/{v}.md, the notes, is missing')
         (out / 'genprof.z64').unlink()

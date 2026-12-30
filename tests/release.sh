@@ -27,7 +27,7 @@ echo two > src/main.c; no "changes that are not committed" "not committed" $R ro
 git tag v0.2.9; git tag v0.2.10; no "a number below, sorted as numbers" "not above v0.2.10" $R rom v0.2.10; git tag -d v0.2.9 v0.2.10 > /dev/null
 yes "ROMs of a version" $R rom v0.2.5; commit "Candidate"
 grep -q "^ultragen64.z64 v0.2.5$" build/v0.2.5/ultragen64.z64 || { echo "WRONG: the ROM doesn't hold its version"; bad=1; }
-no "before the library has run" "library has not been run" $check
+no "before the library has run" "no games have been played" $check
 table v0.2.5 > $T/all; rec="$R record v0.2.5 $T/table $T/games"; t=$'\t'
 other() { sed "s/^Game 7.bin.*/$1/" $T/all > $T/table; }; g=$(sum v0.2.5 genprof); u=$(sum v0.2.5 ultragen64); x=0123456789abcdef
 grep -v "^Game 7.bin" $T/all > $T/table; no "a game without a row" "not complete, 1 " $rec
@@ -46,7 +46,9 @@ cut -f1-5 $T/all > $T/table; no "a table without the ROM's sum" "no column ultra
 : > $T/table; no "an empty table" "no column" $rec
 cut -f1-6 $T/all > $T/table; yes "a run without gopher64" $rec; grep -q '"gopher64": 0' releases/v0.2.5.json || { echo "WRONG: counts gopher64"; bad=1; }; git checkout -q releases
 mkdir $T/few; cp $T/games/Game\ [1-9].bin $T/few; grep "^file\|^Game [1-9].bin" $T/all > $T/table; no "a few games only" "only 9 games" $R record v0.2.5 $T/table $T/few
-no "after runs that were refused" "library has not been run" $check
+sed "/^Game [1-9]\?[0-9].bin\|^Game 10[0-2].bin\|^file/!s/${t}.*/${t}none$t${t}not in this run$t$t/" $T/all > $T/table; yes "about a hundred games" $rec
+grep -q '"full": 102' releases/v0.2.5.json || { echo "WRONG: counts other games"; bad=1; }; git checkout -q releases
+no "after runs that were refused" "no games have been played" $check
 sed "s/\t$g/\t${g^^}/; s/drops/ drops /; 1s/^/\xef\xbb\xbf/" $T/all > $T/table; yes "a complete run, with spaces and capitals" $rec; commit "Library"
 no "no notes" "the notes, is missing" $check
 : > releases/v0.2.5.md; no "empty notes" "the notes, is missing" $check
@@ -62,9 +64,9 @@ changes "## All changes since v0.2.4
 - Before"
 for f in genprof.z64 ultragen64.z64 genbench60-n64.z64; do sed -i "s/\($f\": \"\)...../\100000/" releases/v0.2.5.json; no "another $f" "$f: not the ROM" $check; git checkout -q releases; done
 git tag v0.2.6; no "a number below one that is out" "not above v0.2.6" $check; git tag -d v0.2.6 > /dev/null
-cp releases/v0.2.5.json $T/json; yes "ROMs once more" $R rom v0.2.5; no "ROMs built again after the run" "library has not been run" $check; cp $T/json releases/v0.2.5.json
+cp releases/v0.2.5.json $T/json; yes "ROMs once more" $R rom v0.2.5; no "ROMs built again after the run" "no games have been played" $check; cp $T/json releases/v0.2.5.json
 
-echo three > src/main.c; commit "Third (#3)"; no "the emulator changed after the run" "not the ROM that was built" $check
+echo three > src/main.c; commit "Third (#3)"; no "the emulator changed after the run" "not the ROM that the games" $check
 rm -rf $T/r/* && cp -r $T/ready/. $T/r && git checkout -q . && git clean -fdq
 echo other > bench/bench.bin; commit "Test game"; no "the test game changed after the run" "genbench60-n64.z64: not the ROM" $check
 git reset -q --hard HEAD~; printf '# more\n' >> .gitignore; commit "Not in the ROM"; yes "something else changed after the run" $check
@@ -75,5 +77,8 @@ for v in v0.3.0-beta.1 v0.3.0; do     # the version after a pre-release has all 
     yes "the next one, $v" $R rom $v; printf 'More.\n' > releases/$v.md; table $v 64 > $T/table; yes "its run" $R record $v $T/table $T/games
     commit "Release $v"; yes "all there again" $check; changes "## All changes since v0.2.5
 - Fourth (#4)"; git tag $v; done
+yes "a big one" $R rom v1.0.0; sum() { sha256sum build/$1/$2.z64 | cut -c1-16; }; g=$(sum v1.0.0 genprof); u=$(sum v1.0.0 ultragen64); table v1.0.0 > $T/table
+sed -i "/^Game [1-9]\?[0-9].bin\|^Game 10[0-2].bin\|^file/!s/${t}.*/${t}none$t${t}not in this run$t$t/" $T/table; no "a big one with a hundred games" "v1.0.0 needs at least 900" $R record v1.0.0 $T/table $T/games
+table v1.0.0 > $T/table; yes "a big one with all games" $R record v1.0.0 $T/table $T/games; rm releases/v1.0.0.json
 touch releases/v0.3.{1,2}.md; no "two versions at once" "more than one version" $check
 [ $bad = 0 ] && echo "releases: all as it should be"; exit $bad

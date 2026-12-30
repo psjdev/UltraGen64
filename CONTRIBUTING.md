@@ -47,7 +47,8 @@ search can be run again: record with the patched ares (`N64_LINES`), then `tools
 
 ## Making a release
 
-No version goes out before the whole library of games has been played with it, however small the change. The games can't be on GitHub,
+No version goes out before about 100 games have been played with it, however small the change: the hard ones and about 60 others, picked
+at random and not the same each time. A big version, like `v1.0.0`, needs the whole library. The games can't be on GitHub,
 so the run happens on a PC that has them, and GitHub checks that what it publishes is what was played. A release is a pull request with
 two files, and merging it publishes the release. For version `v0.2.5`:
 
@@ -55,7 +56,7 @@ two files, and merging it publishes the release. For version `v0.2.5`:
    their SHA-256 into `releases/v0.2.5.json`. Open the pull request with that file: GitHub builds the ROMs again and says whether it
    gets the same ones, before hours go into the run. The check stays red until the next steps are done.
    libdragon has to be in `/opt/libdragon` for that, because its place gets into the ROM.
-2. Run `tests/n64.sh` and `tests/crash.sh`, and play the whole library with the ROMs from `build/v0.2.5/`. The result is a table with a
+2. Run `tests/n64.sh` and `tests/crash.sh`, and play the games with the ROMs from `build/v0.2.5/`. The result is a table with a
    row for each game; `tools/release.py` says at its top what must be in it.
 3. `tools/release.py record v0.2.5 TABLE GAMES`, with the folder of the games. It refuses the table if a game has no row or was played
    with other ROMs. Only the counts go into the repository, no list of files.
