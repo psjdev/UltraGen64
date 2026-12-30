@@ -161,7 +161,7 @@ static u8 *hole, *hole_end;     // left over behind the game
 static u8 *place(void) { u8 *a = (u8 *)(((u32)hole + 0xffff) & ~0xffff); if (a + 0x10000 > hole_end) return memalign(0x10000, 0x10000); hole = a + 0x10000; return a; }
 #ifdef REPORT           // src/report.c
 #include "version.h"
-static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], core[4], per_frame, gaps0, out0;
+static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], core[4], dac[4], per_frame, gaps0, out0;
 #define DPC(r) (((volatile u32 *)0xA4100000)[r])
 // fills a picture four times; `also`: something for the processor to do meanwhile
 static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *took) {
@@ -186,6 +186,15 @@ static u32 sp_copies(void *p) {
     volatile u32 *sp = (u32 *)0xA4040000; u32 t = TICKS_READ();
     for (int k = 0; k < 32; k++) { while (sp[5]) ; sp[0] = 0; sp[1] = PhysicalAddr(p) + k * 4096; sp[2] = 4095; } while (sp[6]) ; return TICKS_READ() - t;
 }
+// Three silent pieces of 2,048 samples behind each other: how long the second takes, with a divider of `per`. Whether the sound
+// chip plays an odd one as it is, no emulator says.
+static u32 dac_time(const void *silence, u32 per) {
+    AI(4) = per - 1; AI(5) = per / 66 - 1; AI(2) = 1; u32 at[2], t0 = TICKS_READ();
+#define WHILE_AI(bit) while (AI(3) & (bit) && TICKS_READ() - t0 < TICKS_PER_SECOND / 2) ;
+    for (int k = 0; k < 2; k++) { AI(0) = PhysicalAddr(silence); MEMORY_BARRIER(); AI(1) = 8192; MEMORY_BARRIER(); }
+    WHILE_AI(0x80000000) at[0] = TICKS_READ(); AI(0) = PhysicalAddr(silence); MEMORY_BARRIER(); AI(1) = 8192; MEMORY_BARRIER();
+    WHILE_AI(0x80000000) at[1] = TICKS_READ(); WHILE_AI(0x40000000) return at[1] - at[0];
+}
 static void measure(void) {
     u32 v = vis; while (vis == v) ; u32 t = TICKS_READ(); v = vis + 30; while (vis != v) ; per_frame = (TICKS_READ() - t) / 30;
     void *a = fbs[1]; data_cache_hit_writeback_invalidate(a, 320 * 240 * 2); disable_interrupts();
@@ -193,6 +202,7 @@ static void measure(void) {
     core[0] = HITS("lw"); core[1] = HITS("sw"); core[2] = code_lines(a); core[3] = changed_lines(a); enable_interrupts();
     mem[3] = rdp_fills(fbs[2], 0, 0, 0); data_cache_hit_writeback_invalidate(a, 320 * 240 * 2);
     mem[4] = rdp_fills(fbs[2], read_lines, a, &mem[5]); mem[6] = rdp_fills(fbs[2], read_words, a, &mem[7]); memset(fbs[2], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[2], 320 * 240 * 2);
+    disable_interrupts(); for (int i = 0; i < 4; i++) dac[i] = dac_time(fbs[2], 914 + i); enable_interrupts(); sound_time(0);
 }
 static void report(void) {
     rcp_wait_rdp(); set_AI_interrupt(0); vi_uninstall_vblank_handler(vblank, 0); u16 *f = fbs[0]; surface_t s = surface_make_linear(f, FMT_RGBA16, 320, 240); static char b[80]; int y = 12;
@@ -207,7 +217,9 @@ static void report(void) {
     }
     y += 3; LINE(gold, "LOST %ld  GAPS %ld  LEFT OUT %ld", lost, underruns + overruns - gaps0, skipped - out0); LINE(gold, "%d MB  FRAME %ld  %.16s", get_memory_size() >> 20, per_frame, VERSION);
 #define CYCLES(v, n) (int)((v) * 20 / (n)) / 10, (int)((v) * 20 / (n)) % 10
-    LINE(white, "CYCLES LOAD %d.%d  STORE %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096)); LINE(white, " CODE LINE %d.%d  CHANGED %d.%d", CYCLES(core[2], 1024), CYCLES(core[3], 1024));
+    LINE(white, "CYC LD %d.%d ST %d.%d CODE %d.%d DATA %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096), CYCLES(core[2], 1024), CYCLES(core[3], 1024));
+    u32 dv[4]; for (int i = 0; i < 4; i++) dv[i] = (u64)dac[i] * (get_tv_type() == TV_PAL ? 49656530 : get_tv_type() == TV_MPAL ? 48628322 : 48681812) * 10 / TICKS_PER_SECOND / 2048;
+    LINE(white, "AUDIO %ld.%ld %ld.%ld %ld.%ld %ld.%ld", dv[0] / 10, dv[0] % 10, dv[1] / 10, dv[1] % 10, dv[2] / 10, dv[2] % 10, dv[3] / 10, dv[3] % 10);
 #define NS(v, n) (int)((u64)(v) * 64 / 3 * 10 / (n))      // tenths of a nanosecond
 #define T(v, n) NS(v, n) / 10, NS(v, n) % 10
     LINE(white, "WORD %d.%d LINE %d.%d RSP 4K %d.%d NS", T(mem[0], 4096), T(mem[1], 8192), T(mem[2], 32));
