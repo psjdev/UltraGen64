@@ -76,16 +76,16 @@ static void vblank(void *arg) {
     } else if (shown >= 0) { repeats++; if (fbfield[shown]) show(shown); }
 }
 
-// When pictures are full: where the processor is, 25 times a picture for a second, and what it's busy with moves together
-// (jit_pack). Again when it gets late, and else less and less often.
+// When pictures are full: where the processor is, 50 times a picture for 24 pictures, and what it's busy with moves together
+// (jit_pack). Again soon when it gets late, and else less and less often.
 static void look_where(u32 used, int late) {
-    static int looks, full, rest = 60, wait = 60;
-    if (rest) rest--; if (late > 0 && rest > 60) rest = 60, wait = 60;
-    if (looks) { if (--looks) return; jit_look_around(0); int k = jit_pack(); wait = k > 0 ? 120 : !k && wait < 1800 ? wait * 2 : wait; rest = k < 0 ? 0 : wait; return; }
+    static int looks, full, rest = 60, wait = 60, soon = 20;
+    if (rest) rest--; if (late > 0 && rest > soon) rest = soon, wait = 60;
+    if (looks) { if (--looks) return; jit_look_around(0); int k = jit_pack(); wait = k > 0 ? 120 : !k && wait < 1800 ? wait * 2 : wait; rest = k < 0 ? 0 : wait; soon = k > 0 ? 60 : 20; return; }
     if (used > TICKS_PER_SECOND / 60 / 4 * 3) jit_wait_soon();
     full = used > TICKS_PER_SECOND / 60 / 4 * 3 ? full + 1 : full ? full - 1 : 0; if (full < 8 || rest) return;
     full = 0;
-    looks = 60; jit_look_around(661);
+    looks = 24; jit_look_around(331);
 }
 void md_window(int w, const u8 *at) { jit_window(w, at); }
 int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }

@@ -33,11 +33,17 @@ static u32 access(int kind, u32 a, u32 v) {
 }
 // one of the turn's accesses once more
 static u32 again(const struct wait_op *o) { md.stepping = 2; md.seen = o->kind & WIDE ? o->v : o->v * 0x101; u32 v = access(o->kind, o->a, o->v); md.stepping = 0; return v; }
-// a controller that has been asked often shows the same each time: see pad_edge() in md.c
+// A controller that has been asked often shows the same each time: see pad_edge() in md.c. So does one whose TH line a whole
+// turn leaves as it is (bit in calm), unless it is in the middle of telling that it has six buttons.
+static int calm, asked; static u32 calm_t[2]; static u8 calm_th[2];
+static void before_turn(void) { for (int p = 0; p < 2; p++) calm_t[p] = md.pad_t[p], calm_th[p] = md.pad_th[p]; }
+static void after_turn(void) {
+    calm = asked = 0; for (int p = 0; p < 2; p++) if (calm_t[p] != md.pad_t[p]) asked |= 1 << p; else if (calm_th[p] == md.pad_th[p] && md.pad_th[p] >> 1 != 2 && md.pad_th[p] >> 1 != 3) calm |= 1 << p;
+}
 static int is_still(const struct wait_op *o) {
     int r = o->a >> 1 & 15, p = r >= 1 && r <= 3 ? r - 1 : r >= 4 && r <= 6 ? r - 4 : -1;
     if (p < 0) return 1; if (md.tap) return 0;
-    if (p < 2 && (md.pad_low[p] || (p < md.npads && !md.three && md.pad_th[p] >> 1 < 4))) return 0;
+    if (p < 2 && (md.pad_low[p] || (p < md.npads && !md.three && md.pad_th[p] >> 1 < 4 && !(calm >> p & 1)))) return 0;
     return !(o->kind & WRITE && r >= 4) || (md.pad_ctrl[p] == (o->v & 0xff) && (o->v & 0x40 || !(md.pad_ctrl[p] & ~md.pad_data[p] & 0x40)));
 }
 // is there room for that many bytes more, and for what one instruction can write to memory?
@@ -82,7 +88,11 @@ static __attribute__((noinline)) u32 regs_of(u32 pc) {
     return m;
 }
 int wait_regs(const wait_t *w) { u32 m = w->regs; for (int k = 0; m; k++, m >>= 1) if (m & 1 && w->r[k] != cpu68k.r[k]) return 0; return 1; }
-static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
+// what the controllers noticed of a turn. (They were asked in all the turns before as well, so not too much time has passed)
+static void quiet(s32 from, int n) {
+    cpu68k.cycles = from; u32 t = md.frames * (u32)(LINES * MCLK_LINE) + now_mclk(); for (int p = 0; p < 2; p++) if (asked >> p & 1 && md.pad_th[p] >> 1 == 4) md.pad_t[p] = t;
+    for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); }
+}
 
 static int hands_of(wait_t *w);
 // does a turn go the same way if the status has other bits set, or not set? (it isn't done, only tried)
@@ -96,7 +106,7 @@ static int try(u32 set, u32 clear) {
 // one turn: runs the interpreter, and fills W; as wait_skip()
 static __attribute__((noinline)) int note(void) {
     W->pc = cpu68k.pc; memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask;
-    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; wait_changed = 0; W->shut = 0; open = begun; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0;
+    begun = cpu68k.cycles; W->len = W->nops = W->nlog = 0; wait_changed = 0; W->shut = 0; open = begun; u32 regs = 0x8000; spy_bad = 0; spy = 1; int ram = 0, back = 0; before_turn();
     for (int k = 0; ; k++) {
         if (k == WAIT_STEPS) { spy = 0; return 0; }
         if (wait_trace) wait_trace[k][0] = cpu68k.pc, wait_trace[k][1] = cpu68k.r[15]; wait_steps = k + 1; u32 from = cpu68k.pc;
@@ -109,10 +119,10 @@ static __attribute__((noinline)) int note(void) {
             if (same_state()) break;
             if (++back > 12) { spy = 0; return 0; }
             // the first time around only the way in was another one (the flags that an interrupt or the code before left)
-            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = W->shut = 0; regs = 0x8000; ram = 0; k = -1; }
+            if (back == 1) { memcpy(W->r, cpu68k.r, sizeof W->r); W->othersp = cpu68k.othersp; W->sr = m68k_sr(); W->mask = cpu68k.imask; begun = cpu68k.cycles; W->nops = W->nlog = W->shut = 0; regs = 0x8000; ram = 0; k = -1; before_turn(); }
         }
     }
-    spy = 0; s32 len = begun - cpu68k.cycles; if (len > 8000 || (wait_changed = !same_memory())) return 0;
+    spy = 0; after_turn(); s32 len = begun - cpu68k.cycles; if (len > 8000 || (wait_changed = !same_memory())) return 0;
     W->len = len; W->regs = regs; W->once = ram; W->bits = 0; W->hands = hands_of(W);
     for (int k = 0; k < W->nops; k++) if (W->op[k].sort == STATUS) {
         if (cpu68k.cycles <= len) { W->once = 1; return 1; }
@@ -169,7 +179,7 @@ int wait_skip(wait_t *w) {
     if (!full) { int v = note(); if (v <= 0) return v; }
     if (wait_int_at && w->shut > 480) return 0;        // (two could come as one)
     int_next = wait_int_at ? wait_int_at(wait_ints) : -1 << 30;
-    s32 left = cpu68k.cycles, len = w->len; spare = wait_int_at ? (len / 400 + 1) * 76 : 0; int live = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
+    s32 left = cpu68k.cycles, len = w->len; spare = wait_int_at ? (len / 400 + 1) * 76 : 0; int live = 0; if (full) calm = asked = 0; for (int k = 0; k < w->nops; k++) live |= w->op[k].sort == LIVE;
     if (full && left > len + spare) write_again();
     if (w->hands == 1) {
         left = turns(w, left); cpu68k.cycles = left; if (met < 0) return 1;
@@ -191,6 +201,7 @@ int wait_skip(wait_t *w) {
             cpu68k.cycles = left + ago; s32 m = ((s32)TO_68K(vdp_wait(w->bits, 0)) - ago) / len - 1; if (m < n) n = m; if (n > 0) { left = later_by(left, len, n); if (left <= len + spare) break; }
             full = 1;
         }
+        if (full) before_turn();
         for (int k = 0; k < w->nops; k++) {
             struct wait_op *o = &w->op[k]; if (o->sort && !full) continue; left = let_in(left, o->in);
             cpu68k.cycles = left - o->at; u32 v = again(o); s32 cost = left - o->at - cpu68k.cycles;
@@ -201,7 +212,7 @@ int wait_skip(wait_t *w) {
             o->v = v; o->cost = cost; w->len = 0; cpu68k.cycles = left; limit = k + 1; at = 0; spy = 2; while (spy) step();
             return 1;
         }
-        full = 0;
+        if (full) after_turn(); full = 0;
     }
     if (!full) quiet(left + len, w->nops); cpu68k.cycles = left; return 1;
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """layout.py PLACES UNITS [MIN_VISITS] > src/hot.txt: turns the places that search.cpp found into an order for the linker.
-Functions with at least MIN_VISITS get their place, row after row of 16 KB; all the others fill the gaps in between."""
+Functions with at least MIN_VISITS (8000) get their place, row after row of 16 KB; all the others fill the gaps in between,
+those that ran at all not where translated code goes (from jit_hot_end on)."""
 import sys
 
 CACHE = 16384
@@ -12,7 +13,7 @@ unit = {}
 for line in open(sys.argv[2]):
     name, at, size = line.split()
     unit[name] = int(at, 16) & 0x1fffffff, int(size)
-least = int(sys.argv[3]) if len(sys.argv) > 3 else 2000
+least = int(sys.argv[3]) if len(sys.argv) > 3 else 8000
 fixed, others = [], []
 for line in open(sys.argv[1]):
     name, place, phase, _, visits = line.split()[:5]
@@ -43,6 +44,9 @@ while fixed:
 known = {r[0] for r in rows} | set(others) | set(APART)
 filler = sorted([(unit[n][1], n) for n in unit if n[0] != '!' and n not in known] + [(unit[n][1], n) for n in others], reverse=True)
 used = set()
+ran = set(others)
+HOT = unit['jit_hot_end'][0] % CACHE
+filler.sort(key=lambda u: (u[1] not in ran, -u[0]))
 for name, at, size in rows:
     if name:
         print(name)
@@ -50,6 +54,8 @@ for name, at, size in rows:
     end = at + size
     for length, f in filler:
         start = at + (unit[f][0] - at) % 16
+        if f in ran and (start + length - 1) % CACHE >= HOT:
+            continue
         if f not in used and start + length <= end - 32:     # (the 32: so that a few more bytes don't move all that follows)
             print(f)
             used.add(f)

@@ -123,6 +123,7 @@ static int gen(u16 **pp, int seq, u16 *end) {
 ok: (void)bytep; *pp = p; return 1;
 }
 
+static u32 behind;              // behind the last instruction
 static int fails, flags, odds;  // flags: address registers start with something in the upper byte. odds: A0 is odd
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
@@ -133,7 +134,7 @@ static void one(u32 pc, int n, int endpc) {
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
     for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 480) for (int q = 0; q < 2; q++) for (int z = 1; z <= 6; z++) put(s[q] - z, peek(s[q] - z));     // a trap writes there past the log
-        cy += m68k_step(); if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff; if (cpu68k.pc == endpc || cpu68k.pc < at || cpu68k.pc > at + 12) break; at = cpu68k.pc; }
+        cy += m68k_step(); if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff; if (cpu68k.pc == endpc || cpu68k.pc == behind || cpu68k.pc < at || cpu68k.pc > at + 100) break; at = cpu68k.pc; }
     if (!cy) { for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old); return; }  // not a real instruction
     logging = 0; a = cpu68k; u32 sra = m68k_get_sr();
     for (int i = 0; i < nj; i++) jrn[i].new = peek(jrn[i].a);
@@ -171,7 +172,8 @@ int main(void) {
         while (p < lim && fails < 12) {
             int seq = round % 3 != 0, want = seq ? 1 + rnd() % 12 : 1, n = 0; u16 *s = p, *end = p + 100;
             u16 *at[13]; while (n < want) { at[n] = p; if (gen(&p, seq, end)) n++; }
-            data_cache_hit_writeback(s, 256);
+            for (int k = 0; k < n - 1; k++) if (*at[k] >> 12 == 6 && rnd() & 1) at[k][1] = (at[k + 1 + rnd() % (n - 1 - k)] - at[k] - 1) * 2;       // some branches stay inside
+            behind = (u8 *)p - (u8 *)rom; data_cache_hit_writeback(s, 256);
             one((u8 *)s - rom, n, (u8 *)end - rom); total++;
             // the same again: with other registers and clocks, and from an instruction in the middle on
             for (int again = 0; again < 2 && seq; again++) { one((u8 *)s - rom, n, (u8 *)end - rom); total++; }
@@ -180,12 +182,12 @@ int main(void) {
             // translated code is thrown away a part at a time: what is left has to do without it
             static int turn; if (!(++turn % 150)) jit_next(); if (turn % 170 == 80) jit_forget(1);
             // the last ones, as if they were what a game does most: they move, and then have to do the same as before
-            static struct { u32 pc, n, end; } last[12]; static int nl; last[nl].pc = (u8 *)s - rom; last[nl].n = n; last[nl++].end = (u8 *)end - rom;
+            static struct { u32 pc, n, end, behind; } last[12]; static int nl; last[nl].pc = (u8 *)s - rom; last[nl].n = n; last[nl].behind = behind; last[nl++].end = (u8 *)end - rom;
             if (nl == 12) {
                 static int k; nl = 0; if (k++ % 12) continue;
                 jit_look_around(1000000); jit_look_around(0); jit_old(last[k & 3].pc); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
                 packs += jit_pack() > 0;
-                for (int again = 0; again < 4; again++) for (int i = 0; i < 12; i++) { if (again > 1 && i % (k % 7 + 3) == 2) if (k % 5) jit_next(); else jit_forget(1); one(last[i].pc, last[i].n, last[i].end); total++; }
+                for (int again = 0; again < 4; again++) for (int i = 0; i < 12; i++) { if (again > 1 && i % (k % 7 + 3) == 2) if (k % 5) jit_next(); else jit_forget(1); behind = last[i].behind; one(last[i].pc, last[i].n, last[i].end); total++; }
             }
         }
     }
