@@ -116,7 +116,7 @@ emit_exit
 vi_blank
 @3680
 jit_slow
-z80_tidy
+version_walk
 @5280
 live_at
 @5984
@@ -153,7 +153,7 @@ md_run68k
 live_look
 @9856
 code_of
-version_walk
+varies
 @10208
 inst_cache_hit_invalidate
 vi_reset
@@ -161,7 +161,7 @@ vi_reset
 ea_addr
 @13440
 jit_unlate
-walk
+z80_tidy
 @13824
 jit_do_fault
 vi_get_refresh_rate
@@ -185,7 +185,7 @@ run_part
 mdcart_reset
 @6144
 zc_stepend
-vi_write_end_forced
+walk
 @6944
 wr_more
 rot
@@ -201,7 +201,7 @@ rompak_version_parse
 pad_edge
 @2432
 dma_wait_and_disable_interrupts
-vi_set_yscale
+vi_write_end_forced
 @3104
 m68k_ea_cycles
 reads_like_code
@@ -241,7 +241,7 @@ fm_status
 late_find
 @11808
 bus_asked
-varies
+symt_get_func_name
 @12128
 sprites
 debug_hexdump
@@ -316,7 +316,7 @@ set_alg
 kirq_begin_wait_pi
 @14720
 set_inc
-vi_set_xscale
+vi_set_yscale
 @15680
 mdcart_r8
 @15968
@@ -339,10 +339,10 @@ show
 @5312
 vdp_write32
 inspector_stdout
-symt_get_func_name
+sext
 @7712
 jit_c_sw
-sext
+rsp_interrupt
 @7968
 jit_interp_c
 jit_wait_soon
@@ -359,7 +359,7 @@ snd_frame_end
 shown
 @14752
 regs_of
-vi_install_vblank_handler
+vi_set_xscale
 @15680
 m68k_take_irq
 joypad_read_n64_inputs
@@ -368,7 +368,7 @@ set_logic
 small_one
 @544
 io_w
-rsp_interrupt
+register_VI_handler
 @960
 code16_far
 symt_find_symbol
@@ -385,7 +385,7 @@ dma_fill
 snd_reset
 @7744
 psg_level
-register_VI_handler
+register_TI_handler
 @8224
 find
 jit_run
@@ -429,12 +429,12 @@ graphics_set_color
 op_freq
 bulk_find
 spy_on
-register_TI_handler
+register_SP_handler
 @15808
 op_xy
 pi_poll
 __display_callback
-vdp_reset
+vi_install_vblank_handler
 @6368
 jit_idle_c
 __kthread_syscall_schedule
@@ -528,7 +528,7 @@ quiet
 md_init
 joybus_register_detection_callback
 joybus_identify_async
-register_SP_handler
+register_SI_handler
 @12576
 note
 jit_look_around
@@ -602,6 +602,7 @@ debug_assert_func_f
 const_ea
 compare
 addx
+vdp_reset
 vdp_frame_end
 tlb_forget
 target
@@ -626,7 +627,6 @@ backtrace_frame_print
 abcd
 __retarget_lock_init_recursive
 __read_varint_s64
-register_SI_handler
 register_PI_handler
 register_DP_handler
 register_AI_handler

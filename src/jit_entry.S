@@ -759,12 +759,21 @@ slow_in:
     lui v1, 0x30
     sw ra, X_RET(sp)
     .endm
+    .macro FOR_VRAM no              # (colours and the like don't push anything out of the cache for vram_put)
+    lui AT, %hi(vdp+VDP_ADDR)
+    lw v1, %lo(vdp+VDP_ADDR)(AT)
+    andi v1, v1, 0x0f00
+    xori v1, v1, 0x0100
+    bnez v1, \no
+    nop
+    .endm
     .globl jit_s_sh, jit_s_sw
 jit_s_sh:
     FAST_IN 0xffff, "sh $3, 0($2)"
     lhu a0, X_VAL+2(sp)
     bne v0, v1, 9f
     sw fp, CYC(sp)
+    FOR_VRAM last_half
     jal vram_put
     nop
     bnez v0, fast_done
@@ -789,6 +798,7 @@ jit_s_sw:
     lw a0, X_VAL(sp)
     bne v0, v1, 8f
     sw fp, CYC(sp)
+    FOR_VRAM 7f
     jal vram_put
     srl a0, a0, 16
     beqz v0, 7f
