@@ -105,7 +105,7 @@ ai_irq
 @6048
 wait_regs
 set_inc
-walk
+vi_write_end
 @7168
 md_lines
 vi_set_origin
@@ -151,7 +151,7 @@ ctrl_w
 __vi_validate_config
 @9952
 look_c
-target
+walk
 @10432
 row_colours
 fast_csb
@@ -222,12 +222,12 @@ find
 pad_lines
 @6272
 turns
-vi_write_end
+spy_ram
 @7616
 look
 @896
 dma_time
-step
+target
 @1792
 bus_r8
 try
@@ -284,7 +284,7 @@ warm
 version_walk
 @0
 in_middle
-spy_ram
+rmw_r
 @608
 jit_do_link
 quiet
@@ -307,7 +307,7 @@ rcp_fm_queue
 pad_edge
 fm_wait
 pads_changed
-sound_done
+step
 @7680
 fm_status
 mdcart_r8
@@ -328,7 +328,6 @@ debugfv
 @10912
 draw_frame
 __vi_interrupt
-rmw_r
 push32
 jit_unlate
 jit_no_lines
@@ -339,6 +338,7 @@ fl_table
 compare
 code_of
 code32
+sound_done
 snd_stretch
 m68k_take_irq
 m68k_set_sr
@@ -373,7 +373,7 @@ debugf
 __rsp_run_async
 __retarget_lock_acquire_recursive
 __rsp_crash
-line
+rows_build
 @10944
 alu
 mid_any
@@ -385,7 +385,7 @@ op_xy
 mips_disasm
 jit_drop
 symt_get_string
-rows_build
+__console_write
 @10976
 loads
 vi_set_timing_preset
@@ -424,7 +424,7 @@ __kthread_syscall_schedule
 inspector_page_exception
 __exception_dump_header
 __exception_dump_fpr
-__console_write
+line
 backtrace_foreach
 __MI_BB_handler
 rompak_version_parse
@@ -437,7 +437,7 @@ vi_show
 lfo_run_to
 ssg_set
 pi_enqueue
-vi_wait_vblank
+vi_get_refresh_rate
 @11776
 zc_stepend
 varies
@@ -502,7 +502,6 @@ mdcart_banks
 dma_read_async
 display_close
 __symbolize
-vi_get_refresh_rate
 sbrk
 rsp_wait
 row
@@ -513,6 +512,7 @@ joybus_identify_async
 jit_look_around
 jit_hide
 __debug_backtrace
+vi_wait_vblank
 vi_set_output
 vdp_rgb555
 set_sr
@@ -547,12 +547,12 @@ backtrace
 ask_again
 after_turn
 __wrap___do_global_ctors
-vi_set_interlaced
+symt_get_func_name
 @11904
 psg_write
 @12320
 joybus_get_identifier
-symt_get_func_name
+sext
 @12640
 joypad_inputs_from_n64_controller_read
 __kthread_check_overflow
@@ -596,7 +596,6 @@ abcd
 __retarget_lock_init_recursive
 __read_varint_s64
 jit_idle
-sext
 register_VI_handler
 register_TI_handler
 register_SP_handler
@@ -615,6 +614,7 @@ __rsp_check_assert
 __read_varint_u64
 __onCriticalException
 __TI_handler
+vi_set_interlaced
 vi_set_borders
 unregister_TI_handler
 tlb_set
