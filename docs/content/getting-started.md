@@ -8,7 +8,7 @@ You need a dump of a Genesis game that you own, the emulator's ROM, and Python 3
 
 :::caution[In development]
 
-Expect crackling sound, lag and crashes. See [known gaps](known-gaps.md) before you try it. Keep copies of saved games that matter to you.
+Expect lost pictures, short gaps in the sound, and maybe a crash. See [known gaps](known-gaps.md) before you try it. Keep copies of saved games that matter to you.
 
 :::
 
