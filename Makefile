@@ -11,6 +11,8 @@ CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/crash_entry.S
 $(shell V='$(RELEASE)'; [ "$$V" ] || V=$$(git describe --tags --always --dirty 2>/dev/null || echo unknown); printf '#define VERSION "%.24s"\n' "$$V" > $(BUILD_DIR)/version.new; cmp -s $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h && rm $(BUILD_DIR)/version.new || mv $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h)
 $(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-constants -fno-function-sections -fno-data-sections
 
+$(BUILD_DIR)/src/report.o: N64_CFLAGS += -I$(BUILD_DIR)
+
 all: ultragen64.z64
 tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64
 
