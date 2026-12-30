@@ -20,7 +20,9 @@ CLAUDE.md
 CLAUDE.local.md
 AGENTS.md
 GEMINI.md
-.claude/
+.claude/*
+# this one only keeps links to sessions out of commits and pull requests
+!.claude/settings.json
 .cursor/
 .cursorrules
 .windsurf/
