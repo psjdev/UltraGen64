@@ -57,13 +57,13 @@ int main(void) {
         check_screen(i, w);
     }
     // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take, three times without a wait
-    fr.any_sh = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
+    fr.any_sh = 1; fr.any_win = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
         fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
     }
     memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
     { int was = bad_screens; check_screen(FRAMES, fr.h40 ? 320 : 256); debugf("MANY COLOURS: %s\n", bad_screens == was ? "right" : "wrong"); }
     // sprites that a game uses again further down: up to 12 lists in a picture, 240 sprites in all, some of them in two lists that follow each other
-    int wrong = 0, most = 0; u32 seed = 1; fr.any_sh = 0; fr.interlace = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH, fr.line[l].pal = 0;
+    int wrong = 0, most = 0; u32 seed = 1; fr.any_sh = 0; fr.any_win = 1; fr.interlace = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH, fr.line[l].pal = 0;
     for (int t = 0; t < 40; t++) {
         #define RND(n) ((seed = seed * 1103515245 + 12345) >> 16 & 0x7fff) % (n)
         int g = fr.ngroups = 1 + t % 12, each = 240 / g > 60 ? 60 : 240 / g, was = 0; fr.nspr = 0; memset(img, 0, sizeof img);

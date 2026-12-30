@@ -73,7 +73,7 @@ int wait_input(wait_t *w) { W = w; return same_input(); }
 static int same_input(void) { for (int k = 0; k < W->nlog; k++) if (!WAIT_LOG(W, k).set && md.ram[WAIT_LOG(W, k).a] != WAIT_LOG(W, k).was) return 0; return 1; }
 static void write_again(void) { for (int k = 0; k < W->nlog; k++) if (WAIT_LOG(W, k).set) md.ram[WAIT_LOG(W, k).a] = WAIT_LOG(W, k).was; }
 static int same_memory(void) { for (int k = 0; k < W->nlog; k++) if (md.ram[WAIT_LOG(W, k).a] != WAIT_LOG(W, k).was) return 0; return 1; }
-static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && W->sr == m68k_sr(); }
+static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->othersp == cpu68k.othersp && !((W->sr ^ m68k_sr()) & ~W->dead); }
 // The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
 // a register of its own doesn't change what the loop does.
 static __attribute__((noinline)) u32 regs_of(u32 pc) {
@@ -175,7 +175,7 @@ static __attribute__((noinline)) s32 turns(wait_t *w, s32 left) {
 // 1: up to the next event nothing more can happen here; 0: it isn't such a loop; -1: the clocks ran out first
 int wait_skip(wait_t *w) {
     if (cpu68k.irq > cpu68k.imask || cpu68k.stopped || cpu68k.trace || md.held || md.irq_late) return -1;
-    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && wait_regs(w) && w->othersp == cpu68k.othersp && w->sr == m68k_sr() && same_input();     // else it is noted anew
+    W = w; int full = w->len && !w->once && w->pc == cpu68k.pc && cpu68k.irq <= w->mask && wait_regs(w) && w->othersp == cpu68k.othersp && !((w->sr ^ m68k_sr()) & ~w->dead) && same_input();     // else it is noted anew
     if (!full) { int v = note(); if (v <= 0) return v; }
     if (wait_int_at && w->shut > 480) return 0;        // (two could come as one)
     int_next = wait_int_at ? wait_int_at(wait_ints) : -1 << 30;

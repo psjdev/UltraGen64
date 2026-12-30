@@ -36,7 +36,7 @@ typedef struct { s16 y, x; u8 w, h; u16 attr; u8 group; } spr_t;      // size in
 
 typedef struct {
     line_t line[MAXH] __attribute__((aligned(16)));
-    planes_t set[8]; int nsets, height, h40, any_sh, nspr, ngroups, ncols;     // (what each line asks for lies together: at the end, some of it shared cache places with vdp)
+    planes_t set[8]; int nsets, height, h40; u8 any_sh, any_win, all_on, any_on; int nspr, ngroups, ncols;     // (what each line asks for lies together: at the end, some of it shared cache places with vdp; any_win: some line has a window; all_on, any_on: the flags that all lines have, and that any has)
     // Double height: patterns have 16 lines, of which a picture shows every second one. Everything is noted as if
     // there were 2048 patterns of 8 lines, the lower lines of each pair being the second 1024: a plane's line has
     // that in bit 15, a sprite in bit 10 of its attributes. 2 more if it is the lower lines' picture.
@@ -48,6 +48,9 @@ typedef struct {
     spr_t spr[MAXSPR + 80];
     // the sprite list changes in the middle of some pictures: from which line to which each of them holds
     struct { s16 from, to; } group[MAXGROUP];
+    // Where a stretch of lines begins that were noted at once: how many more of them follow it, all like it but for vs_a and
+    // vs_b, which go up by 1. (Going from one stretch to the next, few of the lines need to be read.)
+    u8 more[MAXH];
 } frame_t;
 
 typedef struct {
@@ -68,7 +71,7 @@ typedef struct {
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
 // what changes in it while the picture is shown (mid.c)
-extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void);
+extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
 #define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
