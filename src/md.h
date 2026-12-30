@@ -131,7 +131,9 @@ void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v)
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
-u64 mid_show(const frame_t *f, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k);
+typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells
+#define MAXSEEN (2 * MAXH + 40)
+u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 

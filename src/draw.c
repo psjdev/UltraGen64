@@ -23,9 +23,10 @@ static int nstrip;
 #define MAXROW 192
 typedef struct {
     u32 at; u16 nt, pitch; u8 cells, mask, used; u32 good, need;     // a bit per piece
-    u64 ntbit, deps;                                    // KBs of video memory: where the row lies, all its patterns
+    u64 ntbit;                                          // KB of video memory where the row lies
     u64 words[32], dep[32];
 } row_t;
+static u64 uses[MAXROW];                // that and the KBs of all its patterns, 0 if no piece is good
 static row_t *rows; static int nrows, nwant; static u8 want[MAXROW]; static u8 rowof[2048]; static u32 kept, top; static int full;   // kept: bytes taken by rows; top: what a frame alone needs comes from the end
 // Double height (see md.h). The two halves of all patterns are put apart, and the rows of the name tables are written out
 // with the numbers that these have then. A row's name has bit 0 set if it shows the lower lines.
@@ -62,7 +63,7 @@ static row_t *row_get(u32 nt, int wsh) {
             if (nrows >= MAXROW - 1 || kept + pitch * 8 > top) { full = 1; return &rows[MAXROW - 1]; }
             i = nrows++; r = &rows[i]; r->at = PhysicalAddr(arena) + kept; kept += pitch * 8; r->used = 0;
         }
-        r->nt = nt; r->pitch = pitch; r->cells = cells; r->mask = (1 << (wsh - 2)) - 1; r->good = 0; r->deps = 0; r->ntbit = 1ull << (63 - (nt >> 10)); rowof[ROWKEY(nt)] = i;
+        r->nt = nt; r->pitch = pitch; r->cells = cells; r->mask = (1 << (wsh - 2)) - 1; r->good = 0; uses[i] = 0; r->ntbit = 1ull << (63 - (nt >> 10)); rowof[ROWKEY(nt)] = i;
     }
     if (!r->used) { r->used = 1; r->need = 0; want[nwant++] = r - rows; }
     return r;
@@ -73,15 +74,12 @@ static inline u32 pieces(const row_t *r, int x, int w) {
     if (r->cells == 128) return m << a | (a ? m >> (32 - a) : 0);
     m <<= a & 15; return a > 15 ? m : (m | m >> 16) & 0xffff;
 }
-static void rows_check(u64 dirty) {     // what changed isn't good any more
-    if (!dirty) return;
-    for (int i = 0; i < nrows; i++) {
-        row_t *r = &rows[i]; u32 g = r->good; if (!g || !((r->deps | r->ntbit) & dirty)) continue;
-        const u64 *w = (const u64 *)(vram + (r->nt & 0xfffe)); int nt = (r->ntbit & dirty) != 0; u64 all = 0;
-        for (int c = 0; c < 32 && g >> c; c++) if (g >> c & 1) { if (r->dep[c] & dirty || (nt && w[c & r->mask] != r->words[c])) r->good &= ~(1u << c); else all |= r->dep[c]; }
-        r->deps = all;
-    }
+static void row_check(int i, u64 dirty) {
+    row_t *r = &rows[i]; const u64 *w = (const u64 *)(vram + (r->nt & 0xfffe)); u32 g = r->good; int nt = (r->ntbit & dirty) != 0; u64 all = 0;
+    for (int c = 0; c < 32 && g >> c; c++) if (g >> c & 1) { if (r->dep[c] & dirty || (nt && w[c & r->mask] != r->words[c])) r->good &= ~(1u << c); else all |= r->dep[c] | r->ntbit; }
+    uses[i] = all;
 }
+static void rows_check(u64 dirty) { if (dirty) for (int i = 0; i < nrows; i++) if (uses[i] & dirty) row_check(i, dirty); }      // what changed isn't good any more
 // for mid.c: which pieces of this row have to be made
 static u32 rows_news(u32 nt, int mask) {
     int i = rowof[ROWKEY(nt)]; if (i == 255 || rows[i].nt != nt || rows[i].mask != mask >> 2) return ~0u;
@@ -91,18 +89,19 @@ static void rows_build(u64 old) {          // lists what is missing. old: KBs wh
     int page = tall ? 4 : 5;            // 1 KB: 16 or 32 patterns
     for (int k = 0; k < nwant; k++) {
         row_t *r = &rows[want[k]]; u32 m = r->need & ~r->good; if (!m) continue;
-        const u64 *v = (const u64 *)((old & r->ntbit ? copy : vram) + (r->nt & 0xfffe)); u32 at = names(r->nt, r->mask * 8 + 7); r->good |= m; int n = r->cells / 4;
+        const u64 *v = (const u64 *)((old & r->ntbit ? copy : vram) + (r->nt & 0xfffe)); u32 at = names(r->nt, r->mask * 8 + 7); r->good |= m; u64 all = r->ntbit; int n = r->cells / 4;
         for (int c = 0; c < n; c++) {
             if (!(m >> c & 1)) continue;
             int e = c; for (; e < n && m >> e & 1 && e - c < 10 && (e < 12) == (c < 12); e++) {
                 u64 w = v[e & r->mask], d = 0; r->words[e] = w;
                 for (int q = 0; q < 4; q++, w >>= 16) d |= 1ull << (63 - (w >> page & 63));
-                r->dep[e] = d; r->deps |= d;
+                r->dep[e] = d; all |= d;
             }
             if (nstrip >= MAXSTRIP) return;
             vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
             c = e - 1;
         }
+        uses[want[k]] |= all;
     }
 }
 void draw_init(u32 bytes) {
@@ -140,22 +139,24 @@ static int columns(const frame_t *f, int b, int l, where_t *w) {
     }
     return e;
 }
+static seen_t seen[MAXSEEN]; static int nseen;       // for mid.c
+#define SEEN(...) do { if (nseen < MAXSEEN) seen[nseen++] = (seen_t){ __VA_ARGS__ }; } while (0)
 static void plane(const frame_t *f, int b, where_t *w) {
-    int H = f->height, lx = -1, hf = -1; row_t *r = 0; u32 lnt = ~0u;
+    int H = f->height, lx = -1, hf = -1, cols = 0; row_t *r = 0; u32 lnt = ~0u;
     for (int l = 0; l < H;) {
         const line_t *t = &f->line[l]; int vs = b ? t->vs_b : t->vs_a, hs = b ? t->hs_b : t->hs_a;
         // nothing of plane A shows on a line full of window
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 * 8 >= (t->flags & LF_H40 ? 320 : 256))) { w[l].a = PhysicalAddr(arena); l++; continue; }
         if (t->flags & LF_COLS) {       // as one if all columns stand at the same height
-            const u16 *v = f->cols[t->cols]; vs = v[b];
+            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, 0, 0, 0); }
             if (t->cols != hf) { int c = b; while (c < 40 && v[c] == vs) c += 2; if (c >= 40) hf = t->cols; }
             if (t->cols != hf || (hs & 15 && (t->flags & LF_H40 ? v[38] & v[39] : 0) != vs)) { l = columns(f, b, l, w); continue; }
             vs += l;
         }
-        const planes_t *p = &f->set[t->set];
+        cols = 0; const planes_t *p = &f->set[t->set];
         u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
-        if (x >> 3 != lx) { lx = x >> 3; r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
+        if (x >> 3 != lx) { lx = x >> 3; SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
         w[l++].a = r->at + (vs & 7) * r->pitch + x;
     }
 }
@@ -214,7 +215,7 @@ void draw_frame(const frame_t *f, u8 *out) {
     int any = 0; for (int l = 0; l < H; l++) if (f->line[l].win1 > f->line[l].win0 && f->line[l].flags & LF_ON) { any = 1; break; }
     vseg_t *w = base, *list = any ? segs : base; for (int l = 0; l < H; l++) CLAIM(&w[l]);     // without a window the lines' places are the list for the RSP already
 restart:
-    nstrip = 0; nwant = 0; full = 0; top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
+    nstrip = 0; nwant = 0; full = 0; nseen = 0; top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
     plane(f, 0, w); plane(f, 1, (where_t *)&w->b);
     // the window's rows
     if (any) for (int l = 0; l < H;) {
@@ -222,29 +223,30 @@ restart:
         int lo = 99, hi = 0; for (int k = l; k < e; k++) if (f->line[k].win1 > f->line[k].win0 && f->line[k].flags & LF_ON) { if (f->line[k].win0 < lo) lo = f->line[k].win0; if (f->line[k].win1 > hi) hi = f->line[k].win1; if (hi == f->line[k].win1) t = &f->line[k]; }
         if (hi > lo) {
             u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
-            r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
+            SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
         }
         l = e;
     }
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
     // Graphics that changed while the picture was shown (mid.c): the lines above that are drawn first, with what was there
     // before, and the rest in a second run of the RSP. That one gets the new contents packed, from the arena.
-    int cut = 0, nseg = 0; u64 show = full ? 0 : mid_show(f, copy, &cut, rows_news); u8 *news = 0;
+    int cut = 0, nseg = 0; u64 show = full ? 0 : mid_show(f, seen, nseen, copy, &cut, rows_news); u8 *news = 0;
     if (show) {
         u32 n = __builtin_popcountll(show) * 1024; if (kept + n > top) show = 0;
         else {
             top -= n; news = arena + top; u8 *to = news; dirty &= ~show;
             for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
-                memcpy(to, vram + k * 1024, 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
-                if (mid_kept(k)) { memcpy(c, mid_old(k, copy), 1024); data_cache_hit_writeback(c, 1024); }
+                mid_keep(to, vram + k * 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
+                if (mid_kept(k)) mid_keep(c, mid_old(k, copy)), data_cache_hit_writeback(c, 1024);
             }
-            for (int i = 0; i < nrows; i++) if (rows[i].ntbit & show) rows[i].good = 0;
+            for (int i = 0; i < nrows; i++) if (rows[i].ntbit & show) rows[i].good = 0, uses[i] = 0;
         }
     }
     int straight = nstrip; rows_build(show); int upper = nstrip;
     if (show) {
         for (int i = 0; i < straight && nstrip < MAXSTRIP; i++) strips[nstrip++] = strips[i];           // (those of columns(), again)
-        rows_check(show); rows_build(0);
+        for (int k = 0; k < nwant; k++) if (uses[want[k]] & show) row_check(want[k], show);
+        rows_build(0);
     }
     for (int k = 0; k < nwant; k++) rows[want[k]].used = 0;
     // sprites: a strip of 8 lines each for the RSP
