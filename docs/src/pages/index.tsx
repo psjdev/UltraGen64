@@ -1,6 +1,7 @@
 import React, {type ReactNode} from 'react';
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
+import Img from '@site/src/components/Img';
 import Wordmark from '@site/src/components/Wordmark';
 import styles from './index.module.css';
 
@@ -38,7 +39,7 @@ export default function Home(): ReactNode {
               </Link>
             </div>
           </div>
-          <img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller with three buttons and a grey Nintendo 64 controller, in front of stripes in blue, green, yellow and red" />
+          <Img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller with three buttons and a grey Nintendo 64 controller, in front of stripes in blue, green, yellow and red" />
         </header>
 
         <section className={styles.section}>
@@ -60,7 +61,7 @@ export default function Home(): ReactNode {
 
         <section className={`${styles.section} ${styles.stand}`}>
           <figure>
-            <img src="/img/game.png" width="320" height="224" alt="A red panda with goggles leaps between floating islands and coins" />
+            <Img src="/img/game.png" width="320" height="224" alt="A red panda with goggles leaps between floating islands and coins" />
             <figcaption>GENBENCH60, the project&rsquo;s own test game</figcaption>
           </figure>
           <div>
