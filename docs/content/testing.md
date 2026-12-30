@@ -27,6 +27,7 @@ That catches mistakes in the translators and in the RSP code. It does not catch 
 | `tests/pc.sh` | 5,200 pictures of the test game's tour with their sound, and 9,500 of its tools, against stored lists | gcc, Python 3 |
 | `tests/n64.sh` | the N64 build against the PC build for 100 pictures, and random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | that the log of the screen after a crash says what happened and where, for 16 ways to crash; with `SHOTS=folder` it keeps the pictures to look at | the same |
+| `tests/sound.sh GAME.bin` | the sound of a game against a Genesis' chips, see [below](#sound) | gcc, Python 3 with numpy, network the first time; ares and `genprof.z64` for the N64 build |
 | `tests/no_games.sh` | that no cartridge images are in the repository | |
 
 GitHub runs the first and the last for every pull request and builds the ROM. `tests/n64.sh` and `tests/crash.sh` are run by hand.
@@ -36,6 +37,20 @@ GitHub runs the first and the last for every pull request and builds the ROM. `t
 **Nuked-MD** simulates the Genesis from photographs of its chips. It is hundreds of times too slow to play on, but the closest thing to a real console that runs on a PC. The test game gives the same results there and here. Measured times agree within a few lines. Settled pictures are equal pixel for pixel, except at the left edge of lines where a colour changes.
 
 **Genesis Plus GX** is fast enough for a whole library. The pictures of about 920 games were compared, 900 of each. In many games every picture is found in both. Where one isn't, it is mostly an animation that started a moment earlier, or something random.
+
+## Sound
+
+`tests/sound.sh GAME.bin 3600 out.png` plays a game with the same buttons in Genesis Plus GX and in UltraGen64 and compares what comes out, in three steps that tell a wrong sound from a different play:
+
+1. The sound commands that the game gave in Genesis Plus GX go to Nuked-OPN2 and Nuked-PSG, which follow the sound chips clock by clock, and to our synthesis. Only the synthesis differs.
+2. The whole emulator plays, in the PC build. Now the timing of the game's music program counts too.
+3. The N64 build plays in ares, with the RSP, late pictures and gaps.
+
+The recordings are lined up again every quarter of a second, because no two emulators keep the same time. Then the loudness in 26 frequency bands is compared, a hundred times a second. The waves themselves are not: a note that starts 60 microseconds later has quite another wave, and nobody hears it.
+
+The first run found two faults that every earlier test had missed. Detuned FM voices, which make chords and leads sound wide, were detuned too little, and quiet notes of the tone generator were too loud. Both are fixed after version 0.2.6. Over 40 games, the usual difference in the FM sound fell from 0.39 to 0.16 dB, and in the tone generator's from 1.5 to 0.4 dB. In Sonic the Hedgehog the N64 build's average loudness is within 0.2 dB of the chips at every frequency.
+
+What it leaves open: a console's own amplifier dulls the sound, more in some models than in others. UltraGen64 plays what the chips put out.
 
 ## On the console itself
 
