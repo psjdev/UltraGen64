@@ -60,7 +60,7 @@ static void set_inc(int ch, int g) {
     u32 f = (fn << bl) >> 2, d = 0;
     if (dt & 3) {
         static const u8 pd[8] = { 16, 17, 19, 20, 22, 24, 27, 29 };
-        int k = kc > 0x1c ? 0x1c : kc, sum = (k >> 2) + 9 + ((dt & 3) == 3 || dt & 2); d = pd[(sum & 1) << 2 | (k & 3)] >> (9 - (sum >> 1));
+        int k = kc > 0x1c ? 0x1c : kc, sum = (k >> 2) + 9 + ((dt & 3) == 3 | dt & 2); d = pd[(sum & 1) << 2 | (k & 3)] >> (9 - (sum >> 1));
     }
     f = (dt & 4 ? f - d : f + d) & 0x1ffff;
     u32 inc = m ? f * m : f >> 1; inc &= 0xfffff;
@@ -300,8 +300,9 @@ void fm_write(u32 t, int port, u32 v) {
 // ---- PSG ----
 static struct { u16 period[4]; u8 vol[4], latch, noise; s32 left[4]; u8 out[4], half; u32 lfsr; } psg;     // out: 2 = changing too fast to hear, half the level comes through
 static s32 psgbuf[SND_MAX + 2] PLACE(psg) __attribute__((aligned(16))); static s32 psg_t; static s32 psg_amp[4];     // time in master clocks from sample 0; may be a little before it
-// two decibels a step; against the FM as loud as in Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
-static const s16 vol[16] = { 1840, 1462, 1161, 922, 733, 582, 462, 367, 292, 232, 184, 146, 116, 92, 73, 0 };
+// The chip's own steps as Nuked-PSG has them: about two decibels at first, more and more below that. Against the FM as loud as in
+// Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
+static const s16 vol[16] = { 1840, 1420, 1144, 892, 703, 534, 421, 320, 243, 177, 132, 94, 63, 35, 17, 0 };
 static inline void step(s32 t, s32 d) {         // the level changes by d at t
     if (t < 0) t = 0; u32 i = t / MCLK_SAMPLE, f = t % MCLK_SAMPLE; if (i >= SND_MAX) return;
     s32 b = d * (s32)f / MCLK_SAMPLE; psgbuf[i] += d - b; psgbuf[i + 1] += b;
