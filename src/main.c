@@ -160,7 +160,8 @@ void *sbrk_top(int bytes);
 static u8 *hole, *hole_end;     // left over behind the game
 static u8 *place(void) { u8 *a = (u8 *)(((u32)hole + 0xffff) & ~0xffff); if (a + 0x10000 > hole_end) return memalign(0x10000, 0x10000); hole = a + 0x10000; return a; }
 #ifdef REPORT           // src/report.c
-static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], per_frame;
+#include "version.h"
+static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], core[6], dac[4], per_frame, gaps0, out0;
 #define DPC(r) (((volatile u32 *)0xA4100000)[r])
 // fills a picture four times; `also`: something for the processor to do meanwhile
 static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *took) {
@@ -172,29 +173,54 @@ static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *too
 }
 static u32 read_words(const void *p) { volatile u32 *a = UncachedAddr(p); u32 t = TICKS_READ(); for (int k = 0; k < 4096; k++) (void)a[k * 9]; return TICKS_READ() - t; }
 static u32 read_lines(const void *p) { volatile const u8 *a = p; u32 t = TICKS_READ(); for (int k = 0; k < 8192; k++) (void)a[k * 16]; return TICKS_READ() - t; }
+// What the processor needs for itself, since emulators disagree about it: 4,096 loads and as many stores that find their line in
+// the cache, first with an instruction that does nothing between any two, whose time is taken off, then without; 1,024 lines of code that don't, and 1,024 changed lines of data that make room for others.
+#define TIMES4(x) x x x x
+#define TIMES8(x) TIMES4(x) TIMES4(x)
+#define HITS(two) ({ static u32 a[8] __attribute__((aligned(16))); a[0] = 0; u32 t = 0, v = 0, w = 0; for (int again = 0; again < 2; again++) { t = TICKS_READ(); for (int k = 0; k < 64; k++) asm volatile(TIMES8(TIMES4(two)) : "+r"(v), "+r"(w), "+m"(a[0])); t = TICKS_READ() - t; } t; })
+static u32 code_lines(u32 *p) {          // 32 KB of instructions that do nothing
+    memset(p, 0, 32768); p[8192] = 0x03e00008; p[8193] = 0; data_cache_hit_writeback(p, 32776); inst_cache_hit_invalidate(p, 32776);
+    u32 t = TICKS_READ(); ((void (*)(void))p)(); return TICKS_READ() - t;
+}
+static u32 changed_lines(u32 *p) { for (int k = 0; k < 512; k++) p[k * 4] = k; u32 t = TICKS_READ(); for (int k = 512; k < 1536; k++) ((volatile u32 *)p)[k * 4] = k; return TICKS_READ() - t; }
 static u32 sp_copies(void *p) {
     volatile u32 *sp = (u32 *)0xA4040000; u32 t = TICKS_READ();
     for (int k = 0; k < 32; k++) { while (sp[5]) ; sp[0] = 0; sp[1] = PhysicalAddr(p) + k * 4096; sp[2] = 4095; } while (sp[6]) ; return TICKS_READ() - t;
 }
+// Three silent pieces of 2,048 samples behind each other: how long the second takes, with a divider of `per`. Whether the sound
+// chip plays an odd one as it is, no emulator says.
+static u32 dac_time(const void *silence, u32 per) {
+    AI(4) = per - 1; AI(5) = per / 66 - 1; AI(2) = 1; u32 at[2], t0 = TICKS_READ();
+#define WHILE_AI(bit) while (AI(3) & (bit) && TICKS_READ() - t0 < TICKS_PER_SECOND / 2) ;
+    for (int k = 0; k < 2; k++) { AI(0) = PhysicalAddr(silence); MEMORY_BARRIER(); AI(1) = 8192; MEMORY_BARRIER(); }
+    WHILE_AI(0x80000000) at[0] = TICKS_READ(); AI(0) = PhysicalAddr(silence); MEMORY_BARRIER(); AI(1) = 8192; MEMORY_BARRIER();
+    WHILE_AI(0x80000000) at[1] = TICKS_READ(); WHILE_AI(0x40000000) return at[1] - at[0];
+}
 static void measure(void) {
     u32 v = vis; while (vis == v) ; u32 t = TICKS_READ(); v = vis + 30; while (vis != v) ; per_frame = (TICKS_READ() - t) / 30;
     void *a = fbs[1]; data_cache_hit_writeback_invalidate(a, 320 * 240 * 2); disable_interrupts();
-    mem[0] = read_words(a); mem[1] = read_lines(a); mem[2] = sp_copies(a); enable_interrupts();
+    mem[0] = read_words(a); mem[1] = read_lines(a); mem[2] = sp_copies(a);
+    core[0] = HITS("lw %0, %2\nnop\nlw %1, %2\nnop\n") - 2048; core[1] = HITS("lw %0, %2\nlw %1, %2\n"); core[4] = HITS("sw %0, %2\nnop\nsw %1, %2\nnop\n") - 2048; core[5] = HITS("sw %0, %2\nsw %1, %2\n"); core[2] = code_lines(a); core[3] = changed_lines(a); enable_interrupts();
     mem[3] = rdp_fills(fbs[2], 0, 0, 0); data_cache_hit_writeback_invalidate(a, 320 * 240 * 2);
     mem[4] = rdp_fills(fbs[2], read_lines, a, &mem[5]); mem[6] = rdp_fills(fbs[2], read_words, a, &mem[7]); memset(fbs[2], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[2], 320 * 240 * 2);
+    disable_interrupts(); for (int i = 0; i < 4; i++) dac[i] = dac_time(fbs[2], 914 + i); enable_interrupts(); sound_time(0);
 }
 static void report(void) {
-    rcp_wait_rdp(); set_AI_interrupt(0); vi_uninstall_vblank_handler(vblank, 0); u16 *f = fbs[0]; surface_t s = surface_make_linear(f, FMT_RGBA16, 320, 240); static char b[80]; int y = 14;
+    rcp_wait_rdp(); set_AI_interrupt(0); vi_uninstall_vblank_handler(vblank, 0); u16 *f = fbs[0]; surface_t s = surface_make_linear(f, FMT_RGBA16, 320, 240); static char b[80]; int y = 12;
     for (int i = 0; i < 320 * 240; i++) f[i] = 1;
-#define LINE(c, ...) do { sprintf(b, __VA_ARGS__); graphics_set_color(c, 0); graphics_draw_text(&s, 14, y, b); y += 8; } while (0)
+#define LINE(c, ...) do { sprintf(b, __VA_ARGS__); graphics_set_color(c, 0); graphics_draw_text(&s, 14, y, b); y += 8; debugf("%s\n", b); } while (0)
     u32 white = graphics_make_color(255, 255, 255, 255), gold = graphics_make_color(255, 210, 80, 255), red = graphics_make_color(255, 110, 90, 255);
-    LINE(gold, "ULTRAGEN64 REPORT 1   %% OF A PICTURE"); LINE(gold, "PT CPU MAX DRAW MAX FM RDP MAX LOST"); u32 lost = 0;
+    LINE(gold, "ULTRAGEN64 REPORT 2   %% OF A PICTURE"); LINE(gold, "PT CPU MAX DRAW MAX FM RDP MAX LOST"); u32 lost = 0;
 #define PC(v) (int)(((u64)(v) * 100 + per_frame / 2) / per_frame)
     for (int k = 0; k < 17; k++) {
         typeof(rep[0]) *r = &rep[k]; if (!r->n) { LINE(red, "%2d -", k + 1); continue; } lost += r->lost;
         LINE(r->lost ? red : white, "%2d %3d %3d %4d %3d %2d %3d %3d %4ld", k + 1, PC(r->cpu / r->n), PC(r->max), PC(r->draw / r->n), PC(r->dmax), PC(r->fm / r->n), PC(r->rdp / r->n), PC(r->rmax), r->lost);
     }
-    y += 3; LINE(gold, "MEMORY %d MB    LOST %ld    FRAME %ld", get_memory_size() >> 20, lost, per_frame);
+    y += 3; LINE(gold, "LOST %ld  GAPS %ld  LEFT OUT %ld", lost, underruns + overruns - gaps0, skipped - out0); LINE(gold, "%d MB  FRAME %ld  %.16s", get_memory_size() >> 20, per_frame, VERSION);
+#define CYCLES(v, n) (int)((v) * 20 / (n)) / 10, (int)((v) * 20 / (n)) % 10
+    LINE(white, "LD %d.%d %d.%d ST %d.%d %d.%d CODE %d.%d %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096), CYCLES(core[4], 4096), CYCLES(core[5], 4096), CYCLES(core[2], 1024), CYCLES(core[3], 1024));
+    u32 dv[4]; for (int i = 0; i < 4; i++) dv[i] = (u64)dac[i] * (get_tv_type() == TV_PAL ? 49656530 : get_tv_type() == TV_MPAL ? 48628322 : 48681812) * 10 / TICKS_PER_SECOND / 2048;
+    LINE(white, "AUDIO %ld.%ld %ld.%ld %ld.%ld %ld.%ld", dv[0] / 10, dv[0] % 10, dv[1] / 10, dv[1] % 10, dv[2] / 10, dv[2] % 10, dv[3] / 10, dv[3] % 10);
 #define NS(v, n) (int)((u64)(v) * 64 / 3 * 10 / (n))      // tenths of a nanosecond
 #define T(v, n) NS(v, n) / 10, NS(v, n) % 10
     LINE(white, "WORD %d.%d LINE %d.%d RSP 4K %d.%d NS", T(mem[0], 4096), T(mem[1], 8192), T(mem[2], 32));
@@ -251,7 +277,7 @@ int main(void) {
         static struct { u32 n, cpu, max, draw, dmax, fm, skip, gaps, rep; } pt; static int was = -1; int now = *(u32 *)ram == 0x42454e43 ? ram[5] : -1;
 #ifdef REPORT
         { static u32 lost0; if (now == was && was >= 0) { typeof(rep[0]) *r = &rep[was]; r->n++; r->cpu += used; if (used > r->max) r->max = used; u32 d = rcp_ticks[0], q = rcp_ticks[2]; r->draw += d; if (d > r->dmax) r->dmax = d; r->fm += rcp_ticks[1]; r->rdp += q; if (q > r->rmax) r->rmax = q; r->lost = repeats - lost0; }
-          else { lost0 = repeats; if (was == 16) report(); } }
+          else { lost0 = repeats; if (was < 0) gaps0 = underruns + overruns, out0 = skipped; if (was == 16) report(); } }
 #endif
         if (now != was) { if (was >= 0 && pt.n) debugf("part %d: %ld frames, cpu avg %ldk max %ldk of 1562k; drawing avg %ldk max %ldk, FM %ldk of 1043k; pictures repeated %ld, left out %ld, sound gaps %ld\n", was + 1, pt.n, pt.cpu / pt.n * 2 / 1000, pt.max * 2 / 1000, pt.draw / pt.n * 4 / 3000, pt.dmax * 4 / 3000, pt.fm / pt.n * 4 / 3000, repeats - pt.rep, skipped - pt.skip, underruns + overruns - pt.gaps); memset(&pt, 0, sizeof pt); pt.skip = skipped; pt.rep = repeats; pt.gaps = underruns + overruns; was = now; }
         else { pt.n++; pt.cpu += used; if (used > pt.max) pt.max = used; pt.draw += rcp_ticks[0]; if (rcp_ticks[0] > pt.dmax) pt.dmax = rcp_ticks[0]; pt.fm += rcp_ticks[1]; }
