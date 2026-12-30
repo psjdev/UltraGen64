@@ -161,7 +161,7 @@ static u8 *hole, *hole_end;     // left over behind the game
 static u8 *place(void) { u8 *a = (u8 *)(((u32)hole + 0xffff) & ~0xffff); if (a + 0x10000 > hole_end) return memalign(0x10000, 0x10000); hole = a + 0x10000; return a; }
 #ifdef REPORT           // src/report.c
 #include "version.h"
-static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], core[4], dac[4], per_frame, gaps0, out0;
+static struct { u32 n, cpu, max, draw, dmax, fm, rdp, rmax, lost; } rep[17]; static u32 mem[9], core[6], dac[4], per_frame, gaps0, out0;
 #define DPC(r) (((volatile u32 *)0xA4100000)[r])
 // fills a picture four times; `also`: something for the processor to do meanwhile
 static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *took) {
@@ -174,9 +174,10 @@ static u32 rdp_fills(u16 *fb, u32 (*also)(const void *), const void *p, u32 *too
 static u32 read_words(const void *p) { volatile u32 *a = UncachedAddr(p); u32 t = TICKS_READ(); for (int k = 0; k < 4096; k++) (void)a[k * 9]; return TICKS_READ() - t; }
 static u32 read_lines(const void *p) { volatile const u8 *a = p; u32 t = TICKS_READ(); for (int k = 0; k < 8192; k++) (void)a[k * 16]; return TICKS_READ() - t; }
 // What the processor needs for itself, since emulators disagree about it: 4,096 loads and as many stores that find their line in
-// the cache, 1,024 lines of code that don't, and 1,024 changed lines of data that make room for others.
-#define TIMES8(x) x x x x x x x x
-#define HITS(op) ({ static u32 a[8] __attribute__((aligned(16))); a[0] = 0; u32 t = 0, v = 0; for (int again = 0; again < 2; again++) { t = TICKS_READ(); for (int k = 0; k < 64; k++) asm volatile(TIMES8(TIMES8(op " %0, %1\n")) : "+r"(v), "+m"(a[0])); t = TICKS_READ() - t; } t; })
+// the cache, first with an instruction that does nothing between any two, whose time is taken off, then without; 1,024 lines of code that don't, and 1,024 changed lines of data that make room for others.
+#define TIMES4(x) x x x x
+#define TIMES8(x) TIMES4(x) TIMES4(x)
+#define HITS(two) ({ static u32 a[8] __attribute__((aligned(16))); a[0] = 0; u32 t = 0, v = 0, w = 0; for (int again = 0; again < 2; again++) { t = TICKS_READ(); for (int k = 0; k < 64; k++) asm volatile(TIMES8(TIMES4(two)) : "+r"(v), "+r"(w), "+m"(a[0])); t = TICKS_READ() - t; } t; })
 static u32 code_lines(u32 *p) {          // 32 KB of instructions that do nothing
     memset(p, 0, 32768); p[8192] = 0x03e00008; p[8193] = 0; data_cache_hit_writeback(p, 32776); inst_cache_hit_invalidate(p, 32776);
     u32 t = TICKS_READ(); ((void (*)(void))p)(); return TICKS_READ() - t;
@@ -199,7 +200,7 @@ static void measure(void) {
     u32 v = vis; while (vis == v) ; u32 t = TICKS_READ(); v = vis + 30; while (vis != v) ; per_frame = (TICKS_READ() - t) / 30;
     void *a = fbs[1]; data_cache_hit_writeback_invalidate(a, 320 * 240 * 2); disable_interrupts();
     mem[0] = read_words(a); mem[1] = read_lines(a); mem[2] = sp_copies(a);
-    core[0] = HITS("lw"); core[1] = HITS("sw"); core[2] = code_lines(a); core[3] = changed_lines(a); enable_interrupts();
+    core[0] = HITS("lw %0, %2\nnop\nlw %1, %2\nnop\n") - 2048; core[1] = HITS("lw %0, %2\nlw %1, %2\n"); core[4] = HITS("sw %0, %2\nnop\nsw %1, %2\nnop\n") - 2048; core[5] = HITS("sw %0, %2\nsw %1, %2\n"); core[2] = code_lines(a); core[3] = changed_lines(a); enable_interrupts();
     mem[3] = rdp_fills(fbs[2], 0, 0, 0); data_cache_hit_writeback_invalidate(a, 320 * 240 * 2);
     mem[4] = rdp_fills(fbs[2], read_lines, a, &mem[5]); mem[6] = rdp_fills(fbs[2], read_words, a, &mem[7]); memset(fbs[2], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[2], 320 * 240 * 2);
     disable_interrupts(); for (int i = 0; i < 4; i++) dac[i] = dac_time(fbs[2], 914 + i); enable_interrupts(); sound_time(0);
@@ -217,7 +218,7 @@ static void report(void) {
     }
     y += 3; LINE(gold, "LOST %ld  GAPS %ld  LEFT OUT %ld", lost, underruns + overruns - gaps0, skipped - out0); LINE(gold, "%d MB  FRAME %ld  %.16s", get_memory_size() >> 20, per_frame, VERSION);
 #define CYCLES(v, n) (int)((v) * 20 / (n)) / 10, (int)((v) * 20 / (n)) % 10
-    LINE(white, "CYC LD %d.%d ST %d.%d CODE %d.%d DATA %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096), CYCLES(core[2], 1024), CYCLES(core[3], 1024));
+    LINE(white, "LD %d.%d %d.%d ST %d.%d %d.%d CODE %d.%d %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096), CYCLES(core[4], 4096), CYCLES(core[5], 4096), CYCLES(core[2], 1024), CYCLES(core[3], 1024));
     u32 dv[4]; for (int i = 0; i < 4; i++) dv[i] = (u64)dac[i] * (get_tv_type() == TV_PAL ? 49656530 : get_tv_type() == TV_MPAL ? 48628322 : 48681812) * 10 / TICKS_PER_SECOND / 2048;
     LINE(white, "AUDIO %ld.%ld %ld.%ld %ld.%ld %ld.%ld", dv[0] / 10, dv[0] % 10, dv[1] / 10, dv[1] % 10, dv[2] / 10, dv[2] % 10, dv[3] / 10, dv[3] % 10);
 #define NS(v, n) (int)((u64)(v) * 64 / 3 * 10 / (n))      // tenths of a nanosecond
