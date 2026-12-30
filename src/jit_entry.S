@@ -197,8 +197,11 @@ jit_link:
     .globl jit_jump
 jit_jump:
     blez fp, jit_leave          # nothing is translated before it's needed
-    srl v0, AT, 1
+    srl v0, AT, 1               # JIT_ENT in jit.h
+    srl v1, AT, 3
     andi v0, v0, 0x3fff
+    andi v1, v1, 0xff
+    subu v0, v0, v1
     sll v0, v0, 3
     lui v1, %hi(jit_table)
     addu v1, v1, v0

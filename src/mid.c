@@ -54,8 +54,23 @@ const u8 *mid_old(int k, const u8 *copy) {
     return copy + k * 1024;
 }
 int mid_kept(int k) { return slot[k] >= 0; }
+// Each pair of cells has a height of its own (render_ref.c). Until a line that scrolls as a whole.
+static u64 columns(const frame_t *f, int b, int l, u64 show) {
+    int at[21], next = 0; u64 wait = 0; u32 (*was)(u32 nt, int mask) = fresh; fresh = 0; for (int c = 0; c < 21; c++) at[c] = -1;
+    for (; l < f->height; l++) {
+        const line_t *t = &f->line[l]; if (l >= next) { wait = after(l, &next); if (!(wait & ~show)) break; }
+        if (!(t->flags & LF_ON)) continue;
+        if (!(t->flags & LF_COLS)) break;
+        const planes_t *p = &f->set[t->set]; const u16 *v = f->cols[t->cols]; u32 hs = b ? t->hs_b : t->hs_a, c0 = (hs + 15) >> 4, base = b ? p->nt_b : p->nt_a; int n = t->flags & LF_H40 ? 21 : 17;
+        for (int c = hs & 15 ? 0 : 1; c < n; c++) {
+            u32 vs = c ? v[c * 2 - 2 + b] : n == 21 ? v[38] & v[39] : 0; int y = (vs + l) >> 3 & p->hmask, here = t->set << 16 | (c0 & 255) << 8 | y; if (at[c] == here) continue;
+            at[c] = here; show |= wait & row((base + (y << (p->wsh + 1))) & 0xffff, ((c0 + c - 1) * 2) & p->wmask, 2, p->wmask);
+        }
+    }
+    fresh = was; return show;
+}
 // Which of the changed KBs show above the line of their change, with what else in them than now? *cut: the last of these lines.
-// seen: the n rows of cells in the picture; count 0: everything may show from this line on (each column has rows of its own).
+// seen: the n rows of cells in the picture; count 0: from this line on, plane `first` scrolls by columns.
 // news: which fours of a row's cells, 32 bits, have anything new since the last picture; 0 if nobody knows.
 u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)) {
     if (!mid || f->interlace) return 0;
@@ -63,7 +78,9 @@ u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *c
     int from = 1, next = 0; u64 show = 0, wait = 0;
     for (; n--; seen++) {
         if (seen->line >= next || seen->line < from) wait = after(from = seen->line, &next);
-        if (wait & ~show) show |= seen->count ? wait & row(seen->nt, seen->first, seen->count, seen->mask) : wait;
+        if (!(wait & ~show)) continue;
+        show |= seen->count ? wait & row(seen->nt, seen->first, seen->count, seen->mask) : columns(f, seen->first, seen->line, show);
+        if (!seen->count) next = 0;
     }
     int end = 0; for (int i = 0; i < nlist; i++) if (line_of[list[i]] > end) end = line_of[list[i]];
     for (int i = 0; i < f->nspr && show != mid; i++) {

@@ -11,7 +11,10 @@ void jit_look_around(int us); int jit_pack(void); void jit_busy(u32 pc, int n);
 void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so long at most
 void jit_go(void);                 // runs until cpu68k.cycles is used up
 void jit_enter(void *code);
-extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];   // by the address' bits 1-14
+extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];
+// By the address' bits 1 to 14, but three places for four addresses: that way no entry lies where vdp, md and the frame of the
+// translated code do in the data cache (1400 to 1BFF; tools/order.sh has the table begin at 1C00). jit_jump has the same.
+#define JIT_ENT(pc) jit_table[((pc) >> 1 & 0x3fff) - ((pc) >> 3 & 0xff)]
 extern u32 jit_x[16];         // words that jit_entry.S has at hand
 // The word behind the instruction that reads a chip, for the bits that nothing drives. jit_x[8] is where the call came from. A
 // place that was made for a chip has the word behind the call, in an instruction that does nothing (load() in jit.c); the

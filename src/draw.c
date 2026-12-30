@@ -148,15 +148,16 @@ static void plane(const frame_t *f, int b, where_t *w) {
         // nothing of plane A shows on a line full of window
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 * 8 >= (t->flags & LF_H40 ? 320 : 256))) { w[l].a = PhysicalAddr(arena); l++; continue; }
         if (t->flags & LF_COLS) {       // as one if all columns stand at the same height
-            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, 0, 0, 0); }
+            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, b, 0, 0); }
             if (t->cols != hf) { int c = b; while (c < 40 && v[c] == vs) c += 2; if (c >= 40) hf = t->cols; }
             if (t->cols != hf || (hs & 15 && (t->flags & LF_H40 ? v[38] & v[39] : 0) != vs)) { l = columns(f, b, l, w); continue; }
             vs += l;
         }
-        cols = 0; const planes_t *p = &f->set[t->set];
+        else cols = 0;
+        const planes_t *p = &f->set[t->set];
         u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
-        if (x >> 3 != lx) { lx = x >> 3; SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
+        if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
         w[l++].a = r->at + (vs & 7) * r->pitch + x;
     }
 }
