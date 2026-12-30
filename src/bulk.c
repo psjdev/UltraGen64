@@ -67,7 +67,7 @@ static __attribute__((noinline)) void to_colors(const u32 *d, const u16 *s, u32 
     vdp.addr = at + inc * w; vdp.pending = 0; r[count] -= m; if (from) r[from] += w * 2; cpu68k.cycles -= m * (d[0] >> 16);
 }
 // d: see bulk_find. Everything the 68000 has is in cpu68k.
-void jit_bulk_c(const u32 *d) {
+static void bulk_c(const u32 *d) {
     u32 *r = cpu68k.r, turn = d[0] >> 16, inc = R(15), at = vdp.addr; int count = d[1] & 7, n = d[1] >> 8 & 0xff, words = d[1] >> 16, from = d[1] >> 3 & 31;
     int pal = (vdp.code & 15) == CRAM_WORD; if ((!pal && ((vdp.code & 15) != VRAM_WORD || copying)) || vdp.fill || at & 1 || inc & 1 || !inc) return;
     s32 left = cpu68k.cycles - (s32)(d[0] & 0xffff); if (left < (s32)turn * 4) return;
@@ -106,4 +106,15 @@ void jit_bulk_c(const u32 *d) {
         *(u16 *)o = v; o += inc;
     }
     vdp.addr = at + inc * w; vdp.pending = 0; r[count] -= m; if (from) r[from] += m * step; cpu68k.cycles -= m * turn;
+}
+// Line interrupts that the 68000 doesn't take now only leave a mark: such a loop goes on over them. (The Ooze clears the
+// video memory with one on each line, and stopped at every one.)
+#define LINE_AT(l) TO_68K((l) * MCLK_LINE - (MCLK_LINE - X_COUNT))
+void jit_bulk_c(const u32 *d) {
+    u32 h = jit_x[11], vb = jit_x[12], was = md.slice_end; if (!h || was >= vb || cpu68k.imask < 4 || !(R(0) & 0x10) || md.held || md.irq_late) { bulk_c(d); return; }
+    s32 c = cpu68k.cycles += vb - was; md.slice_end = vb; bulk_c(d);
+    if (cpu68k.cycles == c) { cpu68k.cycles -= vb - was; md.slice_end = was; return; }
+    u32 now = vb - cpu68k.cycles, next = vdp.hc_line + vdp.hc;
+    while (next <= h && now >= LINE_AT(next)) vdp.hint = 1, vdp.hc = R(10), vdp.hc_line = next + 1, next += 1 + R(10);
+    cpu68k.irq = vdp_irq(); u32 end = next <= h && LINE_AT(next) < vb ? LINE_AT(next) : vb; cpu68k.cycles -= vb - end; md.slice_end = end;
 }
