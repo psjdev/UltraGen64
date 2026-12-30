@@ -1050,6 +1050,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
 }
 
 static u32 starts[8192], rows_at[8192];       // a bit for each word of 512 KB: a block may start there; one with instructions of its own
+static u8 *reach;       // for each word of 32 KB: how many words the longest one that started there has, at most 255
 static block_t *find(u32 pc) {
     if (!(starts[pc >> 6 & 8191] >> (pc >> 1 & 31) & 1)) return 0;
     for (block_t *b = hash[pc >> 1 & (HASH - 1)]; b; b = b->next) if (b->pc == pc) return b;
@@ -1238,15 +1239,18 @@ static void take_room(void) {
     if (side_left() < 1024 || !(take_lane(jit_want_lane) || take_lane(!jit_want_lane))) { jit_next(); take_lane(0); }
 }
 int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop anywhere)
+// Such a stretch can be entered at each of its instructions too, so most don't need one of their own: where they lie, by address.
+#define INSIDES 1024
+static struct inside { u32 pc, *to; } *insides;
 static u8 warmth[0x4000]; int jit_warm = 2;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0;
     memset(hash, 0, sizeof hash); around = 0; pack_from = pack_end = pack_thunks = 0; memset(thunks_in, 0, sizeof thunks_in); memset(first_in, 0, sizeof first_in);
     for (int i = 0; i < nparts; i++) empty_part(&parts[i]); links_reset(); behind = 0; enter_part(0);
-    spare_thunks = parts[nparts - 1].end; for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 1024) thunks_at(a & ~1023), thunks_at(a | 1023); if (hot & 1023) for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 0x4000) thunks_at(a + hot), thunks_at(a + hot - 4); memset(starts, 0, sizeof starts); memset(rows_at, 0, sizeof rows_at);
+    spare_thunks = parts[nparts - 1].end; for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 1024) thunks_at(a & ~1023), thunks_at(a | 1023); if (hot & 1023) for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 0x4000) thunks_at(a + hot), thunks_at(a + hot - 4); memset(starts, 0, sizeof starts); memset(reach, 0, 16384); memset(rows_at, 0, sizeof rows_at);
     memset(warmth, 0, sizeof warmth); for (int i = 0; i < 0x4000; i++) jit_table[i].pc = 1;       // odd: never looked up
-    memset(soon, 0, sizeof soon); if (jit_flushes && (was_wary || !jit_wary)) hunt = 0; was_wary = jit_wary; njobs = jobs_out = 0; memset(listed, 0, sizeof listed); memset(lived, 0xff, sizeof lived); memset(odd_seen, 0, sizeof odd_seen); nvary = 0; memset(vary_at, 0, sizeof vary_at); memset(churn, 0, sizeof churn);
+    memset(soon, 0, sizeof soon); if (jit_flushes && (was_wary || !jit_wary)) hunt = 0; was_wary = jit_wary; njobs = jobs_out = 0; memset(listed, 0, sizeof listed); memset(lived, 0xff, sizeof lived); memset(odd_seen, 0, sizeof odd_seen); memset(insides, 0, INSIDES * sizeof *insides); nvary = 0; memset(vary_at, 0, sizeof vary_at); memset(churn, 0, sizeof churn);
     jit_flushes++;
 }
 
@@ -1268,7 +1272,7 @@ static int ends_here(const ins_t *i) {
 // The instruction cache holds 16 KB, each place of memory in one place of it. The functions that run at every
 // line interrupt lie at the start of it (src/hot.txt, up to jit_hot_end), and translated code stays out of there.
 static void added(block_t *b) {
-    starts[b->pc >> 6 & 8191] |= 1u << (b->pc >> 1 & 31); if (b->len) rows_at[b->pc >> 6 & 8191] |= 1u << (b->pc >> 1 & 31);
+    starts[b->pc >> 6 & 8191] |= 1u << (b->pc >> 1 & 31); if (b->len) { rows_at[b->pc >> 6 & 8191] |= 1u << (b->pc >> 1 & 31); u8 *l = &reach[b->pc >> 1 & 16383]; int n = b->len >> 1; if (n > 255) n = 255; if (n > *l) *l = n; }
     u16 *f = &first_in[kb_slot((u32)b->start)]; if (!*f) *f = b - blocks + 1; parts[here].last[lane] = b; lcp[lane] = cp; blocks[nblocks].mark = nmarks; }
 // for: the code that goes there, which must not push it out of the instruction cache
 static u32 *new_thunk(const u32 *from) {
@@ -1305,7 +1309,9 @@ static u32 *code_of(block_t *o, int nth, int at) {
 static int middle(u32 pc, place_t *r) {
     for (u32 s = pc - 2; s >= pc - 200 && s < pc; s -= 2) {
         u32 near = rows_at[s >> 6 & 8191] << (31 - (s >> 1 & 31)); if (!near) { s &= ~63; continue; }      // none here or below
-        s -= 2 * __builtin_clz(near); if (s < pc - 200) break;
+        for (; (s32)near >= 0; near <<= 1) s -= 2;
+        if (s < pc - 200) break;
+        if (s + 2 * reach[s >> 1 & 16383] <= pc && reach[s >> 1 & 16383] < 255) continue;      // (most of them end before it)
         block_t *o = find(s); if (!o || !o->len || s + o->len <= pc) continue;
         const u32 *m = &marks[-o->mark]; int at = *m & 0x7fff, cyc = 0, k = 0; u32 p = s + STEP(*m);
         for (;; p += STEP(*m)) { k++; m--; at += *m & 255; cyc += *m >> 7 & 0xfe; if (p >= pc) break; }
@@ -1517,6 +1523,8 @@ static block_t *compile(u32 pc) {
     if (!single) { jal(jit_short); nop(); w(pc | 1); } else {
         li(AT, pc); jmp(jit_leave); nop();
         for (int k = 1; k < n; k++) { FITS(0); patch(stop[k], cp); li(AT, t[k].pc); jmp(jit_leave); nop(); }
+        // (not where the flags of the one before are still open, and not for the last few)
+        if (!in_ram && !jit_wary) for (int k = 1; k < n - 3; k++) if (!(marks[-(b->mark + k)] >> 15 & 1)) insides[t[k].pc >> 1 & (INSIDES - 1)] = (struct inside){ t[k].pc | 1, stop[k] };
     }
     if (0) {
     again_next:         // too long for what is left of its piece: once more in the next one
@@ -1558,6 +1566,7 @@ static int warm(u32 pc) {           // one more visit; 1: it's worth making
 static void *get(u32 pc) {
     block_t *b = find(pc);
     if (!b) {
+        if (pc & 1) { struct inside *q = &insides[pc >> 1 & (INSIDES - 1)]; if (q->pc == pc) return q->to; }
         if (pc & 1 && odd_seen[pc >> 1 & 1023] < jit_odd) { odd_seen[pc >> 1 & 1023]++; cpu68k.pc = pc & ~1; jit_one_step = 1; return jit_leave_nopc; }
         if (!(pc & 1) && (!warm(pc) || churned(pc))) { cpu68k.pc = pc; return jit_leave_nopc; }
         b = compile(pc);
@@ -1897,7 +1906,7 @@ static void no_stop(void) {
 }
 // Pieces of the cartridge (a bit for each) show something else: what was made of them isn't found any more.
 void jit_forget(int which) {
-    int n = 0; no_stop(); changed = 0;
+    int n = 0; no_stop(); changed = 0; memset(insides, 0, INSIDES * sizeof *insides);
     for (int p = 0; p < nparts; p++) for (block_t *b = &blocks[parts[p].first], *e = end_of(p), *q, *nx; b < e; b++) {
         u32 pc = b->pc & 0xfffffe; if (pc >= 0x400000 || !((which >> (pc >> 19) | which >> ((pc + b->len) >> 19)) & 1)) continue;
         for (q = hash[b->pc >> 1 & (HASH - 1)]; q && q != b; q = q->next);
@@ -1910,6 +1919,7 @@ void jit_forget(int which) {
 }
 // All that was made in the oldest part goes, and who jumps there asks again.
 static void clear_part(int p) {
+    for (int k = 0; k < INSIDES; k++) if (insides[k].pc && IN_PART(insides[k].to, p)) insides[k].pc = 0;
     struct part *a = &parts[p]; int n = 0;
     no_stop();
     for (struct links *l = a->links, *nx; l; l = nx) {
@@ -2141,6 +2151,7 @@ void jit_map(const void *r, u32 size, void *m) {
 }
 void jit_init(u32 bytes) {
     looked[0].op = 1;           // (empty, not the instruction word 0)
+    reach = malloc(16384); insides = malloc(INSIDES * sizeof *insides); assertf(reach && insides, "jit: no memory");
     for (int k = 0; k < 256; k++) jit_ones[k] = 2 * __builtin_popcount(k);
     // 0: all the memory there is, but for a little that is asked for later: a cartridge's own memory, the menu's buffers
     if (!bytes) { void *volatile p; bytes = 0x600000; while (!(p = malloc(bytes / 3 * 4 + 160 * 1024)) && bytes) bytes -= 16384; free(p); }
