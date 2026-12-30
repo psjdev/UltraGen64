@@ -42,6 +42,8 @@ int main(int c, char **v) {
     // DEV=type of port 1,type of port 2 (libretro numbers); PADS=hex,hex,...: held all the time
     if (getenv("DEV")) { void (*sd)(unsigned, unsigned) = dlsym(h, "retro_set_controller_port_device"); int a, b; if (sscanf(getenv("DEV"), "%d,%d", &a, &b) == 2) { sd(0, a); sd(1, b); } }
     if (getenv("PADS")) { char *q = getenv("PADS"); for (int i = 0; i < 8 && *q; i++) { pads[i] = strtoul(q, &q, 16); if (*q == ',') q++; } }
+    unsigned char *sv = getenv("SAVE") ? p_retro_get_memory_data(0) : 0;      // SAVE=file: battery memory, read and written
+    if (sv && (f = fopen(getenv("SAVE"), "rb"))) { fread(sv, 1, 65536, f); fclose(f); }
     for (int i = 0; i < frames; i++) {
         while (in && atoi(in) <= i) { pad = strtol(strchr(in, ':') + 1, 0, 16); in = strchr(in, ','); if (in) in++; }
         if (getenv("ROBOT")) {      // as in host.c
@@ -63,5 +65,6 @@ int main(int c, char **v) {
             fclose(o);
         }
     }
+    if (sv && (f = fopen(getenv("SAVE"), "wb"))) { fwrite(sv, 1, 65536, f); fclose(f); }
     fclose(au); return 0;
 }
