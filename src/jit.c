@@ -2012,7 +2012,7 @@ static void bad_top(u32 *site) {
     look(pc, &i); while (m + 1 < last && at + (marks[-(m + 1)] & 255) <= to) m++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe, pc += i.len, look(pc, &i);
     if (!end && marks[-m] >> 15 & 1) cpu68k.fc = cpu68k.fv = 0;      // a logic instruction before leaves them out
     if (end) pc += i.len, cb += i.cyc;
-    if (!jit_wary && cpu68k.r[(*site >> 21 & 31) - 8] >> 30 == 2) go_wary();
+    if (!jit_wary && cpu68k.r[*site >> 21 & 31] >> 30 == 2) go_wary();
     else if (!is_tagged(pc)) {
         if (ntagged > 700) memset(tagged, 0, sizeof tagged), ntagged = 0, jit_want_flush = 1;
         u32 h = pc >> 1 & 1023; while (tagged[h]) h = (h + 1) & 1023; tagged[h] = pc; ntagged++;
