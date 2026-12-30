@@ -69,6 +69,7 @@ flowchart LR
 | `z80jit.c`, `z80_entry.S` | the Z80 translator |
 | `pages.c` | cartridges above 2 MB, fetched piece by piece |
 | `cart.c` | battery memory, EEPROM chips, bank switching, extra controller sockets |
+| `copies.c` | boards of unlicensed cartridges: chips that answer with a number, and parts of the ROM that change places |
 | `vdp.c`, `vdp_queue.h`, `fast.c`, `bulk.c` | the video chip as programs see it, with short cuts for common writes |
 | `mid.c` | graphics that change while the picture is shown |
 | `draw.c`, `rsp_vdp.S` | the picture: work lists, and the RSP code that carries them out |

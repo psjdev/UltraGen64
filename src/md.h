@@ -127,6 +127,7 @@ void pad_edge(int k, int th);
 int md_hide(u32 from, u32 to, int on);                 // so is this: a piece of the cartridge can only be reached by bus_r8 and the like, 0: it can't do that
 void sram_show(int on); void sram_settle(void);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
+int copy_init(void); void copy_reset(void); u32 copy_r8(u32 a); void copy_w8(u32 a, u32 v);      // boards of unlicensed cartridges (copies.c)
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
