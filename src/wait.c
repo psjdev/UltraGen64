@@ -71,12 +71,17 @@ static int same_state(void) { return !memcmp(W->r, cpu68k.r, sizeof W->r) && W->
 // The registers that the instruction at pc could have to do with, rather too many than too few. An interrupt that counts lines in
 // a register of its own doesn't change what the loop does.
 static __attribute__((noinline)) u32 regs_of(u32 pc) {
-    u32 op = md_code(pc), top = op >> 12, mode = op >> 3 & 7, m = 0x101u << (op >> 9 & 7) | 0x101u << (op & 7);
+    u32 op = md_code(pc), top = op >> 12, mode = op >> 3 & 7, to = op >> 6 & 7, m = 0x101u << (op >> 9 & 7) | 0x101u << (op & 7);
+    if (top == 6) return 0;                                                // a branch
+    if (top < 5) {      // (here the lower half always says what it works on, the upper one often is no register)
+        m = mode == 7 ? 0 : (mode ? 0x100u : 1u) << (op & 7);
+        if (top && top < 4) m |= to == 7 ? 0 : (to ? 0x100u : 1u) << (op >> 9 & 7); else if (op & 0x100) m |= 0x101u << (op >> 9 & 7);
+    }
     if ((op & 0xfb80) == 0x4880 && mode) return 0xffff;                    // MOVEM
-    if (mode == 6 || (op & 63) == 0x3b || (top && top < 4 && (op >> 6 & 7) == 6)) for (int k = 1; k < 5; k++) m |= 1u << (md_code(pc + k * 2) >> 12);     // an index
+    if (mode == 6 || (op & 63) == 0x3b || (top && top < 4 && to == 6)) for (int k = 1; k < 5; k++) m |= 1u << (md_code(pc + k * 2) >> 12);     // an index
     return m;
 }
-int wait_regs(const wait_t *w) { u32 d = 0; for (int k = 0; k < 16; k++) d |= (w->r[k] != cpu68k.r[k]) << k; return !(d & w->regs); }
+int wait_regs(const wait_t *w) { u32 m = w->regs; for (int k = 0; m; k++, m >>= 1) if (m & 1 && w->r[k] != cpu68k.r[k]) return 0; return 1; }
 static void quiet(s32 from, int n) { for (int k = 0; k < n; k++) if (W->op[k].sort) { cpu68k.cycles = from - W->op[k].at; again(&W->op[k]); } }
 
 static int hands_of(wait_t *w);
