@@ -817,10 +817,12 @@ jit_s_sw:
     b slow_in
     addiu AT, AT, %lo(jit_c_sw)
 
+    .section .text.vram_put, "ax", @progbits        # (a place of its own: at the one of word(), which it does the work of)
 # the word a0 into the video memory, as word() and queue_put() do it (fast.c, vdp_queue.h), if nothing special is with it: the
 # address even and set for that, no fill or copy going on, and no table there that something is kept of. v0 = 0: nothing is done.
 # Changes AT v0 v1 a0 ra, and fp if the 68000 has to wait.
     .weak copying, sat_base, in_display, hs_base, queue, queue_at, queue_end, queue_wide, queue_slot, queue_slots, queue_line, vram, vram_dirty
+    .globl vram_put
 vram_put:
     lui AT, %hi(vdp)
     addiu AT, AT, %lo(vdp)
@@ -973,6 +975,7 @@ vram_go_on:
     j vram_late
     nop
 
+    .section .text.jit_slow, "ax", @progbits
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
     .macro FAST_Z name, fn, pad, slow, ld, st, cart
     .globl \name
