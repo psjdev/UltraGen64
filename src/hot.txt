@@ -290,7 +290,7 @@ mid_kept
 row_get
 @12832
 plane
-vi_calc_borders
+z80_flush
 @15936
 psg_run
 li
@@ -417,7 +417,7 @@ __display_callback
 register_syscall_handler
 @11264
 jit_c_sw
-z80_flush
+read_first
 @11744
 inst_cache_hit_invalidate
 joypad_poll
@@ -450,7 +450,7 @@ debug_hexdump
 decompress_shrinkler_full_fast
 mdcart_reset
 joybus_identify_callback
-mid_all
+mid_any
 @11840
 fast_plb
 vi_write_idx_masked
@@ -482,7 +482,6 @@ idles
 fstat
 draw_init
 __exception_dump_gpr
-read_first
 new_timer_context
 names
 make_again
@@ -490,15 +489,16 @@ joypad_detect_callback
 jit_page_in
 inspector_print_backtrace
 exception_default_handler
+display_show
 vi_wait_vblank
 @11840
 middle
 zc_rd16
 @12576
 snd_frame_end
-display_show
 display_get
 debug_init_emulog
+vi_calc_borders
 snd_reset
 mdcart_banks
 dma_read_async
@@ -554,7 +554,7 @@ __backtrace_from
 walkfn
 vi_uninstall_vblank_handler
 vi_set_divot
-zc_step
+vi_set_interlaced
 @11904
 psg_write
 @12320
@@ -617,7 +617,6 @@ __rsp_check_assert
 __read_varint_u64
 __onCriticalException
 __TI_handler
-vi_set_interlaced
 vi_set_borders
 unregister_TI_handler
 tlb_set
@@ -641,6 +640,7 @@ data_cache_hit_writeback_invalidate
 __xorshift64
 __retarget_lock_close_recursive
 __RESET_handler
+zc_step
 wait_ms
 timer_update_compare
 set_VI_interrupt
@@ -661,6 +661,7 @@ dma_read
 console_render
 _flush_cache
 __thlist_add
+mid_all
 md_window
 md_hide
 look_on

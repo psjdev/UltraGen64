@@ -143,8 +143,8 @@ static int columns(const frame_t *f, int b, int l, where_t *w) {
     }
     return e;
 }
-static seen_t seen[MAXSEEN]; static int nseen;       // for mid.c
-#define SEEN(...) do { if (nseen < MAXSEEN) seen[nseen++] = (seen_t){ __VA_ARGS__ }; } while (0)
+static seen_t seen[MAXSEEN]; static int nseen, sees;       // for mid.c, in pictures where it has something to look for
+#define SEEN(...) do { if (sees && nseen < MAXSEEN) seen[nseen++] = (seen_t){ __VA_ARGS__ }; } while (0)
 static void plane(const frame_t *f, int b, where_t *w) {
     int H = f->height, lx = -1, hf = -1, cols = 0; row_t *r = 0; u32 lnt = ~0u;
     for (int l = 0; l < H;) {
@@ -220,7 +220,7 @@ void draw_frame(const frame_t *f, u8 *out) {
     int any = 0; for (int l = 0; l < H; l++) if (f->line[l].win1 > f->line[l].win0 && f->line[l].flags & LF_ON) { any = 1; break; }
     vseg_t *w = base, *list = any ? segs : base; for (int l = 0; l < H; l++) CLAIM(&w[l]);     // without a window the lines' places are the list for the RSP already
 restart:
-    nstrip = 0; nwant = 0; full = 0; nseen = 0; top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
+    nstrip = 0; nwant = 0; full = 0; nseen = 0; sees = mid_any(); top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
     plane(f, 0, w); plane(f, 1, (where_t *)&w->b);
     // the window's rows
     if (any) for (int l = 0; l < H;) {

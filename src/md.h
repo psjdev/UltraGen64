@@ -68,7 +68,7 @@ typedef struct {
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
 // what changes in it while the picture is shown (mid.c)
-extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void);
+extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
 #define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
