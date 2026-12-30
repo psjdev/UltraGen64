@@ -56,6 +56,12 @@ int main(void) {
         if (n && bad++ < 8) debugf("frame %d: %d pixels differ, first at %d,%d: %02x, should be %02x\n", i, n, fx, fy, got[fy][fx], img[fy][fx]);
         check_screen(i, w);
     }
+    // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take
+    fr.any_sh = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
+        fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
+    }
+    memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got);
+    { int was = bad_screens; check_screen(FRAMES, fr.h40 ? 320 : 256); debugf("MANY COLOURS: %s\n", bad_screens == was ? "right" : "wrong"); }
     for (int i = 0; i < 20; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
     debugf("SCREEN: %d of %d differ\n", bad_screens, FRAMES); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
     while (1) {}

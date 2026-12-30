@@ -70,8 +70,10 @@ void rcp_draw_start(void) { disable_interrupts(); if (running) draw_waits = 1; e
 // ---- the picture ----
 // Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower half holds 2 KB), the
 // palette lies in the upper half; between lines only what has changed of it is loaded.
+// There is room for all 64 colours in normal, shadow and highlight on each of 240 lines, and for the commands of that.
+_Static_assert(48 * 1024 - 200 >= 240 * 3 * 64 && 3300 - 40 >= 240 * 12 + 40 * 5 + 6, "room for a picture");
 #define LIST 3300
-static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][32 * 1024] __attribute__((aligned(16))); static int which;
+static u64 lists[2][LIST] __attribute__((aligned(16))); static u16 tluts[2][48 * 1024] __attribute__((aligned(16))); static int which;
 u16 md_rgb[3][512];                     // colours for the screen by the Mega Drive's 9 bits: normal, shadow, highlight
 void rcp_colors(void) { for (int s = 0; s < 3; s++) for (int i = 0; i < 512; i++) md_rgb[s][i] = vdp_rgb555((i & 7) << 1 | (i & 0x38) << 2 | (i & 0x1c0) << 3, s); }
 #define IDX(c) (((c) >> 1 & 7) | ((c) >> 2 & 0x38) | ((c) >> 3 & 0x1c0))

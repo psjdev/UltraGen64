@@ -2,15 +2,16 @@
 #include <libdragon.h>
 #include <string.h>
 #include <stdlib.h>
+#include "../src/jit.h"
 #include "../src/md.h"
 #include "../src/fm.h"
 #include "../src/rcp.h"
 static s16 want[2100], got[2200] __attribute__((aligned(16)));
 static u32 seed = 99; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
 static void wr(u32 t, int b, int r, int v) { fm_write(t, b * 2, r); fm_write(t, b * 2 + 1, v); }
-void md_run68k(s32 c) {} void md_vblank(void) {}
+void md_run68k(s32 c) {} void md_vblank(void) {} void md_window(int w, const u8 *at) {} int md_hide(u32 from, u32 to, int on) { return 0; }
 int main(void) {
-    debug_init_isviewer(); jit_init(256 * 1024); rcp_init(); snd_reset(); fmref_reset();   // (jit_init: its interrupts wake SLEEP())
+    md.lines = 262; debug_init_isviewer(); jit_init(256 * 1024); rcp_init(); snd_reset(); fmref_reset();   // (jit_init: its interrupts wake SLEEP())
     int bad = 0; u32 tmax = 0, ttot = 0, frames = 300;
     for (int f = 0; f < frames; f++) {
         u32 t = 0;
@@ -26,6 +27,8 @@ int main(void) {
             }
             wr(t, 0, 0x27, rnd() & 0x40); wr(t, 0, 0x2b, f % 40 ? 0x80 : 0);
         }
+        if (f % 10 == 5) for (int k = 0; k < 40; k++) wr(20000 * k, 0, 0x22, 8 | rnd());        // other rates while the LFO runs
+        if (f % 50 == 7) for (int k = 0; k < 4000; k++) wr(200 * k, rnd() & 1, 0x30 + rnd() % 0x60, rnd());        // more changes than there is room for
         for (int k = 0; k < 6; k++) {
             t += rnd() % 140000; int ch = rnd() % 6, b = ch / 3, c = ch % 3;
             wr(t, b, 0xa4 + c, rnd() & 0x3f); wr(t, b, 0xa0 + c, rnd()); wr(t, 0, 0x28, (rnd() & 0xf0) | b * 4 | c);
