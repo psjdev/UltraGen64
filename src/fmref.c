@@ -7,7 +7,7 @@
 u8 mem[0x400];
 #define H(a) (*(u16 *)(mem + (a)))
 #define HS(a) (*(s16 *)(mem + (a)))
-void fmref_reset(void) { memset(mem, 0, sizeof mem); }
+extern u32 fm_ran; void fmref_reset(void) { memset(mem, 0, sizeof mem); fm_ran = 0; }
 
 static void eg_tick(void) {
     int cnt = H(FM_EGCNT) = (H(FM_EGCNT) + 1) & 0xfff; if (!cnt) cnt = H(FM_EGCNT) = 1;

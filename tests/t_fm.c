@@ -10,14 +10,14 @@ static void clk(int samples){while(samples--){int l=0,r=0;for(int i=0;i<24;i++){
 static int alg[64],beg[64]; static u32 t; // samples in frame
 static void adv(int s){ clk(s); t+=s; while(t>=889){ int n=snd_frame_end(); fmref_run(mine+2*nm,n); nm+=n; snd_frame_next(n); t-=n; } }
 static void w(int port,int r,int v){ if(!port&&(r&3)==0&&getenv("ONLY")&&(r>=0xa0||(r>=0x30&&(r>>2&3)==atoi(getenv("ONLY"))))) sprintf(desc[rnd_i]+strlen(desc[rnd_i]),"%02x:%02x ",r,v); OPN2_Write(&chip,port*2,r); clk(1); OPN2_Write(&chip,port*2+1,v); clk(1); t+=2; u32 m=t*1008>896039?896039:t*1008; fm_write(m,port*2,r); fm_write(m,port*2+1,v); adv(0);}
-int main(int c,char**v){ int feat=atoi(v[1]); seed=atoi(v[2])*7919+1; OPN2_SetChipType(ym3438_mode_ym2612); OPN2_Reset(&chip); {Bit16s b[2]; for(int i=atoi(getenv("OFF")?getenv("OFF"):"0");i--;)OPN2_Clock(&chip,b);} snd_reset(); fmref_reset();
+int main(int c,char**v){ int feat=atoi(v[1]); seed=atoi(v[2])*7919+1; OPN2_SetChipType(ym3438_mode_ym2612); OPN2_Reset(&chip); {Bit16s b[2]; for(int i=atoi(getenv("OFF")?getenv("OFF"):"0");i--;)OPN2_Clock(&chip,b);} md.lines=262; snd_reset(); fmref_reset();
   for(int i=0;i<6;i++) w(i/3,0xb4+i%3,0xc0);
   for(int round=0;round<30;round++){ rnd_i=round;
     if(feat&4) w(0,0x22,8|(rnd()&7));
     if(feat&8) w(0,0x27,0x40);
     for(int ch=0;ch<6;ch++){ if(!(feat&1)&&ch) break; int p=ch/3,k=ch%3;
       w(0,0x28,(ch/3*4+k));
-      for(int o=0;o<4;o++){ int r=k+o*4; w(p,0x30+r,rnd()&0x7f); {int tl=rnd()&0x3f; if(getenv("ONLY")&&atoi(getenv("ONLY"))!=o)tl=127; w(p,0x40+r,tl);} w(p,0x50+r,(rnd()&0xc0)|(rnd()%3?31:8+rnd()%24)); w(p,0x60+r,(rnd()&31)|(feat&4?rnd()&0x80:0)); w(p,0x70+r,rnd()&15); w(p,0x80+r,rnd()&0xff); }
+      for(int o=0;o<4;o++){ int r=k+o*4; w(p,0x30+r,rnd()&0x7f); {int tl=rnd()&0x3f; if(getenv("ONLY")&&atoi(getenv("ONLY"))!=o)tl=127; w(p,0x40+r,tl);} w(p,0x50+r,(rnd()&0xc0)|(rnd()%3?31:8+rnd()%24)); w(p,0x60+r,(feat&16&&rnd()%2?12+rnd()%20:rnd()&31)|(feat&4?rnd()&0x80:0)); w(p,0x70+r,rnd()&15); w(p,0x80+r,rnd()&0xff); if(feat&16){int m=rnd()%4?8|(rnd()&7):0; if(getenv("ONLY")&&atoi(getenv("ONLY"))==o) sprintf(desc[round]+strlen(desc[round]),"MODE %x ",m); w(p,0x90+r,m);} }
       int ab=rnd()&0x3f; if(getenv("FB0"))ab&=7; if(getenv("AL"))ab=(ab&0x38)|atoi(getenv("AL")); w(p,0xb0+k,ab); alg[round]=ab;  w(p,0xb4+k,0xc0|(feat&4?rnd()&0x37:0)); w(p,0xa4+k,rnd()&0x3f); w(p,0xa0+k,rnd()&0xff);
     }
     if(feat&8) for(int k=0;k<3;k++){ w(0,0xac+k,rnd()&0x3f); w(0,0xa8+k,rnd()&0xff);} 
