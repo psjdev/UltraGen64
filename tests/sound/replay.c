@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../src/md.h"
+#include "../../src/fm_tables.h"
 #include "ym3438.h"
 #include "ympsg.h"
 md_t md; static u32 (*w)[3]; static int nw, frames; static float (*out)[6]; static int n;
@@ -23,7 +24,7 @@ int main(int c, char **v) {
     for (int s = 0; s < n; s++) for (int k = 0; k < 24; k++) {          // one write at a time, two clocks of the chip apart at least
         unsigned long long t = s * 24ull + k; Bit16s b[2];
         for (; i < nw && (w[i][2] >> 8 == 4 || (w[i][0] * (unsigned long long)len + w[i][1]) / 42 <= t && t >= last + 2); i++) { int p = w[i][2] >> 8; if (p == 4) continue; if (p == 7) OPN2_Reset(&fm); else OPN2_Write(&fm, p, w[i][2] & 255); last = t; i++; break; }
-        OPN2_Clock(&fm, b); out[s][0] += b[0] * (14 / 3.f); out[s][1] += b[1] * (14 / 3.f);
+        OPN2_Clock(&fm, b); out[s][0] += b[0] * (FM_GAIN / 3.f); out[s][1] += b[1] * (FM_GAIN / 3.f);
     }
     static ympsg_t psg; YMPSG_Init(&psg); for (int k = 0; k < 4; k++) YMPSG_Write(&psg, 0x9f | k << 5), YMPSG_Clock(&psg), YMPSG_Clock(&psg);
     i = 0; double at = 0; unsigned long long k = 0;                     // the mean of all its clocks (15 master clocks) within a sample
@@ -31,7 +32,7 @@ int main(int c, char **v) {
         double sum = 0; unsigned long long a = s * 1008ull, e = a + 1008;
         while (k * 15 < e) { while (i < nw && (w[i][2] >> 8 != 4 || w[i][0] * (unsigned long long)len + w[i][1] <= k * 15)) { if (w[i][2] >> 8 == 4) { YMPSG_Write(&psg, w[i][2]); i++; break; } i++; }
             YMPSG_Clock(&psg); at = YMPSG_GetOutput(&psg); sum += at; k++; }
-        out[s][2] = sum / 67.2 * 1840;
+        out[s][2] = sum / 67.2 * 1840 * FM_GAIN / 14;
     }
     ours(0, 3); ours(1, 5);
     f = fopen(v[3], "wb"); fwrite(out, 24, n, f); fclose(f); return 0;

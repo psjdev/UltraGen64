@@ -308,7 +308,7 @@ static struct { u16 period[4]; u8 vol[4], latch, noise; s32 left[4]; u8 out[4], 
 static s32 psgbuf[SND_MAX + 2] PLACE(psg) __attribute__((aligned(16))); static s32 psg_t; static s32 psg_amp[4];     // time in master clocks from sample 0; may be a little before it
 // The chip's own steps as Nuked-PSG has them: about two decibels at first, more and more below that. Against the FM as loud as in
 // Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
-static const s16 vol[16] = { 1840, 1420, 1144, 892, 703, 534, 421, 320, 243, 177, 132, 94, 63, 35, 17, 0 };
+static const s16 vol[16] = { 2629, 2029, 1634, 1274, 1004, 763, 601, 457, 347, 253, 189, 134, 90, 50, 24, 0 };
 static u8 psg_heard;            // there is something in psgbuf
 static inline void step(s32 t, s32 d) {         // the level changes by d at t
     if (t < 0) t = 0; u32 i = t / MCLK_SAMPLE, f = t % MCLK_SAMPLE; if (i >= SND_MAX) return;
