@@ -146,8 +146,9 @@ static int columns(const frame_t *f, int b, int l, where_t *w) {
 static seen_t seen[MAXSEEN]; static int nseen, sees;       // for mid.c, in pictures where it has something to look for
 #define SEEN(...) do { if (sees && nseen < MAXSEEN) seen[nseen++] = (seen_t){ __VA_ARGS__ }; } while (0)
 static void plane(const frame_t *f, int b, where_t *w) {
-    int H = f->height, lx = -1, hf = -1, cols = 0; row_t *r = 0; u32 lnt = ~0u;
-    for (int l = 0; l < H;) {
+    int H = f->height, lx = -1, hf = -1, cols = 0, next = 0; row_t *r = 0; u32 lnt = ~0u;
+    for (int l = 0; l < H;) {        // next: where the next stretch of lines begins (frame_t's more)
+        while (next <= l) next += f->more[next] + 1;
         const line_t *t = &f->line[l]; int vs = b ? t->vs_b : t->vs_a, hs = b ? t->hs_b : t->hs_a;
         // nothing of plane A shows on a line full of window
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 * 8 >= (t->flags & LF_H40 ? 320 : 256))) { w[l].a = PhysicalAddr(arena); l++; continue; }
@@ -162,7 +163,12 @@ static void plane(const frame_t *f, int b, where_t *w) {
         u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
         if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
-        w[l++].a = r->at + (vs & 7) * r->pitch + x;
+        u32 at = r->at + (vs & 7) * r->pitch + x; w[l++].a = at;
+        // the lines below it in the same row of cells, as long as they are scrolled alike: 64 bits at a time
+        typedef u64 __attribute__((may_alias)) four; const four *q = (const four *)t; const u64 here = b ? 0xffff0000ffffull : 0xffff0000ffff0000ull, one = b ? 1 : 0x10000, what = 0xff00ffffff000000ull; u32 pitch = r->pitch;
+        int k = ~vs & 7, n = next - l; if (t->flags & LF_COLS) continue;
+        if (n) { if (n > k) n = k; k -= n; q += 2 * n; while (n--) w[l++].a = at += pitch; if (l < next) continue; }
+        for (; k && l < H && !(((q[2] ^ (q[0] + one)) & here) | ((q[3] ^ q[1]) & what)); k--, q += 2) w[l++].a = at += pitch;
     }
 }
 // ---- sprites ----
@@ -217,7 +223,7 @@ void draw_frame(const frame_t *f, u8 *out) {
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
     u64 dirty = mid_all(); if (tall != !!f->interlace) { tall = !tall; rows_drop(); dirty = ~0ull; }
     rows_check(dirty);
-    int any = 0; for (int l = 0; l < H; l++) if (f->line[l].win1 > f->line[l].win0 && f->line[l].flags & LF_ON) { any = 1; break; }
+    int any = f->any_win;
     vseg_t *w = base, *list = any ? segs : base; for (int l = 0; l < H; l++) CLAIM(&w[l]);     // without a window the lines' places are the list for the RSP already
 restart:
     nstrip = 0; nwant = 0; full = 0; nseen = 0; sees = mid_any(); top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
@@ -275,7 +281,13 @@ restart:
     if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
     // the lines
     vseg_t *g = list; u32 spr = PhysicalAddr(slayer);
-    for (int l = 0; l < H; l++, spr += ROWLEN) {
+    if (!any && f->all_on == f->any_on && f->all_on & LF_ON) {         // all lines alike: their places are there already (list is base)
+        int fl = SEG_ANY | SEG_LAST | (f->all_on & LF_SH ? SEG_SH : 0) | (f->all_on & LF_LEFT ? SEG_LEFT : 0); nseg = cut;
+        for (int l = 0; l < H; l += 8, spr += 8 * ROWLEN) {
+            u32 what = (u32)(fl | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0)) << 8 | l, s = spr;
+            for (vseg_t *e = g + 8; g < e; g++, what++, s += ROWLEN) ((u32 *)g)[2] = what, g->spr = s;
+        }
+    } else for (int l = 0; l < H; l++, spr += ROWLEN) {
         if (l == cut) nseg = g - list;
         const line_t *t = &f->line[l]; int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
         u32 a = w[l].a, b = w[l].b; if (any) FRESH(g);

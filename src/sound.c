@@ -309,9 +309,10 @@ static s32 psgbuf[SND_MAX + 2] PLACE(psg) __attribute__((aligned(16))); static s
 // The chip's own steps as Nuked-PSG has them: about two decibels at first, more and more below that. Against the FM as loud as in
 // Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
 static const s16 vol[16] = { 1840, 1420, 1144, 892, 703, 534, 421, 320, 243, 177, 132, 94, 63, 35, 17, 0 };
+static u8 psg_heard;            // there is something in psgbuf
 static inline void step(s32 t, s32 d) {         // the level changes by d at t
     if (t < 0) t = 0; u32 i = t / MCLK_SAMPLE, f = t % MCLK_SAMPLE; if (i >= SND_MAX) return;
-    s32 b = d * (s32)f / MCLK_SAMPLE; psgbuf[i] += d - b; psgbuf[i + 1] += b;
+    s32 b = d * (s32)f / MCLK_SAMPLE; psgbuf[i] += d - b; psgbuf[i + 1] += b; psg_heard = 1;
 }
 #define TICK 240                                // the PSG counts at the Z80 clock / 16
 static void psg_level(int c, s32 t) { s32 a = psg.out[c] ? vol[psg.vol[c]] >> (psg.out[c] - 1) : 0; if (a != psg_amp[c]) { step(t, a - psg_amp[c]); psg_amp[c] = a; } }
@@ -331,7 +332,7 @@ static void psg_run(s32 t) {
         }
         if (c < 3 && l <= n) {                  // a tone: every edge by itself, the place of the next one by adding
             s32 at = psg_t + l * TICK, a = vol[psg.vol[c]], o = psg.out[c], amp = psg_amp[c], k = (n - l) / p + 1;
-            u32 i = 0, f = 0, di = p * TICK / MCLK_SAMPLE, df = p * TICK % MCLK_SAMPLE;
+            psg_heard = 1; u32 i = 0, f = 0, di = p * TICK / MCLK_SAMPLE, df = p * TICK % MCLK_SAMPLE;
             l += k * p; psg.left[c] = l - n;
             for (; k && at < 0; k--, at += p * TICK) { o ^= 1; s32 d = (o ? a : 0) - amp; amp += d; psgbuf[0] += d; }
             if (k) i = at / MCLK_SAMPLE, f = at % MCLK_SAMPLE;
@@ -373,8 +374,20 @@ static s32 psg_sum;
 static void psg_out(int n) {       // and the DAC's last value from dac_at on; psgbuf is left empty for the next frame
     s32 s = psg_sum, *q = psgbuf; s16 *o = fm_stream; int i = 0; u32 d = (u32)(u16)dac_v << 16;
     for (; i < n && (i < dac_at || i & 3); i++, o += 2) { s += *q; *q++ = 0; o[1] = s; if (i >= dac_at) o[0] = dac_v; }
+#ifdef N64
+    if (!psg_heard) {               // (nothing of psgbuf is even read)
+        u32 v = d | (s & 0xffff); u64 vv = (u64)v << 32 | v; typedef u64 __attribute__((may_alias)) two;
+        for (; i + 4 <= n; i += 4, o += 8) { CLAIM(o); ((two *)o)[0] = ((two *)o)[1] = vv; }
+        for (; i < n; i++, o += 2) o[0] = dac_v, o[1] = s;
+        return;
+    }
+#endif
+    psg_heard = 0;
     for (; i + 4 <= n; i += 4, o += 8, q += 4) {
         CLAIM(o);
+#ifdef N64
+        typedef u64 __attribute__((may_alias)) two; if (!(((two *)q)[0] | ((two *)q)[1])) { u32 v = d | (s & 0xffff); ((two *)o)[0] = ((two *)o)[1] = (u64)v << 32 | v; continue; }       // no edge in these four
+#endif
         #define ONE(k) s += q[k]; q[k] = 0; BOTH(o + 2 * k, s);
         ONE(0) ONE(1) ONE(2) ONE(3)
     }
@@ -395,7 +408,7 @@ int snd_frame_end(void) {
 }
 // on to the next frame; the set just closed stays as it is until the one after
 void snd_frame_next(int n) {
-    for (int i = 0; i < 3; i++) psgbuf[i] = psgbuf[n + i], psgbuf[n + i] = 0;       // steps and their rests may lie past the end; psg_out() has emptied the others
+    for (int i = 0; i < 3; i++) { psgbuf[i] = psgbuf[n + i]; psgbuf[n + i] = 0; if (psgbuf[i]) psg_heard = 1; }       // steps and their rests may lie past the end; psg_out() has emptied the others
     psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE + more - n * MCLK_SAMPLE; more = slope = 0; most = (LINES * MCLK_LINE + frac) / MCLK_SAMPLE;
     cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
     if (full_on) catch_up();
