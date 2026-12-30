@@ -36,19 +36,18 @@ typedef struct { s16 y, x; u8 w, h; u16 attr; u8 group; } spr_t;      // size in
 
 typedef struct {
     line_t line[MAXH] __attribute__((aligned(16)));
-    planes_t set[8]; int nsets;
-    // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
-    u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
-    u16 cols[MAXH][40]; int ncols;
-    spr_t spr[MAXSPR + 80]; int nspr;
-    // the sprite list changes in the middle of some pictures: from which line to which each of them holds
-    struct { s16 from, to; } group[MAXGROUP]; int ngroups;
-    int height, h40, any_sh;
+    planes_t set[8]; int nsets, height, h40, any_sh, nspr, ngroups, ncols;     // (what each line asks for lies together: at the end, some of it shared cache places with vdp)
     // Double height: patterns have 16 lines, of which a picture shows every second one. Everything is noted as if
     // there were 2048 patterns of 8 lines, the lower lines of each pair being the second 1024: a plane's line has
     // that in bit 15, a sprite in bit 10 of its attributes. 2 more if it is the lower lines' picture.
     int interlace;
     int field;          // which half of an interlaced picture: 0 not interlaced, 1 the upper lines, 2 the lower
+    // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
+    u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
+    u16 cols[MAXH][40];
+    spr_t spr[MAXSPR + 80];
+    // the sprite list changes in the middle of some pictures: from which line to which each of them holds
+    struct { s16 from, to; } group[MAXGROUP];
 } frame_t;
 
 typedef struct {
@@ -68,6 +67,9 @@ typedef struct {
 } vdp_t;
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
+// what changes in it while the picture is shown (mid.c)
+extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void);
+#define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
 #define PLACE(x) __attribute__((section(".bss.place." #x)))
@@ -128,6 +130,9 @@ void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v)
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
+typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells
+#define MAXSEEN (2 * MAXH + 40)
+u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 

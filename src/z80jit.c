@@ -460,6 +460,9 @@ void *z_translate(u32 pc) {
         need[k] = z_exact ? fALL : live; live = (t[k].kind == K_COND ? live : live & ~t[k].sets) | t[k].uses;
         if (t[k].check) live = fALL;
     }
+    // z80_entry.S runs in every round of a loop that asks the sound chip: no code goes where it lies in the instruction cache
+    const u32 taken = 780; u32 into = ((u32)cp - (u32)z_enter) & 0x3fff;
+    if (into < taken) cp += (taken - into + 3) / 4; else if (into > 0x4000 - 384) cp += (0x4000 - into + taken + 3) / 4;
     u32 *start = cp; int idle = l->kind == K_COND || l->kind == K_END ? waits(t, n) : 0; nlater = 0;
     int first = total - (l->kind == K_STEPEND ? 0 : l->cyc);     // the last one has to start with clocks left
     u32 *last = 0, *miss = 0;

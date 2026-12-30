@@ -69,15 +69,16 @@ _start:
     lw s0, VP_VRAM(zero)
     lw s1, VP_COPY(zero)
     lw t1, VP_DIRTY(zero)       # pages 0-31, bit 31 first
+    lw t5, VP_CLEAN(zero)
     li t3, 0                    # which buffer
     li t4, 1024-1
     li s2, 2
 copy_word:
-    beqz t1, copy_none
     li t2, 32
 copy_page:
     bgez t1, 1f
-    sll t1, 1
+    move t6, t5
+    li t6, 1024
     WAIT_FULL t0
     mtc0 t3, COP0_DMA_SPADDR
     mtc0 s0, COP0_DMA_RAMADDR
@@ -87,16 +88,11 @@ copy_page:
     mtc0 s1, COP0_DMA_RAMADDR
     mtc0 t4, COP0_DMA_WRITE
     xori t3, 0x400
-1:  addiu s0, 1024
+1:  addu s0, t6
+    sll t1, 1
     addiu t2, -1
     bnez t2, copy_page
     addiu s1, 1024
-    b copy_next
-copy_none:
-    li t2, -0x8000
-    subu s0, t2
-    subu s1, t2
-copy_next:
     addiu s2, -1
     bnez s2, copy_word
     lw t1, VP_DIRTY+4(zero)

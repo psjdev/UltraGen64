@@ -14,7 +14,8 @@
 #define VP_DIRTY  0xE88     /* 64 bits, one per KB that changed */
 #define VP_STRIPS 0xE90     /* list and count */
 #define VP_NSTRIP 0xE94
-                            /* 0xE98: 8 bytes unused */
+#define VP_CLEAN  0xE98     /* how far a KB that didn't change is passed over in the video memory: 1024, or 0 if it has only the others */
+                            /* 0xE9C: 4 bytes unused */
 #define VP_SMASK  0xEA0     /* which strips of 8 lines have sprites, bit 0 on top */
 #define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of 336 */
 #define VP_SEGS   0xEA8

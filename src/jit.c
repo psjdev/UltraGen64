@@ -32,7 +32,7 @@ extern void jit_s_sb(void), jit_s_sh(void), jit_s_sw(void);
 extern u8 jit_vec_tlb[], jit_vec_tlb_end[], jit_vec_gen[], jit_vec_gen_end[], jit_vec_page[], jit_vec_page_end[], jit_vec_gen_page[], jit_vec_gen_page_end[];
 
 u32 jit_code_lo, jit_code_hi;
-struct jit_ent jit_table[0x4000] __attribute__((aligned(16)));
+struct jit_ent jit_table[0x4000] PLACE(table) __attribute__((aligned(16)));
 typedef struct block {
     u32 pc; union { void *code; u32 *start; }; struct block *next, *more; int mark;
     u32 len : 12, first : 16, redo : 1, idle : 1, through : 1, gone : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
@@ -1660,7 +1660,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
         if (pc & 1) { cpu68k.cycles -= step68k(); return; }
         u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
-        if ((to - pc > 10 || op >> 12 == 6) && (jit_table[to >> 1 & 0x3fff].pc == to || !cold(to))) return;
+        if ((to - pc > 10 || op >> 12 == 6) && (JIT_ENT(to).pc == to || !cold(to))) return;
         pc = to;
     }
 }
@@ -1677,7 +1677,7 @@ void *jit_do_link(u32 *site) {
 void *jit_lookup(u32 pc) {
     pc &= ~1;
     void *c = get(pc);
-    if (c != jit_leave_nopc) { struct jit_ent *e = &jit_table[pc >> 1 & 0x3fff]; e->pc = pc; e->code = c; }
+    if (c != jit_leave_nopc) { struct jit_ent *e = &JIT_ENT(pc); e->pc = pc; e->code = c; }
     return c;
 }
 // a RAM block whose source changed
@@ -1688,7 +1688,7 @@ static void go(u32 *from, void *to) { from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ff
 // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
 static void ask_again(block_t *q) {
     block_t **p = &hash[q->pc >> 1 & (HASH - 1)]; while (*p && *p != q) p = &(*p)->next; if (*p) *p = q->next;
-    jit_table[q->pc >> 1 & 0x3fff].pc = 1; q->more = 0;
+    JIT_ENT(q->pc).pc = 1; q->more = 0;
     u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_jump); nop(); cp = save; flush_icache(q->start, 16);
 }
 // b: the part it lies in may be cleared while another block is made
@@ -1696,7 +1696,7 @@ static void ask_again(block_t *q) {
 static void make_again(block_t **h) {       // h: where the hash has it
     block_t *b = *h; u32 *age = &AGE(b), was = *age, pc = b->pc; *h = b->next; b->gone = 1;
     for (block_t *q = b->more, *nx; q; q = nx) nx = q->more, ask_again(q);
-    void *nc = compile(pc)->code; if (was == *age) { go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1; }
+    void *nc = compile(pc)->code; if (was == *age) { go(b->code, nc); JIT_ENT(pc).pc = 1; }
 }
 void jit_drop(u32 pc) {
     block_t **h = &hash[pc >> 1 & (HASH - 1)], *b, *last; int n = 1;
@@ -1728,12 +1728,12 @@ void jit_drop(u32 pc) {
         else {
             int c = pc >> 1 & 255; if (churn_pc[c] != (pc & ~1)) churn_pc[c] = pc & ~1, churn[c] = 0;
             if (churn[c] < 3) churn[c]++;
-            if (churn[c] == 3 && !(pc & 1)) { *h = b->next; go(b->code, last->miss); jit_table[pc >> 1 & 0x3fff].pc = 1; return; }
+            if (churn[c] == 3 && !(pc & 1)) { *h = b->next; go(b->code, last->miss); JIT_ENT(pc).pc = 1; return; }
         }
     }
     *h = b->next; void *nc = compile(pc)->code;     // the old code now always goes to the new block
     if (was != *age) return;
-    go(b->code, nc); jit_table[pc >> 1 & 0x3fff].pc = 1;
+    go(b->code, nc); JIT_ENT(pc).pc = 1;
 }
 // ---- the busiest stretches, side by side ----
 // Stretches lie in the order in which they were met. Two that take turns and share a place in the instruction cache read each
@@ -1840,7 +1840,7 @@ int jit_pack(void) {
         block_t *b = h[i].b; if (!b->len) { block_t *o = block_at(home_of((u32 *)now[i]->src)); for (block_t **p = &o->more; *p; p = &(*p)->more) if (*p == b) { *p = now[i]; break; } }
     }
     for (int i = 0; i < m; i++) {
-        block_t *b = h[i].b; go(b->start, now[i]->start); jit_table[b->pc >> 1 & 0x3fff].pc = 1; b->next = b->more = 0;
+        block_t *b = h[i].b; go(b->start, now[i]->start); JIT_ENT(b->pc).pc = 1; b->next = b->more = 0;
         if (b->len && !b->src) for (block_t *q = now[i]->more; q; q = q->more) if (!q->len) { q->src = (u16 *)moved_to((u32)q->src); q->miss[0] = 2u << 26 | ((u32)q->src >> 2 & 0x3ffffff); flush_icache(q->miss, 4); }
     }
     for (int k = 0; k < STOPS; k++) stops[k].pc = 1;
@@ -1954,7 +1954,7 @@ static void clear_part(int p) {
         nx = l->next; l->next = link_free; link_free = l;
     }
     for (block_t *b = &blocks[a->first], *e = &blocks[a->n]; b < e; b++) {
-        struct jit_ent *t = &jit_table[b->pc >> 1 & 0x3fff]; if (IN_PART(t->code, p)) t->pc = 1;
+        struct jit_ent *t = &JIT_ENT(b->pc); if (IN_PART(t->code, p)) t->pc = 1;
         block_t **h = &hash[b->pc >> 1 & (HASH - 1)], *c = b->more, *v, *nx; while (*h && *h != b) h = &(*h)->next;
         if (!*h && !b->len) continue;           // (replaced, and whose middle it jumped into may be gone too)
         if (*h && !b->len) *h = b->next;
@@ -2218,7 +2218,7 @@ void jit_go(void) {
             if (!(b && b->len ? run_part(b, 0, marks[-b->mark] & 0x7fff, 0, cpu68k.pc) : go_on(cpu68k.pc))) jit_interp_c();
             continue;
         }
-        struct jit_ent *e = &jit_table[cpu68k.pc >> 1 & 0x3fff];
+        struct jit_ent *e = &JIT_ENT(cpu68k.pc);
         if (e->pc != cpu68k.pc && cold(cpu68k.pc)) { if (!go_on(cpu68k.pc)) run_cold(); continue; }
         jit_enter(e->pc == cpu68k.pc ? e->code : jit_lookup(cpu68k.pc));
     }
