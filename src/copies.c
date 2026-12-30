@@ -20,12 +20,12 @@ static const copy_t *copy; static u8 kind, latch[128], bank, size, shown; static
 
 static u32 lift(void) { return kind == BOOT ? 0x2000 : 0x8000; }      // how much of the ROM is covered at address 0
 // The ROM's start changes places with another part, or comes back. The translated code of these 512 KB is made again.
-static __attribute__((cold, noinline)) void cover(u32 from) {
+static __attribute__((noinline)) void cover(u32 from) {
     for (u32 i = 0; i < lift(); i += 4096) { u8 *at = md_rom_at(md.rom + i); memcpy(at, from ? md.rom + from + i : under + i, 4096); }
     const u8 *w = md.win[0]; md_window(0, 0); md_window(0, w); if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; }
 }
 // Two parts of the ROM change places for good: the first of them is where a menu's game was
-static __attribute__((cold, noinline)) void trade(u32 at, u32 n) {
+static __attribute__((noinline)) void trade(u32 at, u32 n) {
     u8 *b = malloc(4096); if (!b || !at || at + n > md.rom_size) { free(b); return; }
     for (u32 i = 0; i < n; i += 4096) { u8 *p = md_rom_at(md.rom + i), *q = md_rom_at(md.rom + at + i); memcpy(b, p, 4096); memcpy(p, q, 4096); memcpy(q, b, 4096); }
     free(b);
@@ -33,7 +33,7 @@ static __attribute__((cold, noinline)) void trade(u32 at, u32 n) {
 // The header's checksum, where only that is wrong: many games add up their ROM and stop when it doesn't fit. 0x100 off is
 // one changed byte; 4A20 was written there by some tool, into many games. Any other wrong sum stays: those who change a game
 // often make it expect one.
-static __attribute__((cold, noinline)) void mend(void) {
+static __attribute__((noinline)) void mend(void) {
     u32 end = mdcart_end(md.rom) + 1, s = 0; if (md.rom_size > 0x200000 || end > md.rom_size || end < 0x400 || end & 3) return;
     for (const u32 *p = (const u32 *)(md.rom + 0x200), *e = (const u32 *)(md.rom + end); p < e; p++) {
         u32 v = *p;
@@ -61,12 +61,12 @@ void copy_reset(void) {
     memset(latch, 0, sizeof latch); bank = 0; if (kind < SWAP) return;
     if (kind == BOOT) { shown = 1; cover(BOOT_AT); } else if (shown) shown = 0, cover(0);
 }
-__attribute__((cold)) u32 copy_r8(u32 a) {
+u32 copy_r8(u32 a) {
     if (kind == ANSWERS) for (int k = 0; k < 2; k++) if (copy->says[k].at == a) return copy->says[k].v;
     if (kind == LATCH && a >> 8 == 0xa130) return a & 1 ? latch[a >> 1 & 127] >> 1 : 0;
     return 0xff;
 }
-__attribute__((cold)) void copy_w8(u32 a, u32 v) {
+void copy_w8(u32 a, u32 v) {
     if (kind == LATCH && a >> 8 == 0xa130 && a & 1) latch[a >> 1 & 127] = v;
     else if (kind == SWAP && a == SWAP_AT && (v & 1) != shown) { shown = v & 1; cover(shown ? 0x8000 : 0); }
     else if (kind == BOOT) {      // 402000: how many 128 KB, 404000 and 400000: from which on, and go
