@@ -116,6 +116,7 @@ void mdcart_reset(void) {
     for (int w = 0; w < 8; w++) {
         bank_now[w] = w; const u8 *p = bank_at(w);
         if (md.sram_end > md.sram_start && w >= (int)(md.sram_start >> 19) && w <= (int)(md.sram_end >> 19) && w << 19 >= (int)md.rom_size) p = 0;
+        if (w >= 4 && md.rom_size <= 0x200000 && NAME("SONIC & KNUCKLES")) p = 0;                     // the slot on top is empty
         if ((wire == EA || wire == SEGA || wire == ACC16) && w >= 4) p = 0; if (wire == CODE && w == 7) p = 0;
         md.win[w] = (const u8 *)1; window(w, p);
     }
