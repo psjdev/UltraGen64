@@ -138,7 +138,7 @@ u32 bus_r8(u32 a) {
     if ((a & 0xffff00) == 0xa11100) { z80_sync(now_mclk());
         // only one bit is driven; the others show the word fetched last (Double Dragon waits with tst.b, Onslaught looks at bit 9)
         u32 v = last_word(); return a & 1 ? v & 0xff : (v >> 8 & 0xfe) | !(md.z80_bus && !md.z80_reset); }
-    return 0xff;
+    return copy_r8(a);
 }
 #ifdef N64
 #define BE16(p) (*(const u16 *)(p))
@@ -188,6 +188,7 @@ void bus_w8(u32 a, u32 v) {
         z80_sync(now_mclk()); int r = !(v & 1); if (r && !md.z80_reset) { z80_reset(); fm_write(now_mclk(), -1, 0); } md.z80_reset = r; return;
     }
     if (a == 0xa130f1) { if (md.sram) sram_show(v & 1); } else if (a > 0xa130f1 && a < 0xa13100 && a & 1) { mdcart_banks(a, v); bank_point(); if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; } }
+    else copy_w8(a, v);
 }
 void bus_w16(u32 a, u32 v) {
     a &= 0xfffffe;

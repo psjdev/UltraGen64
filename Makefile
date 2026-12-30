@@ -21,18 +21,19 @@ $(BUILD_DIR)/t_jit.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
 RCP = $(BUILD_DIR)/src/rcp.o $(BUILD_DIR)/src/rsp_fm.o $(BUILD_DIR)/src/draw.o $(BUILD_DIR)/src/rsp_vdp.o
 KEEP = 5 6 7 8 9 10 11 12 13 14 15 24 25
 $(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) $(patsubst %,'-ffixed-$$%',13 14 15 16 17 18 19 20 21 22 23 24 25) -fno-shrink-wrap-separate -fno-optimize-sibling-calls
-MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/mid.c src/md.c src/wait.c src/cart.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
+MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/mid.c src/md.c src/wait.c src/cart.c src/copies.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
-# crash.o comes behind the libraries: before them, what it needs from them would change the order of their functions
+# crash.o and copies.o come behind the libraries: before them, what they need from them would change the order of their functions,
+# and their variables would push the others to new places in the data cache
 CRASH = $(BUILD_DIR)/crash.made
-$(CRASH): $(BUILD_DIR)/src/crash.o ; touch $@
-ultragen64.z64 report.z64 genprof.z64 crashtest.z64 debug.z64: N64_LDFLAGS += $(BUILD_DIR)/src/crash.o --wrap __onCriticalException --wrap __onSyscallException
-$(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
-$(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
-$(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
-$(BUILD_DIR)/crashtest.elf: $(BUILD_DIR)/src/crashtest.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(CRASH): $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o ; touch $@
+ultragen64.z64 report.z64 genprof.z64 crashtest.z64 debug.z64: N64_LDFLAGS += $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o --wrap __onCriticalException --wrap __onSyscallException
+$(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
+$(BUILD_DIR)/crashtest.elf: $(BUILD_DIR)/src/crashtest.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 # with meters on the screen, see src/debug.c: some files are built again for it, and it stands around some functions of the others
 DEBUGGED = main lines z80jit jit jit_entry
 WRAPPED = z80_run bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init
@@ -42,7 +43,7 @@ $(BUILD_DIR)/debug/src/%.o: src/%.c
 $(BUILD_DIR)/debug/src/%.o: src/%.S
 	@mkdir -p $(dir $@)
 	$(CC) -c $(ASFLAGS) -Wa,--defsym,DEBUG=1 -o $@ $<
-$(BUILD_DIR)/debug.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(foreach f,src/main $(filter-out src/fmref src/render_ref,$(basename $(MACHINE))),$(if $(filter $(DEBUGGED),$(notdir $f)),debug/)$f)) $(RCP) $(BUILD_DIR)/src/debug.o $(CRASH)
+$(BUILD_DIR)/debug.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(foreach f,src/main $(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE))),$(if $(filter $(DEBUGGED),$(notdir $f)),debug/)$f)) $(RCP) $(BUILD_DIR)/src/debug.o $(CRASH)
 $(BUILD_DIR)/debug.elf: LDFLAGS += $(patsubst %,--wrap=%,$(WRAPPED))
 debug.z64: N64_ROM_TITLE = "UltraGen64 debug"
 debug.z64: N64_ROM_SAVETYPE = sram256k

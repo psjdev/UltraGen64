@@ -106,6 +106,7 @@ void mdcart_init(void) {
     if (!wire && !want) md.sram = 0;
     cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
     cart_loud = want && md.sram ? md.sram_end + 1 : 0x400000; if (wire && cart_loud < 0x400000) cart_loud = 0x400000;
+    if (copy_init()) cart_loud = 0xa00000;
     // hidden behind ROM until the game asks, unless there is no ROM
     md.sram_show0 = want && (md.sram_start > file_end || SERIAL("T-172026") || SERIAL("T-172116")) && !NAME("SONIC THE HEDGEHOG 3");
     if (want && md.sram_start < md.rom_size && md.sram_start < 0x400000) md.covered = malloc(md.sram_end - md.sram_start + 1);
@@ -115,7 +116,9 @@ void mdcart_reset(void) {
     for (int w = 0; w < 8; w++) {
         bank_now[w] = w; const u8 *p = bank_at(w);
         if (md.sram_end > md.sram_start && w >= (int)(md.sram_start >> 19) && w <= (int)(md.sram_end >> 19) && w << 19 >= (int)md.rom_size) p = 0;
+        if (w >= 4 && md.rom_size <= 0x200000 && NAME("SONIC & KNUCKLES")) p = 0;                     // the slot on top is empty
         if ((wire == EA || wire == SEGA || wire == ACC16) && w >= 4) p = 0; if (wire == CODE && w == 7) p = 0;
         md.win[w] = (const u8 *)1; window(w, p);
     }
+    copy_reset();
 }

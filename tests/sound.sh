@@ -19,7 +19,7 @@ if [ ! -f "$CORE" ]; then       # a line at the head of four functions notes eac
     sed -i -e 's/^#include "shared.h"/&\n#include "note.h"/' -e '/^void psg_write(/{n;s/{/{ note(clocks, 4, data);/}' $S/psg.c
     make -C $C -f Makefile.libretro -j4 > $X/build.log 2>&1 || { tail $X/build.log; rm -f "$CORE"; exit 1; }
 fi
-M=$(echo src/{m68k,z80,vdp,mid,md,wait,cart,sound,fmref,render_ref}.c); CC=${CC:-gcc}
+M=$(echo src/{m68k,z80,vdp,mid,md,wait,cart,copies,sound,fmref,render_ref}.c); CC=${CC:-gcc}
 $CC -O2 -w tests/host.c tests/sound/log.c $M -lm -Wl,--wrap=fm_write,--wrap=psg_write,--wrap=snd_frame_next -o $T/host & A=$!
 $CC -O2 -w -I$X/Nuked-OPN2 -I$X/Nuked-PSG tests/sound/replay.c src/sound.c src/fmref.c $X/Nuked-OPN2/ym3438.c $X/Nuked-PSG/ympsg.c -lm -o $T/replay & B=$!
 $CC -O2 -w -I$C/libretro/libretro-common/include tests/gpgx_run.c -ldl -o $T/gx & wait $A && wait $B && wait $! || exit 1
