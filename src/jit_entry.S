@@ -820,6 +820,7 @@ jit_s_sw:
 # the word a0 into the video memory, as word() and queue_put() do it (fast.c, vdp_queue.h), if nothing special is with it: the
 # address even and set for that, no fill or copy going on, and no table there that something is kept of. v0 = 0: nothing is done.
 # Changes AT v0 v1 a0 ra, and fp if the 68000 has to wait.
+    .weak copying, sat_base, in_display, hs_base, queue, queue_at, queue_end, queue_wide, queue_slot, queue_slots, queue_line, vram, vram_dirty
 vram_put:
     lui AT, %hi(vdp)
     addiu AT, AT, %lo(vdp)

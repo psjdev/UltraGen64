@@ -414,7 +414,7 @@ rompak_get_header
 middle
 mdcart_init
 inspector
-jit_init
+bulk_find
 @12544
 snd_frame_next
 waited
@@ -429,10 +429,10 @@ sat_write
 @672
 jit_go
 wait_c
-bulk_find
+jit_init
 dma_fill
 pi_poll
-same_state
+vary_word
 @6368
 jit_idle_c
 __display_callback
@@ -490,7 +490,7 @@ lseek
 kcond_wait
 joypad_init
 joypad_accessory_polled
-vary_word
+rsp_read_data
 @1056
 color
 joybus_exec
@@ -525,7 +525,7 @@ rsp_wait
 rompak_walk
 rd
 quiet
-rsp_read_data
+rsp_read_code
 @12576
 note
 md_init
@@ -534,6 +534,7 @@ joybus_identify_async
 jit_look_around
 jit_hide
 __debug_backtrace
+same_state
 put8
 mdcart_r8
 md_late
@@ -552,7 +553,6 @@ __kcond_broadcast_isr
 __console_render
 __clip_blit
 __CART_handler
-rsp_read_code
 reseed_from_entropy
 rd16
 md_rom_at
@@ -592,7 +592,6 @@ extent
 debug_assert_func_f
 const_ea
 compare
-free_uncached
 @12704
 run_cold
 addx
@@ -678,6 +677,7 @@ _flush_cache
 __thlist_add
 __rsp_run_async
 __retarget_lock_acquire_recursive
+free_uncached
 exception_reset_time
 emux_write
 draw_sync
