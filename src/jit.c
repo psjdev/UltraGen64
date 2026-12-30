@@ -2010,7 +2010,7 @@ static int wait_masked(u32 pc, u32 vb) {
     if (md.held) return 1;
     u32 h = jit_x[11], now = vb - cpu68k.cycles, next = vdp.hc_line + vdp.hc;
     while (next <= h && now >= LINE_AT(next)) vdp.hint = 1, vdp.hc = vdp.reg[10], vdp.hc_line = next + 1, next += 1 + vdp.reg[10];
-    cpu68k.irq = vdp_irq(); u32 end = vdp.reg[0] & 0x10 && next <= h && LINE_AT(next) < vb ? LINE_AT(next) : vb; cpu68k.cycles -= vb - end; md.slice_end = end;
+    cpu68k.irq = vdp.vint && vdp.reg[1] & 0x20 ? 6 : vdp.hint && vdp.reg[0] & 0x10 ? 4 : 0; u32 end = vdp.reg[0] & 0x10 && next <= h && LINE_AT(next) < vb ? LINE_AT(next) : vb; cpu68k.cycles -= vb - end; md.slice_end = end;
     return gone || cpu68k.cycles <= 0 || cpu68k.irq > cpu68k.imask;
 }
 // at such a place: 1 if the 68000 isn't there any more
