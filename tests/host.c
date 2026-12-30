@@ -35,7 +35,8 @@ int main(int c, char **v) {
         u8 *r = calloc(1, 0x800000); n -= 512; for (int i = 0; i < n; i++) r[i] = rom[512 + (i & ~16383) + ((i & 16383) >> 1) + (i & 1 ? 0 : 8192)]; free(rom); rom = r;
     }
     int frames = atoi(v[2]), every = c > 4 ? atoi(v[4]) : 60; char *in = c > 5 ? v[5] : 0; char nm[300];
-    memset(sr, 0xff, 65536); frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
+    memset(sr, 0xff, 65536); if (getenv("SAVE") && (f = fopen(getenv("SAVE"), "rb"))) { fread(sr, 1, 65536, f); fclose(f); }      // SAVE=file: battery memory, read and written
+    frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
     if (getenv("PADS")) { char *q = getenv("PADS"); for (int i = 0; i < 4 && *q; i++) { md.pad[i] = strtoul(q, &q, 16); if (*q == ',') q++; } }
     sprintf(nm, "%s.wav.raw", v[3]); FILE *a = fopen(nm, "wb"); static s16 snd[2400];
     for (int i = 0; i < frames; i++) {
@@ -62,5 +63,6 @@ int main(int c, char **v) {
     }
     if (getenv("HASH")) printf("RAM %08x\n", hash(ramb, 2560, 0));
     if (waits) fprintf(stderr, "waits %u %u, %u of %u clocks\n", looked, found, turns, frames * 128000);
+    if (getenv("SAVE") && md.sram && (f = fopen(getenv("SAVE"), "wb"))) { fwrite(sr, 1, md.save_bytes ? md.save_bytes : 65536, f); fclose(f); }
     fclose(a); return 0;
 }

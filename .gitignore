@@ -15,6 +15,7 @@ build/
 !tests/sprites/empty.bin
 !tests/sprites/zero.bin
 !tests/sprites/clear.bin
+!tests/sprites/banks.bin
 
 # notes and settings of coding assistants stay on your own machine
 CLAUDE.md
