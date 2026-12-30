@@ -1,9 +1,9 @@
 {
-  "commit": "c739e0c6681ce883d62c125bcaaef81e5499092c",
+  "commit": "4636ee5e3df3398058a77c0a62282a1ed36090ed",
   "compiler": "mips64-elf-gcc (GCC) 16.2.0 in /opt/libdragon",
   "roms": {
-    "ultragen64.z64": "1921a5e16da232773c457fb680a8913e5d3ede0af9c7c11dd5b5ccf3e04a29a2",
-    "genprof.z64": "94c6c50e98f5773631929847f71036eee23ed810c9bc4111c0375139c4cbaee3",
-    "genbench60-n64.z64": "0194316574b3c8ed2f45c8e43c228ed1f895b02d77be9c7d27f776b136899505"
+    "ultragen64.z64": "76e55f95a00cf8d7648fbe7d16759b1a6762bce0254c925eb129067bedf3a757",
+    "genprof.z64": "a5fc15b71920b1112b13aa1747d4695af23e6d5099636ff7ffc5c5d51755aa09",
+    "genbench60-n64.z64": "d2b6177b0892a29e65ee285acd37a1d9f10d720f632074146a0d9083b755f600"
   }
 }
