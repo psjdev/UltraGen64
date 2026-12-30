@@ -41,6 +41,13 @@ GitHub runs the first and the last for every pull request and builds the ROM. `t
 
 GENBENCH60 brings its own tools: a self-check that compares the chips' answers with a Genesis's, a long run that keeps the first error, load sliders, a sound and sync test, and any test picture by picture. They are described in [Tools in GENBENCH60](test-tools.md). `debug.z64` adds what the N64's own chips are doing, see [Meters on the screen](meters.md).
 
+`report.z64`, packed with the test game, needs nobody at the controller. It plays the 17 tests once, about 80 seconds, and stops at a table for a photo: the load of the processor, the RSP and the RDP in each test, lost pictures, gaps in the sound, and what the console's memory costs. That includes loads and stores that find their data in the cache, since the emulators don't agree about those.
+
+```bash
+make report.z64
+python3 tools/pack.py report.z64 bench/bench.bin console-test.z64
+```
+
 ## Random programs
 
 `tests/t_jit.c` makes up 68000 instructions, runs them translated and interpreted, and compares registers, flags, memory and clocks. A new translation rule that is wrong in some corner is usually found within seconds.
