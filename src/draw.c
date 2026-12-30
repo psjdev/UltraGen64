@@ -79,7 +79,11 @@ static void row_check(int i, u64 dirty) {
     for (int c = 0; c < 32 && g >> c; c++) if (g >> c & 1) { if (r->dep[c] & dirty || (nt && w[c & r->mask] != r->words[c])) r->good &= ~(1u << c); else all |= r->dep[c] | r->ntbit; }
     uses[i] = all;
 }
-static void rows_check(u64 dirty) { if (dirty) for (int i = 0; i < nrows; i++) if (uses[i] & dirty) row_check(i, dirty); }      // what changed isn't good any more
+static void rows_check(u64 dirty) {
+    if (dirty) for (int i = 0; i < nrows; i++) if (uses[i] & dirty) {
+        if (uses[i] & ~dirty & ~rows[i].ntbit) row_check(i, dirty); else rows[i].good = 0, uses[i] = 0;      // (all patterns are new: no need to look)
+    }
+}      // what changed isn't good any more
 // for mid.c: which pieces of this row have to be made
 static u32 rows_news(u32 nt, int mask) {
     int i = rowof[ROWKEY(nt)]; if (i == 255 || rows[i].nt != nt || rows[i].mask != mask >> 2) return ~0u;
