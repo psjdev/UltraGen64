@@ -1,6 +1,7 @@
-| clear.bin: a game that clears the video memory and the colours, many times over, while the picture is drawn and an interrupt that
-| it has shut out comes on every line. Where the beam is after that, and how many interrupts it takes from there to the end of the
-| picture, makes the next picture's colours. Each picture begins a bit later and clears another length.
+| clear.bin: a game that clears the video memory and the colours, many times over, and writes where nothing can be written, while
+| the picture is drawn and an interrupt that it has shut out comes on every line. Where the beam is after that, and how many
+| interrupts it takes from there to the end of the picture, makes the next picture's colours. Each picture begins a bit later and
+| clears another length.
 | (built and checked as waits.s)
     .org 0
     .long 0xfffe00, start
@@ -58,6 +59,10 @@ loop: move.w 0xff0010.l,%d7
     dbf %d0,1b
     move.w #200,%d0
 1:  move.l %d1,(%a6)
+    dbf %d0,1b
+    move.l #0x00000000,(%a5)
+    move.w #300,%d0
+1:  move.w %d1,(%a6)
     dbf %d0,1b
     move.w 0xc00008.l,%d0
     move.l #0xc0000000,(%a5)
