@@ -1,0 +1,22 @@
+{
+  "commit": "1499670709951032a1ef8c7900dc3cdbff94d36c",
+  "compiler": "mips64-elf-gcc (GCC) 16.2.0 in /opt/libdragon",
+  "roms": {
+    "ultragen64.z64": "e5fb28ddf69d0c1c42833f9f5216e25b3d65ba3f7a8d7bd1bfef470a77bcb534",
+    "genprof.z64": "265836b25872ee828a943379dc93fec06b7d70e91fe0a6ef66fe81f464dc0e6d",
+    "genbench60-n64.z64": "3d9d716a47ac40702aeee10b1793624739689baf876ae625e8aab31821ffc18e"
+  },
+  "library": {
+    "date": "2026-12-30",
+    "table": "fa8b9aa24a6fd90154941afecd55ddab5497643d9d03afe83361394940743c71",
+    "full": 58,
+    "drops": 41,
+    "fails": 3,
+    "none": 845,
+    "why none": [
+      "32X game",
+      "not in this run"
+    ],
+    "gopher64": 0
+  }
+}
