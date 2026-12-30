@@ -365,15 +365,6 @@ decode_go:
 sprites:
     lw smask, VP_SMASK(zero)
     beqz smask, lines
-    lw t1, VP_SPR(zero)
-    WAIT_FULL t0
-    li t2, NTBUF
-    mtc0 t2, COP0_DMA_SPADDR
-    mtc0 t1, COP0_DMA_RAMADDR
-    lw spre, VP_NSPR(zero)
-    addiu t1, spre, -1
-    mtc0 t1, COP0_DMA_READ
-    addiu spre, NTBUF
     lw layer, VP_SLAYER(zero)
     li lineno, 0
     lw t0, VP_WIDTH(zero)
@@ -394,9 +385,19 @@ sprites:
 sstrip:
     andi t0, smask, 1
     beqz t0, sstrip_next
+    srl t0, lineno, 1
+    andi t0, 0x78
+    lw t1, VP_LISTS(t0)         # the sprites of these 16 lines: how many, and where
+    WAIT_IDLE t2                # the strip before is on its way
+    li t2, NTBUF
+    mtc0 t2, COP0_DMA_SPADDR
+    mtc0 t1, COP0_DMA_RAMADDR
+    srl spre, t1, 21
+    mtc0 spre, COP0_DMA_READ    # one more than that, it doesn't matter
+    andi spre, 0x7f8
+    addiu spre, NTBUF-8         # the last one
     li t0, ROWS
     li t1, ROWS+ROWLEN*8
-    WAIT_IDLE t2                # the strip before is on its way
 1:  sqv vz, 0x00, t0
     sqv vz, 0x10, t0
     sqv vz, 0x20, t0
@@ -414,6 +415,7 @@ sstrip:
     vxor vdots, vdots, vdots
     vxor vseen, vseen, vseen
     vxor vcnt, vcnt, vcnt
+    WAIT_IDLE t0
     li sprp, NTBUF
 sprite:
     lh t1, 0(sprp)              # y
@@ -555,9 +557,8 @@ scolumn_next:
     bne scol, t5, scolumn
     addiu sx, 8
 sprite_next:
-    addiu sprp, 8
     bne sprp, spre, sprite
-    nop
+    addiu sprp, 8
     # out with the strip
     WAIT_FULL t0
     li t1, ROWS
@@ -580,9 +581,8 @@ masks:                          # x = 0: ends the lines that had a sprite alread
     vand $v17, $v17, vK3.e6
     vand $v18, $v18, $v16.e0
     vadd vcnt, vcnt, $v17
-    vadd vdots, vdots, $v18
     j sprite_next
-    nop
+    vadd vdots, vdots, $v18
 
 # ---- the lines of the picture ----
 #define LSET    0x3F0           /* A, B and sprites, 336 each; two sets */

@@ -1748,7 +1748,7 @@ static u32 moved_to(u32 a) { for (int i = 0; i < nmoves; i++) if (a - moves[i].f
 static u32 target_of(u32 w) { return ((u32)code_base & 0xf0000000) | (w & 0x3ffffff) << 2; }
 #define JUMPS(w) ((w) >> 27 == 1)
 static int calls(u32 w, void (*f)(void)) { return w == (3u << 26 | ((u32)f >> 2 & 0x3ffffff)); }
-// between two pictures, when the 68000 isn't running; 0: nothing to gain
+// between two pictures, when the 68000 isn't running; 0: nothing to gain, -1: look again
 u32 *jit_unlate(void), jit_is_late;
 struct late lates[64];
 int jit_pack(void) {
@@ -1757,7 +1757,7 @@ int jit_pack(void) {
     int nh = 0, all = jit_sample_at - samples, n = 0, out = 0, more = 0;
     for (int i = 0; i < all; i++) if (samples[i] >= jit_code_lo && samples[i] < jit_code_hi) samples[n++] = samples[i];
     if (sample_gen != jit_flushes || jit_want_flush || hot < 2048 || n < all / jit_share || n < 64 || side_left() < 12 * 1024) return 0;
-    u32 piece = ((u32)lcp[0] + 0x3fff) & ~0x3fff; if (piece + 0xc000 > (u32)thunk_lo) return 0;
+    u32 piece = ((u32)lcp[0] + 0x3fff) & ~0x3fff;
     if (pack_from) for (block_t *b = &blocks[parts[PART_OF(pack_from)].first], *e = end_of(PART_OF(pack_from)); b < e && nh < MOST / 2; b++) if (b->start >= pack_from && b->start < pack_end) h[nh].b = b, h[nh].n = 1, h[nh++].size = extent(b);
     for (int i = 0; i < n; i++) {
         u32 *a = home_of((u32 *)samples[i]); block_t *b = block_at(a); if (a < pack_from || a >= pack_end) out++;
@@ -1781,6 +1781,7 @@ int jit_pack(void) {
         if (b->start < pack_from || b->start >= pack_end) more += h[i].n; at[m] = p; size += h[i].size; h[m++] = h[i];
     }
     if (m < 2 || more < n / 4) return 0;             // (`more`: those that aren't together yet)
+    if (piece + 0xc000 > (u32)thunk_lo) { if (nparts < 2) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
     u32 *was_from = pack_from, *was_end = pack_end, *was_thunks = pack_thunks; pack_end = pack_thunks = (u32 *)(piece + 0x3c00); pack_from = pack_end - size / 4; pack_from = (u32 *)((u32)pack_from & ~31);
     thunks_at((u32)pack_end); memset(pack_end, 0, 1024); lcp[0] = (u32 *)(piece + 0x4000);
     nmoves = 0; u32 *to = pack_from; for (int i = 0; i < m; i++) { moves[nmoves].from = (u32)h[i].b->start; moves[nmoves].len = h[i].size; moves[nmoves++].to = (u32)to; memcpy(to, h[i].b->start, h[i].size); to += h[i].size / 4; }

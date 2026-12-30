@@ -81,7 +81,7 @@ static void vblank(void *arg) {
 static void look_where(u32 used, int late) {
     static int looks, full, rest = 60, wait = 60;
     if (rest) rest--; if (late > 0 && rest > 60) rest = 60, wait = 60;
-    if (looks) { if (--looks) return; jit_look_around(0); wait = jit_pack() ? 120 : wait < 1800 ? wait * 2 : wait; rest = wait; return; }
+    if (looks) { if (--looks) return; jit_look_around(0); int k = jit_pack(); wait = k > 0 ? 120 : !k && wait < 1800 ? wait * 2 : wait; rest = k < 0 ? 0 : wait; return; }
     if (used > TICKS_PER_SECOND / 60 / 4 * 3) jit_wait_soon();
     full = used > TICKS_PER_SECOND / 60 / 4 * 3 ? full + 1 : full ? full - 1 : 0; if (full < 8 || rest) return;
     full = 0;

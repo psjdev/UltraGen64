@@ -10,6 +10,8 @@ static u32 arena_size;                  // for the strips
 #define MAXSTRIP 4096
 #define SLAYER_LINES 248
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
+#define LISTS 15                        // of sprites, for 16 lines each
+static vspr_t *many;                    // 80 for each list
 static u32 params[VPARAMS / 4] __attribute__((aligned(16)));
 u64 vram_dirty;                         // KBs changed since the last picture, bit 63 first (not in .data: that lies where the stack of
                                         // the translated code does in the cache, and each of the two would push the other out)
@@ -104,7 +106,7 @@ void draw_init(u32 bytes) {
     vram_dirty = ~0ull;
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
-    arena_size = bytes; arena = memalign(16, bytes); assertf(arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
+    arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
     data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer, SLAYER_LINES * ROWLEN); data_cache_hit_writeback_invalidate(copy, 65536);
 }
 typedef vseg_t where_t;                 // RDRAM address of each line's first pixel in the word a (or b, if the pointer is one word on)
@@ -175,11 +177,31 @@ static int sprites_held(const frame_t *f) {
         else { k = n++; node[k].spr = i; node[k].from = from; node[k].to = to; if (last < 0) node[k].next = head, head = k; else node[k].next = node[last].next, node[last].next = k; last = k; }
     }
     n = 0; for (int k = head; k >= 0; k = node[k].next, n++) hold[n].spr = node[k].spr, hold[n].from = node[k].from, hold[n].to = node[k].to;
-    for (int least = 1; n > 80; least++) {      // too many for the RSP: without those of the fewest lines
-        int m = 0, drop = n - 80; for (int k = 0; k < n; k++) if (drop && hold[k].to - hold[k].from <= least) drop--; else hold[m++] = hold[k];
-        n = m;
-    }
     return n;
+}
+// More than 80 in a picture, as in a game with two players' halves: each 16 lines have a list of their own then, with
+// what is seen there: a line shows 20 at most (16 if it is 256 wide). A range counts only where it cuts the sprite in these lines.
+static __attribute__((noinline)) int sprites_many(const frame_t *f, int held, u32 *lists, u32 *smask, u32 *sops) {
+    u8 n[LISTS] = { 0 }, on[MAXH + 16] = { 0 }; int nr = 0, most = f->h40 ? 20 : 16; u32 mask = 0, ops = 0;
+    for (int i = 0; i < held; i++) {
+        const spr_t *s = &f->spr[hold[i].spr]; int from = hold[i].from, to = hold[i].to, a = s->y > from ? s->y : from, e = s->y + s->h * 8; if (e > to) e = to;
+        for (int l = a & ~15; l < e; l += 16) {
+            int b = l >> 4, first = a > l ? a : l, end = e < l + 16 ? e : l + 16, top = first == from && from > s->y, low = end == to && to < s->y + s->h * 8, r = 0, seen = 0;
+            for (int k = first; k < end; k++) seen |= on[k]++ < most;
+            if (!seen || n[b] == 80) continue;
+            if (top || low) {               // any range will do that cuts it in the same places
+                while (r < nr && ((top ? range[r].from != from : range[r].from > first) || (low ? range[r].to != to : range[r].to < end))) r++;
+                if (r == MAXRANGE) continue;
+                if (r == nr) range[nr].from = from, range[nr++].to = to;
+                r++;
+            }
+            many[b * 80 + n[b]++] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | r << 3, .h = s->h * 8 };
+            if (s->x == -128) continue;
+            u32 m = (a < l + 8 && e > l ? 1u : 0) | (a < l + 16 && e > l + 8 ? 2u : 0); mask |= m << (l >> 3); if ((s->attr & 0x6000) == 0x6000) ops |= m << (l >> 3);
+        }
+    }
+    for (int b = 0; b < LISTS; b++) lists[b] = PhysicalAddr(&many[b * 80]) | n[b] << 24, data_cache_hit_writeback(&many[b * 80], n[b] * 8 + 8);
+    *smask = mask; *sops = ops; return nr;
 }
 
 void draw_frame(const frame_t *f, u8 *out) {
@@ -205,19 +227,24 @@ restart:
     if (full && !again) { again = 1; for (int i = 0; i < nrows; i++) rows[i].used = 0; rows[MAXROW - 1].used = 0; rows_drop(); goto restart; }
     rows_build();
     // sprites: a strip of 8 lines each for the RSP
-    u32 mask = 0, ops = 0; int held = sprites_held(f), ns = 0, nr = 0;
-    for (int i = 0; i < held && ns < 80; i++) {
-        const spr_t *s = &f->spr[hold[i].spr]; int from = hold[i].from, to = hold[i].to, r = -1, y = s->y, e = y + s->h * 8;
-        #define LO(a) ((a) > y ? (a) : y)
-        #define HI(b) ((b) < e ? (b) : e)
-        if (LO(from) > LO(0) || HI(to) < HI(H)) {      // a range that is the same for this sprite's lines will do
-            for (r = 0; r < nr && (LO(range[r].from) != LO(from) || HI(range[r].to) != HI(to)); r++) ;
-            if (r == MAXRANGE) continue;
-            if (r == nr) range[nr].from = from, range[nr++].to = to;
+    u32 mask = 0, ops = 0, lists[LISTS]; int held = sprites_held(f), ns = 0, nr = 0;
+    if (held <= 80) {
+        for (; ns < held; ns++) {
+            const spr_t *s = &f->spr[hold[ns].spr]; int from = hold[ns].from, to = hold[ns].to, r = 0, y = s->y, e = y + s->h * 8;
+            #define LO(a) ((a) > y ? (a) : y)
+            #define HI(b) ((b) < e ? (b) : e)
+            if (LO(from) > LO(0) || HI(to) < HI(H)) {      // a range that is the same for this sprite's lines will do
+                for (r = 0; r < nr && (LO(range[r].from) != LO(from) || HI(range[r].to) != HI(to)); r++) ;
+                if (r == MAXRANGE) break;
+                if (r == nr) range[nr].from = from, range[nr++].to = to;
+                r++;
+            }
+            sprs[ns] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | r << 3, .h = s->h * 8 };
+            int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > (to - 1) >> 3) z = (to - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
         }
-        sprs[ns++] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | (r + 1) << 3, .h = s->h * 8 };
-        int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > (to - 1) >> 3) z = (to - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
+        data_cache_hit_writeback(sprs, ns * 8 + 8); for (int b = 0; b < LISTS; b++) lists[b] = PhysicalAddr(sprs) | ns << 24;
     }
+    if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
     // the lines
     vseg_t *g = list; u32 spr = PhysicalAddr(slayer);
     for (int l = 0; l < H; l++, spr += ROWLEN) {
@@ -235,9 +262,9 @@ restart:
     u32 *p = params; memset(p, 0, sizeof params);
     #define P(x) p[((x) - VDATA) / 4]
     P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = vram_dirty >> 32; P(VP_DIRTY + 4) = vram_dirty;
-    P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = nstrip; P(VP_SPR) = PhysicalAddr(sprs); P(VP_NSPR) = ns * 8; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
+    P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = nstrip; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
     P(VP_SEGS) = PhysicalAddr(list); P(VP_NSEG) = g - list; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
-    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to;
+    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to; for (int b = 0; b < LISTS; b++) P(VP_LISTS + b * 8) = lists[b];
     for (int i = 0; i < 8; i++) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
@@ -246,7 +273,7 @@ restart:
     if (!tall) for (int k = 0; k < 64; k++) if (vram_dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
     if (tall) { halves(vram_dirty); P(VP_DIRTY) = P(VP_DIRTY + 4) = 0; }
     vram_dirty = 0;
-    data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(sprs, ns * 8 + 8); data_cache_hit_writeback(list, (u8 *)g - (u8 *)list);
+    data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(list, (u8 *)g - (u8 *)list);
     memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
     *SP_STATUS = SP_WSTATUS_CLEAR_SIG0;
     copying = 1; rcp_draw_start();

@@ -32,7 +32,7 @@ enum { LF_ON = 1, LF_H40 = 2, LF_SH = 4, LF_COLS = 8, LF_LEFT = 16 };
 typedef struct { u16 nt_a, nt_b, nt_w; u8 wsh, hsh; u16 wmask, hmask; } planes_t;  // sizes in cells
 typedef struct { s16 y, x; u8 w, h; u16 attr; u8 group; } spr_t;      // size in cells, screen coordinates
 #define MAXSPR 240
-#define MAXGROUP 8
+#define MAXGROUP 16
 
 typedef struct {
     line_t line[MAXH] __attribute__((aligned(16)));
