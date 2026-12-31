@@ -1,0 +1,204 @@
+// A cartridge with a processor of its own: SEGA's SVP (Virtua Racing), known by "SV" in the header at 1c8. The processor is
+// an SSP1601, a signal processor that draws the 3D pictures into 128 KB of memory on the board; the 68000 copies them from
+// there to the video chip. Written from the published descriptions of the chip and from what the game's own program does.
+#include <string.h>
+#include <stdlib.h>
+#include "md.h"
+
+#define BE16(p) ((p)[0] << 8 | (p)[1])
+u8 *own_ram;                    // the 128 KB, big endian
+static struct {
+    u16 ram[512];               // two banks of 256 words
+    u32 a; u16 x, y, st, pc, stack[8]; u8 sp, r[8];
+    u32 pmc, from[8], to[8];    // the pointers into the memory outside: mode << 16 | address, one to read and one to write for each port
+    u8 half, set;               // PMC has its address, has its mode too
+    u16 xst, state;             // the word between the two processors; bit 1: the 68000 wrote it, bit 0: the SVP did
+    u8 stop, high; s32 left; u32 t;
+    u16 *fast;                  // 1 KW of program memory
+    u8 wrote; u32 was_a, was_x, was_pc, was_pmc, was_from[8]; u8 was_r[8];      // as it was at the last jump back
+} S;
+
+// ---- the memory as the 68000 sees it ----
+// From 300000 on it is a picture of 256 bytes a line. At 390000 and 3a0000 the same picture is read as tiles, column after
+// column in strips of 32 or 16 lines.
+static u32 own_at(u32 a) {
+    if (a < 0x380000) return a & 0x1ffff;
+    int tall = a >> 16 == 0x39 ? 5 : a >> 16 == 0x3a ? 4 : 0; if (!tall) return ~0u;
+    u32 row = a >> 2 & ((1 << tall) - 1), column = a >> (2 + tall) & 63, strip = (a & 0xffff) >> (8 + tall);
+    return ((strip << tall) + row) * 256 + column * 4 + (a & 3);
+}
+static void svp_catch(int least);
+#define LEAST 600                                       // clocks worth starting the processor for
+// A short loop came round and nothing at all has changed: it waits for the 68000, and the rest of the time can go by at once.
+static void svp_waits(u32 to) {
+    if (to == S.was_pc && !S.wrote && S.a == S.was_a && (S.x << 16 | S.y) == S.was_x && S.pmc == S.was_pmc && !memcmp(S.r, S.was_r, 8) && !memcmp(S.from, S.was_from, 32)) {
+        if (S.left > 0) S.left = 0; return;
+    }
+    S.was_pc = to; S.wrote = 0; S.was_a = S.a; S.was_x = S.x << 16 | S.y; S.was_pmc = S.pmc; memcpy(S.was_r, S.r, 8); memcpy(S.was_from, S.from, 32);
+}
+static u32 svp_peek(u32 a) { u32 o = a < 0x300000 ? ~0u : own_at(a); return o == ~0u ? 0xff : own_ram[o]; }
+u32 own_r8(u32 a) { svp_catch(LEAST); return svp_peek(a); }
+void own_w(u32 a, u32 v, int n) {
+    if (a < 0x300000 || a >= 0x380000) return;
+    svp_catch(LEAST); a &= 0x1ffff; if (n == 1) own_ram[a] = v; else own_ram[a & ~1] = v >> 8, own_ram[a | 1] = v;
+}
+// a copy to the video chip asks faster than this memory answers: it gets the word before
+u32 own_dma(u32 a) { if (!own_ram) return 0xffff; a -= 2; return svp_peek(a) << 8 | svp_peek(a + 1); }
+u32 own_port_r(u32 a) {
+    if (a >> 4 != 0xa1500) return 0xff;
+    svp_catch(0); u32 v = a & 8 ? 0 : (a & 6) < 4 ? S.xst : (a & 6) == 4 ? S.state : 0;
+    if ((a & 0xf) == 5) S.state &= ~1;
+    return a & 1 ? v & 0xff : v >> 8;
+}
+void own_port_w(u32 a, u32 v) {
+    if (a >> 4 != 0xa1500) return;
+    if (!(a & 1)) { S.high = v; return; }
+    svp_catch(0); v = S.high << 8 | (v & 0xff);
+    if ((a & 0xf) < 4) { S.xst = v; S.state |= 2; } else if ((a & 0xe) == 6) S.stop = (v & 0xff) == 0xa;
+}
+
+// ---- the ports of the processor to the memory outside ----
+static const u8 steps[8] = { 0, 1, 2, 4, 8, 16, 32, 128 };
+static __attribute__((noinline)) u32 svp_port(int n, int write, u32 v) {
+    u32 *p = write ? &S.to[n] : &S.from[n];
+    if (S.set) { *p = S.pmc; S.set = S.half = 0; return 0; }                // the access after PMC only sets the pointer
+    S.half = 0;
+    if (n != 4 && !(S.st & 0x60)) {
+        if (write) S.wrote = 1;
+        if (n == 0) { if (write) { S.state = v; return 0; } v = S.state; if (v & 2) S.wrote = 1; S.state &= ~2; return v; }
+        if (n == 3) { if (write) { S.xst = v; S.state |= 1; return 0; } return S.xst; }
+        return 0;
+    }
+    if (write) S.wrote = 1;
+    u32 at = *p, mode = at >> 16, w = at & 0xffff; u16 old = 0;
+    s32 by = steps[mode >> 11 & 7]; if (mode & 0x8000) by = -by; if (mode & 0x4000) by = w & 1 ? 31 : 1;       // the 3D picture is in columns of tiles: on to the next column
+    if ((mode & 0xfff0) == 0x0800) {                                        // ROM
+        u32 b = (at & 0xfffff) << 1; if (!write && b < md.rom_size) v = BE16(md.win[b >> 19] + (b & 0x7ffff)); at++;
+    } else if ((mode & 0x3ff) == 0x18) {                                    // the memory; with bit 10, empty dots leave what is there
+        u8 *m = own_ram + w * 2;
+        if (!write) v = BE16(m);
+        else {
+            if (mode & 0x400) { old = BE16(m); for (u32 k = 0xf; k & 0xffff; k <<= 4) if (!(v & k)) v |= old & k; }
+            m[0] = v >> 8; m[1] = v;
+        }
+        at = mode << 16 | ((w + by) & 0xffff);
+    } else if ((mode & 0x3ff) == 0x1c) {                                    // its program memory
+        if (write) S.fast[w & 0x3ff] = v; else v = S.fast[w & 0x3ff];
+        at = mode << 16 | ((w + by) & 0xffff);
+    } else if (!write) v = 0;
+    S.pmc = *p = at; return v & 0xffff;
+}
+// read as the second half it gives the address turned by one dot: that is how two colors change places from line to line
+static u32 pmc_r(void) { if (S.half) { S.half = 0; S.set = 1; return (S.pmc << 4 & 0xfff0) | (S.pmc >> 4 & 15); } S.half = 1; S.set = 0; return S.pmc & 0xffff; }
+static void pmc_w(u32 v) { if (S.half) { S.pmc = (S.pmc & 0xffff) | v << 16; S.half = 0; S.set = 1; } else { S.pmc = (S.pmc & 0xffff0000) | v; S.half = 1; S.set = 0; } }
+
+// ---- the processor ----
+#define P_ ((u32)((s32)(s16)S.x * (s16)S.y) << 1)
+static u32 svp_reg_r(int n) {
+    switch (n) {
+    case 0: return 0xffff; case 1: return S.x; case 2: return S.y; case 3: return S.a >> 16; case 4: return S.st;
+    case 5: S.wrote = 1; S.sp = S.sp ? S.sp - 1 : 5; return S.stack[S.sp];
+    case 6: return S.pc; case 7: return P_ >> 16; case 14: return pmc_r(); case 15: S.half = S.set = 0; return S.a & 0xffff;
+    case 13: return 0;
+    default: return svp_port(n - 8, 0, 0);
+    }
+}
+static void svp_reg_w(int n, u32 v) {
+    switch (n) {
+    case 1: S.x = v; break; case 2: S.y = v; break; case 3: S.a = (S.a & 0xffff) | v << 16; break; case 4: S.wrote |= S.st != v; S.st = v; break;
+    case 5: S.wrote = 1; S.stack[S.sp] = v; S.sp = S.sp == 5 ? 0 : S.sp + 1; break;
+    case 6: S.pc = v; break; case 14: pmc_w(v); break; case 15: S.a = (S.a & 0xffff0000) | v; break;
+    case 0: case 7: case 13: break;
+    default: svp_port(n - 8, 1, v);
+    }
+}
+// the word of data memory that a pointer names; j: bank, m: how the pointer goes on, or the word itself for the fourth
+static u16 *svp_word(int j, int f) {
+    int m = f >> 2 & 3, p = f & 3; if (p == 3) return &S.ram[j << 8 | m];
+    u8 *r = &S.r[j << 2 | p]; u32 at = *r, loop = S.st & 7 ? (1 << (S.st & 7)) - 1 : 0xff;
+    if (m == 1) *r = at + 1; else if (m == 2) *r = (at & ~loop) | ((at - 1) & loop); else if (m == 3) *r = (at & ~loop) | ((at + 1) & loop);
+    return &S.ram[j << 8 | at];
+}
+// Program memory as data. Words of ROM take longer, and one that was fetched ahead is lost.
+#define ROM_CLOCKS 5
+static u32 svp_code(u32 at) {
+    if (at < 0x400) { S.left -= 2; return S.fast[at]; }
+    S.left -= 2 * ROM_CLOCKS; return at * 2 + 1 < md.rom_size ? BE16(md.win[0] + at * 2) : 0xffff;
+}
+static u32 svp_through(int j, int f) { int m = f >> 2 & 3, p = f & 3; u16 *w = &S.ram[j << 8 | (p == 3 ? m : S.r[j << 2 | p])]; u32 v = svp_code(*w); (*w)++; S.wrote = 1; if (p != 3) svp_word(j, f); return v; }
+static void svp_flags(void) { S.st = (S.st & 0x5fff) | (S.a ? 0 : 0x2000) | (S.a >> 16 & 0x8000); }
+static void svp_alu(int o, u32 v) {
+    u32 a = S.a;
+    switch (o) { case 1: a -= v; break; case 3: a -= v; S.st = (S.st & 0x5fff) | (a ? 0 : 0x2000) | (a >> 16 & 0x8000); return; case 4: a += v; break; case 5: a &= v; break; case 6: a |= v; break; case 7: a ^= v; break; }
+    S.a = a; svp_flags();
+}
+static int svp_holds(u32 op) { int f = op >> 8 & 1; switch (op >> 4 & 15) { case 0: return 1; case 5: return (S.st >> 13 & 1) == f; case 7: return (S.st >> 15 & 1) == f; } return 0; }
+static u32 svp_next(void) {
+    u32 at = S.pc++;
+    if (at < 0x400) { S.left--; return S.fast[at]; }
+    S.left -= ROM_CLOCKS; return BE16(md.win[0] + at * 2);
+}
+static void svp_step(void) {
+    u32 op = svp_next(), d = op >> 4 & 15, s = op & 15, j = op >> 8 & 1, o = op >> 13, v;
+    if (o == 0) switch (op >> 9) {
+        case 0: if (d == 3 && s == 7) S.a = P_; else { v = svp_reg_r(s); if (op) svp_reg_w(d, v); } return;
+        case 1: svp_reg_w(d, *svp_word(j, s)); return;
+        case 2: v = svp_reg_r(d); S.wrote = 1; *svp_word(j, s) = v; return;
+        case 3: S.a = (S.a & 0xffff) | S.ram[op & 0x1ff] << 16; return;
+        case 4: v = svp_next(); svp_reg_w(d, v); return;
+        case 5: svp_reg_w(d, svp_through(j, s)); return;
+        case 6: v = svp_next(); S.wrote = 1; *svp_word(j, s) = v; return;
+        case 7: S.wrote = 1; S.ram[op & 0x1ff] = S.a >> 16; return;
+        case 9: svp_reg_w(d, (s & 3) != 3 ? S.r[j << 2 | (s & 3)] : 0); return;
+        case 10: v = svp_reg_r(d); if ((s & 3) != 3) S.r[j << 2 | (s & 3)] = v; return;
+        case 12: case 13: case 14: case 15: if ((op >> 8 & 3) != 3) S.r[op >> 8 & 7] = op; return;
+        default: return;
+    }
+    if (o == 2) {
+        if ((op & 0xfe00) == 0x4a00) { svp_reg_w(d, svp_code(S.a >> 16)); return; }
+        v = svp_next(); if (!svp_holds(op)) return;
+        if ((op & 0xfe00) == 0x4800) svp_reg_w(5, S.pc);
+        if (S.pc - v < 24) svp_waits(v);
+        S.pc = v; return;
+    }
+    switch (op >> 9) {
+    case 0x48:                                                              // on the accumulator, or on one flag
+        if (op & 0x400) return;
+        if (!svp_holds(op)) return;
+        switch (op & 7) {
+        case 0: S.a = S.a >> 1 | S.a << 31; break; case 1: S.a = S.a << 1 | S.a >> 31; break;
+        case 2: S.a = (s32)S.a >> 1; break; case 3: S.a <<= 1; break; case 4: S.a += 0x10000; break; case 5: S.a -= 0x10000; break;
+        case 6: S.a = -S.a; break; case 7: if ((s32)S.a < 0) S.a = -S.a; break;
+        }
+        svp_flags(); return;
+    case 0x4a: { static const u16 bit[4] = { 0x1000, 0x80, 0x100, 0 }; u32 b = bit[op >> 1 & 3]; if (op & 1) S.st |= b; else S.st &= ~b; return; }
+    case 0x1b: S.a -= P_; goto both;
+    case 0x4b: S.a += P_; goto both;
+    case 0x5b: S.a = 0;
+    both: svp_flags(); S.x = *svp_word(1, d); S.y = *svp_word(0, s); return;
+    }
+    switch (op >> 9 & 15) {
+    case 0: v = s == 3 ? S.a : s == 7 ? P_ : svp_reg_r(s) << 16; break;
+    case 1: v = *svp_word(j, s) << 16; break;
+    case 3: v = S.ram[op & 0x1ff] << 16; break;
+    case 4: v = svp_next() << 16; break;
+    case 5: v = svp_through(j, s) << 16; break;
+    case 9: v = (s & 3) == 3 ? 0 : S.r[j << 2 | (s & 3)] << 16; break;
+    case 12: v = (op & 0xff) << 16; break;
+    default: return;
+    }
+    svp_alu(o, v);
+}
+// 23 MHz: three clocks for every seven of the console's
+static void svp_run(u32 t, int least) {
+    s32 n = (s32)(t - S.t) * 3 / 7; if (n <= 0 || n < least) return;
+    S.t += n * 7 / 3; if (S.stop) return;
+    S.left += n; while (S.left > 0) svp_step();
+}
+static void svp_catch(int least) { svp_run(now_mclk(), least); }
+void own_frame(void) { svp_run(LINES * MCLK_LINE, 0); S.t -= LINES * MCLK_LINE; }
+void own_reset(void) { u16 *f = S.fast; memset(&S, 0, sizeof S); S.fast = f; S.pc = md.rom[0x1ce] << 8 | md.rom[0x1cf]; }
+int own_init(void) {
+    free(own_ram); own_ram = 0; if (md.rom[0x1c8] != 'S' || md.rom[0x1c9] != 'V') return 0;
+    own_ram = calloc(1, 0x20000 + 0x800); S.fast = (u16 *)(own_ram + 0x20000); return own_ram != 0;
+}
