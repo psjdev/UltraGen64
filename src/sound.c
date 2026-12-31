@@ -5,9 +5,13 @@
 #include "fm.h"
 #include "z80.h"
 
-// What the synthesis gets: commands, and for every sample the DAC's value and the PSG's. Two sets, so
-// that one can be worked on while the next frame fills the other.
-static u32 cmds[2][FM_CMDS] __attribute__((aligned(16))); static s16 stream0[(SND_MAX + 32) * 2] PLACE(second.b) __attribute__((aligned(16))), stream1[(SND_MAX + 32) * 2] PLACE(second.c) __attribute__((aligned(16)));
+// What the synthesis gets: commands, and two lists of what happens in which sample: a new value of the DAC, a change of the PSG's
+// level (sample << 16 | value). Two sets, so that one can be worked on while the next frame fills the other. The RSP makes of the
+// lists what it adds to each sample (expand in rsp_fm.S); the reference does it here (snd_expand()).
+#define EDGES 3072          // three tones too fast to hear change the level in each sample, the noise and the writes a few hundred times
+static u32 cmds[2][FM_CMDS] __attribute__((aligned(16))), edges0[EDGES] PLACE(second.b) __attribute__((aligned(16))), edges1[EDGES] PLACE(second.c) __attribute__((aligned(16))), words[2][SND_MAX + 4] __attribute__((aligned(16)));
+static s16 stream[(SND_MAX + 64) * 2] __attribute__((aligned(16)));      // (on the N64 only the RSP uses it)
+snd_lists_t snd_lists;
 u32 *fm_cmd; s16 *fm_stream; int fm_ncmd;        // (set by snd_reset(): what starts out as something else than 0 lies where the stack is in the data cache)
 #define MCLK_SAMPLE 1008
 static u8 reg[2][256], addr_latch; static int bank_latch;
@@ -17,7 +21,7 @@ static u32 frac;                // master clocks the frame's start lies behind s
 static s32 more, slope;         // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 65536ths of the time
 static int most;  // samples of this frame
 static inline u32 place_of(u32 t) { return t + ((s32)t * slope >> 16) + frac; }        // where a time of the frame lies in its sound, from sample 0
-static int dac_at; static s16 dac_v;
+static int dac_at; static s16 dac_v; static u32 psg_sum;
 static const u8 lfo_len[8] = { 108, 77, 71, 67, 62, 44, 8, 5 };
 static struct { u32 quo; u8 cnt, en, freq, len; } lfo;       // (8 bytes: with more it lies far away from cur, where the stack is in the data cache)
 static u64 ta_start, tb_start, base_t; static u8 t_run, t_flag; // timers; base_t is the frame's start
@@ -267,11 +271,15 @@ static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
     case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) lfo_listens(ch, v); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
     }
 }
-static inline void dac_to(int s) { s16 *p = fm_stream + 2 * dac_at, *e = fm_stream + 2 * s; for (; p < e; p += 2) { FRESH(p); *p = dac_v; } if (dac_at < s) dac_at = s; }
+static inline void dac_put(int s, s16 v) {
+    if (s < dac_at) s = dac_at; dac_at = s; if (v == dac_v) return;
+    dac_v = v; if (s >= most) return;
+    u32 *p = &snd_lists.word[snd_lists.nword]; if (snd_lists.nword && p[-1] >> 16 == s) p--; else { snd_lists.nword++; FRESH(p); }
+    *p = s << 16 | (u16)v;
+}
 static inline void wr(u32 t, int b, int r, u32 v) {
     if (b == 0 && r == 0x2a) {      // a sample for channel 6: the common write, no order needed
-        dac_to(sample_at(t));
-        dac_v = (s16)((v ^ 0x80) << 8); reg[0][0x2a] = v; return;
+        dac_put(sample_at(t), (s16)((v ^ 0x80) << 8)); reg[0][0x2a] = v; return;
     }
     if (b == 0 && r == 0x27 && v == reg[0][0x27] && (v & 3) == t_run) { timers(t); if (v & 0x10) t_flag &= ~1; if (v & 0x20) t_flag &= ~2; return; }      // only the flags
     // what changes nothing, from drivers that write everything over and over (Burning Force lets a key go 463 times a picture)
@@ -307,29 +315,37 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
     for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
 }
 void fm_write(u32 t, int port, u32 v) {
-    if (port < 0) { dac_run_to(sample_at(t)); fm_init_state(); return; }
+    if (port < 0) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); return; }
     if (port & 1) wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
 }
 
 // ---- PSG ----
 static struct { u16 period[4]; u8 vol[4], latch, noise; s32 left[4]; u8 out[4], half; u32 lfsr; } psg;     // out: 2 = changing too fast to hear, half the level comes through
-static s32 psgbuf[SND_MAX + 2] PLACE(psg) __attribute__((aligned(16))); static s32 psg_t; static s32 psg_amp[4];     // time in master clocks from sample 0; may be a little before it
+static s32 psg_t, psg_amp[4], psg_part;     // times in master clocks from sample 0; psg_t may be a little before it
 // The chip's own steps as Nuked-PSG has them: about two decibels at first, more and more below that. Against the FM as loud as in
 // Nuked-MD and Genesis Plus GX (0.35 of one full FM voice)
 static const s16 vol[16] = { 2629, 2029, 1634, 1274, 1004, 763, 601, 457, 347, 253, 189, 134, 90, 50, 24, 0 };
-static u8 psg_heard;            // there is something in psgbuf
-static inline void step(s32 t, s32 d) {         // the level changes by d at t
-    if (t < 0) t = 0; u32 i = t / MCLK_SAMPLE, f = t % MCLK_SAMPLE; if (i >= SND_MAX) return;
-    s32 b = d * (s32)f / MCLK_SAMPLE; psgbuf[i] += d - b; psgbuf[i + 1] += b; psg_heard = 1;
+static s32 psg_over[4], psg_rest;       // what comes in the next frame's first samples; what the list had no room for
+#define PART 128                // the RSP works on so many samples at a time, and wants the changes in that order
+static inline void change(u32 i, s32 d) {
+    if (!d) return;
+    if (i >= (u32)most) { if (i < (u32)most + 4) psg_over[i - most] += d; return; }
+    if (snd_lists.nedge >= EDGES - 4) { psg_rest += d; return; }
+    u32 *p = &snd_lists.edge[snd_lists.nedge++]; FRESH(p); *p = i << 16 | (d & 0xffff); psg_sum += d;
+}
+static inline void step(s32 t, s32 d) {         // the level changes by d at t: in one sample and the next, by where in it that is
+    if (t < 0) t = 0; u32 i = t / MCLK_SAMPLE, f = t % MCLK_SAMPLE;
+    s32 b = d * (s32)f / MCLK_SAMPLE; change(i, d - b); change(i + 1, b);
 }
 #define TICK 240                                // the PSG counts at the Z80 clock / 16
 static void psg_level(int c, s32 t) { s32 a = psg.out[c] ? vol[psg.vol[c]] >> (psg.out[c] - 1) : 0; if (a != psg_amp[c]) { step(t, a - psg_amp[c]); psg_amp[c] = a; } }
-static void psg_run(s32 t) {
+static void psg_run_part(s32 t) {
     if (t <= psg_t) return;
     s32 n = (t - psg_t) / TICK; if (!n) return;
+    for (int c = 0; c < 3; c++) if (psg.period[c] <= 1) { psg.out[c] = 2; psg_level(c, psg_t); }        // (first, because that is before everything else)
     for (int c = 0; c < 4; c++) {
         s32 p = c < 3 ? psg.period[c] : (psg.noise & 3) == 3 ? psg.period[2] : 16 << (psg.noise & 3);
-        if (c < 3 && p <= 1) { psg.out[c] = 2; psg_level(c, psg_t); continue; }
+        if (c < 3 && p <= 1) continue;
         if (psg.out[c] == 2) psg.out[c] = 1;
         if (!p) p = 1;
         s32 l = psg.left[c];
@@ -340,15 +356,18 @@ static void psg_run(s32 t) {
         }
         if (c < 3 && l <= n) {                  // a tone: every edge by itself, the place of the next one by adding
             s32 at = psg_t + l * TICK, a = vol[psg.vol[c]], o = psg.out[c], amp = psg_amp[c], k = (n - l) / p + 1;
-            psg_heard = 1; u32 i = 0, f = 0, di = p * TICK / MCLK_SAMPLE, df = p * TICK % MCLK_SAMPLE;
+            u32 i = 0, f = 0, di = p * TICK / MCLK_SAMPLE, df = p * TICK % MCLK_SAMPLE;
             l += k * p; psg.left[c] = l - n;
-            for (; k && at < 0; k--, at += p * TICK) { o ^= 1; s32 d = (o ? a : 0) - amp; amp += d; psgbuf[0] += d; }
+            for (; k && at < 0; k--, at += p * TICK) { o ^= 1; s32 d = (o ? a : 0) - amp; amp += d; change(0, d); }
             if (k) i = at / MCLK_SAMPLE, f = at % MCLK_SAMPLE;
+            u32 was = i; s32 now = 0, next = 0;         // (several edges in one sample are one change)
             for (; k; k--) {
                 o ^= 1; s32 d = (o ? a : 0) - amp; amp += d;
-                if (i < SND_MAX && d) { s32 b = d * (s32)f / MCLK_SAMPLE; psgbuf[i] += d - b; psgbuf[i + 1] += b; }
+                if (i != was) { change(was, now); if (i == was + 1) now = next; else change(was + 1, next), now = 0; next = 0; was = i; }
+                s32 b = d * (s32)f / MCLK_SAMPLE; now += d - b; next += b;
                 i += di; f += df; if (f >= MCLK_SAMPLE) f -= MCLK_SAMPLE, i++;
             }
+            change(was, now); change(was + 1, next);
             psg.out[c] = o; psg_amp[c] = amp; continue;
         }
         // the noise: every second edge shifts it, and only a change of its bit is heard
@@ -365,6 +384,7 @@ static void psg_run(s32 t) {
     }
     psg_t += n * TICK;
 }
+static void psg_run(s32 t) { for (; t > psg_part; psg_part += PART * MCLK_SAMPLE) psg_run_part(psg_part); psg_run_part(t); }
 void psg_write(u32 t, u32 v) {
     // The 68000 may have waited for the Z80's bus until long after the end; snd_frame_next() carries over three samples.
     t = place_of(t); u32 last = (most + 2) * MCLK_SAMPLE - 1; if (t > last) t = last; psg_run(t);
@@ -373,52 +393,39 @@ void psg_write(u32 t, u32 v) {
     else if (c == 3) { psg.noise = v & 7; psg.lfsr = 0x8000; }
     else if (v & 0x80) psg.period[c] = (psg.period[c] & 0x3f0) | (v & 15); else psg.period[c] = (psg.period[c] & 15) | (v & 0x3f) << 4;
 }
-static s32 psg_sum;
-#ifdef N64
-#define BOTH(o, s) *(u32 *)(o) = d | ((s) & 0xffff)
-#else
-#define BOTH(o, s) (o)[0] = dac_v, (o)[1] = (s), (void)d
-#endif
-static void psg_out(int n) {       // and the DAC's last value from dac_at on; psgbuf is left empty for the next frame
-    s32 s = psg_sum, *q = psgbuf; s16 *o = fm_stream; int i = 0; u32 d = (u32)(u16)dac_v << 16;
-    for (; i < n && (i < dac_at || i & 3); i++, o += 2) { s += *q; *q++ = 0; o[1] = s; if (i >= dac_at) o[0] = dac_v; }
-#ifdef N64
-    if (!psg_heard) {               // (nothing of psgbuf is even read)
-        u32 v = d | (s & 0xffff); u64 vv = (u64)v << 32 | v; typedef u64 __attribute__((may_alias)) two;
-        for (; i + 4 <= n; i += 4, o += 8) { CLAIM(o); ((two *)o)[0] = ((two *)o)[1] = vv; }
-        for (; i < n; i++, o += 2) o[0] = dac_v, o[1] = s;
-        return;
-    }
-#endif
-    psg_heard = 0;
-    for (; i + 4 <= n; i += 4, o += 8, q += 4) {
-        CLAIM(o);
-#ifdef N64
-        typedef u64 __attribute__((may_alias)) two; if (!(((two *)q)[0] | ((two *)q)[1])) { u32 v = d | (s & 0xffff); ((two *)o)[0] = ((two *)o)[1] = (u64)v << 32 | v; continue; }       // no edge in these four
-#endif
-        #define ONE(k) s += q[k]; q[k] = 0; BOTH(o + 2 * k, s);
-        ONE(0) ONE(1) ONE(2) ONE(3)
-    }
-    for (; i < n; i++, o += 2) { s += *q; *q++ = 0; o[0] = dac_v; o[1] = s; }
-    psg_sum = s;
+// What the RSP does with the lists, for the reference: into fm_stream for each sample the DAC's value and the PSG's
+void snd_expand(int n) {
+    static s32 d[SND_MAX + 2]; memset(d, 0, sizeof d); const u32 *w = snd_lists.word; s32 s = (s16)snd_lists.start; s16 v = snd_lists.start >> 16;
+    for (const u32 *e = snd_lists.edge; *e != SND_END; e++) d[*e >> 16] += (s16)*e;
+    for (int i = 0; i < n; i++) { if (*w >> 16 == i) v = *w++; s += d[i]; fm_stream[i * 2] = v; fm_stream[i * 2 + 1] = s; }
+}
+static void lists_begin(int k) {
+    snd_lists.edge = k ? edges1 : edges0; snd_lists.word = words[k]; snd_lists.nedge = snd_lists.nword = 0; snd_lists.start = (u32)(u16)dac_v << 16 | (psg_sum & 0xffff);
+    dac_at = 0; psg_part = PART * MCLK_SAMPLE;
 }
 void snd_reset(void) {
-    if (!fm_cmd) fm_cmd = cmds[0], fm_stream = stream0;
+    if (!fm_cmd) fm_cmd = cmds[0], fm_stream = stream;
     memset(&psg, 0, sizeof psg); for (int i = 0; i < 4; i++) { psg.vol[i] = 15; psg.left[i] = 1; } psg.lfsr = 0x8000;
-    memset(psgbuf, 0, sizeof psgbuf); memset(psg_amp, 0, sizeof psg_amp); psg_t = 0; psg_sum = 0;
+    memset(psg_amp, 0, sizeof psg_amp); memset(psg_over, 0, sizeof psg_over); psg_t = 0; psg_sum = psg_rest = 0;
     cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; full_on = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
+    lists_begin(fm_cmd != cmds[0]);
 }
 int snd_frame_end(void) {
     u32 t = LINES * MCLK_LINE; int n = most;
     timers(t); base_t += t; t_next = 0;
-    dac_run_to(n); fm_ran += n; if (full_on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
+    dac_run_to(n); fm_ran += n; if (full_on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE);
+    if (psg_rest) snd_lists.edge[snd_lists.nedge++] = (n - 1) << 16 | (psg_rest & 0xffff), psg_sum += psg_rest, psg_rest = 0;
+    snd_lists.edge[snd_lists.nedge++] = snd_lists.word[snd_lists.nword++] = SND_END; dac_at = n;
+#ifndef N64
+    snd_expand(n);
+#endif
     return n;
 }
 // on to the next frame; the set just closed stays as it is until the one after
 void snd_frame_next(int n) {
-    for (int i = 0; i < 3; i++) { psgbuf[i] = psgbuf[n + i]; psgbuf[n + i] = 0; if (psgbuf[i]) psg_heard = 1; }       // steps and their rests may lie past the end; psg_out() has emptied the others
     psg_t -= n * MCLK_SAMPLE; frac = frac + LINES * MCLK_LINE + more - n * MCLK_SAMPLE; more = slope = 0; most = (LINES * MCLK_LINE + frac) / MCLK_SAMPLE;
-    cur = dac_at = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; fm_stream = k ? stream1 : stream0;
+    cur = fm_ncmd = 0; int k = fm_cmd == cmds[0]; fm_cmd = cmds[k]; lists_begin(k);
+    for (int i = 0; i < 4; i++) { s32 d = psg_over[i]; psg_over[i] = 0; change(i, d); }
     if (full_on) catch_up();
 }
 // The next frame's sound gets longer by so many master clocks (or shorter), evenly from its start to its end: put in at one

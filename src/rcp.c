@@ -9,7 +9,7 @@
 DEFINE_RSP_UCODE(rsp_fm);
 static u8 fm_state[(FM_STATE_SIZE + 15) & ~15] __attribute__((aligned(16)));
 static volatile int running;            // 0 nothing, 1 drawing, 2 FM
-static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); static struct { u32 cmds, out, stream; } fm_job;
+static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); static struct { u32 cmds, out, stream, edges, words, start, n; } fm_job;
 static u64 *volatile rdp_list, *volatile rdp_end; static volatile int rdp_busy;
 u32 rcp_t0, rcp_ticks[5];               // time the pieces took: drawing, FM, RDP; the longest of the first two
 static u32 rdp_t0;
@@ -18,6 +18,7 @@ static u32 rdp_t0;
 static void fm_start(void) {
     rsp_load_code(rsp_fm.code, (u8 *)rsp_fm.code_end - rsp_fm.code, 0);
     u32 *p = UncachedAddr(rsp_fm.data + FM_STATE_SIZE); p[0] = fm_job.cmds; p[1] = fm_job.out; p[2] = fm_job.stream; p[3] = PhysicalAddr(fm_state);
+    p = UncachedAddr(rsp_fm.data + FM_LISTS); p[0] = fm_job.edges; p[1] = fm_job.words; p[2] = fm_job.start; p[3] = fm_job.n;
     rsp_load_data(rsp_fm.data, (u8 *)rsp_fm.data_end - rsp_fm.data, 0);
     fm_waits = 0; running = 2; rcp_t0 = TICKS_READ(); rsp_run_async();
 }
@@ -58,16 +59,17 @@ void rcp_wait_rdp(void) { SLEEP_WHILE(rcp_running()); }
 void rcp_fm(s16 *out, int n) {
     data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(fm_stream, (n + 32) * 4);
     data_cache_hit_invalidate(out, ((n + 63) & ~31) * 4);
-    rcp_wait(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream);
+    rcp_wait(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = 0;       // (fm_stream is there already)
     fm_start();
 }
 // the same, but it may wait its turn: returns at once. (Only the RSP writes there, and only the sound hardware reads it.)
 void rcp_fm_queue(s16 *out, int n) {
-    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(fm_stream, (n + 32) * 4);
+    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(snd_lists.edge, snd_lists.nedge * 4); data_cache_hit_writeback(snd_lists.word, snd_lists.nword * 4);
     // The one before has to be done, not only started: the next picture's commands are written over its own. (When pictures
     // were made faster than shown after a late one, the RSP missed the end of its list and wrote on behind the sound.)
     SLEEP_WHILE(fm_waits || running == 2);
-    disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_waits = 1;
+    disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream);
+    fm_job.edges = PhysicalAddr(snd_lists.edge); fm_job.words = PhysicalAddr(snd_lists.word); fm_job.start = snd_lists.start; fm_job.n = n; fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
 void rcp_draw_start(const u32 *more) { disable_interrupts(); second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }

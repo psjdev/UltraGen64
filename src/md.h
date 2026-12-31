@@ -157,6 +157,9 @@ u16  vdp_rgb555(u16 c, int shade);          // shade: 0 normal 1 shadow 2 highli
 #define SND_MAX 1088
 extern u32 *fm_cmd; extern int fm_ncmd;     // see fm.h
 extern s16 *fm_stream;                      // for each sample: the DAC's value, the PSG's
+typedef struct { u32 *edge, *word; int nedge, nword; u32 start; } snd_lists_t; extern snd_lists_t snd_lists;     // what that is made from (sound.c); start: both values before the first sample
+#define SND_END 0x7fff0000u
+void snd_expand(int n);
 void snd_reset(void);
 void fm_write(u32 t, int port, u32 v);
 u32  fm_status(u32 t);
