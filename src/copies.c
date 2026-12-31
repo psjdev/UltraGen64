@@ -62,11 +62,13 @@ void copy_reset(void) {
     if (kind == BOOT) { shown = 1; cover(BOOT_AT); } else if (shown) shown = 0, cover(0);
 }
 u32 copy_r8(u32 a) {
+    if (own_ram) return own_port_r(a);
     if (kind == ANSWERS) for (int k = 0; k < 2; k++) if (copy->says[k].at == a) return copy->says[k].v;
     if (kind == LATCH && a >> 8 == 0xa130) return a & 1 ? latch[a >> 1 & 127] >> 1 : 0;
     return 0xff;
 }
 void copy_w8(u32 a, u32 v) {
+    if (own_ram) { own_port_w(a, v); return; }
     if (kind == LATCH && a >> 8 == 0xa130 && a & 1) latch[a >> 1 & 127] = v;
     else if (kind == SWAP && a == SWAP_AT && (v & 1) != shown) { shown = v & 1; cover(shown ? 0x8000 : 0); }
     else if (kind == BOOT) {      // 402000: how many 128 KB, 404000 and 400000: from which on, and go

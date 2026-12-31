@@ -199,7 +199,7 @@ void bus_w16(u32 a, u32 v) {
     if (a < 0x400000) { bus_w8(a, v >> 8); bus_w8(a + 1, v & 0xff); return; }
     if (a >= 0xa00000 && a < 0xa10000) { z80_area_w(a, v >> 8); return; }
     if ((a & 0xffff00) == 0xa10000) { io_w(a, v & 0xff); return; }
-    bus_w8(a, v >> 8); if ((a & 0xffff00) == 0xa13000) bus_w8(a + 1, v & 0xff);
+    bus_w8(a, v >> 8); if ((a & 0xff9f00) == 0xa11000) bus_w8(a + 1, v & 0xff);      // A130xx and A150xx, a cartridge's own
 }
 // the video chip hears that an interrupt is taken, not which: it takes back the frame's one if both are there (Fatal Rewind)
 void bus_irq_ack(int l) { if (vdp.vint && vdp.reg[1] & 0x20) vdp.vint = 0; else vdp.hint = 0; cpu68k.irq = vdp_irq(); }
@@ -294,7 +294,7 @@ void md_frame(void) {
     vdp.hc = vdp.reg[10]; vdp.hc_line = 0;
     if (!vdp.hc) { vdp.hint = 1; vdp.hc_line = 1; }
     while (pos68() < all) run_to(all);
-    z80_sync(LINES * MCLK_LINE);
+    z80_sync(LINES * MCLK_LINE); if (own_ram) own_frame();
     md.z80_t -= LINES * MCLK_LINE; if ((s32)md.z80_t < 0) md.z80_t = 0;
     md.dma_until = md.dma_until > LINES * MCLK_LINE ? md.dma_until - LINES * MCLK_LINE : 0;
     carry = pos68() - all; vdp.dma_end = 0; md.frames++; if (md.sram_light) sram_settle();
