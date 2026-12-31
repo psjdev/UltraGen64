@@ -40,6 +40,7 @@ void mdcart_banks(u32 a, u32 v) {         // 0xa130f3 - ff
 
 // ---- reads and writes that aren't plain ROM ----
 u32 mdcart_r8(u32 a) {
+    if (own_ram) return own_r8(a);
     if (wire == CODE) {
         if (a < 0x380000) return 0xff;
         if (!(a & 1)) return sockets ? pad_lines(3, md.jcart_th) & 0x3f : 0xff;
@@ -50,7 +51,7 @@ u32 mdcart_r8(u32 a) {
 }
 // n: bytes at once
 void mdcart_w(u32 a, u32 v, int n) {
-    if (a < 0x200000 || !wire) return;
+    if (a < 0x200000 || !wire) { if (own_ram) own_w(a, v, n); return; }
     int low = n == 2 || a & 1;
     switch (wire) {
     case EA: if (low) line(v >> 6 & 1, v >> 7 & 1); break;
@@ -101,6 +102,7 @@ void mdcart_init(void) {
         else if (SERIAL("T-113016") || NAME("SONIC THE HEDGEHOG 2")) want = 0;
         else if (file_end < 0x200000) want = 1, s = 0x200000, e = 0x20ffff;                         // it may have some that the header keeps quiet about
     }
+    int own = own_init(); if (own) want = 0;
     md.save_bytes = ee.bits ? ee.mask + 1 : 0;
     if (want && md.sram) { md.sram_start = s & 0xfffffe; md.sram_end = e | 1; }
     // Such a chip is there again and again in the empty half (Barkley 2 says 200001 and uses 230001 on), and headers may say
@@ -109,6 +111,7 @@ void mdcart_init(void) {
     if (!wire && !want) md.sram = 0;
     cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
     cart_loud = want && md.sram ? md.sram_end + 1 : 0x400000; if (wire && cart_loud < 0x400000) cart_loud = 0x400000;
+    if (own) cart_quiet = 0x300000;
     if (copy_init()) cart_loud = 0xa00000;
     // hidden behind ROM until the game asks, unless there is no ROM
     md.sram_show0 = want && (md.sram_start > file_end || SERIAL("T-172026") || SERIAL("T-172116")) && !NAME("SONIC THE HEDGEHOG 3");
@@ -120,8 +123,8 @@ void mdcart_reset(void) {
         bank_now[w] = w; const u8 *p = bank_at(w);
         if (md.sram_end > md.sram_start && w >= (int)(md.sram_start >> 19) && w <= (int)(md.sram_end >> 19) && w << 19 >= (int)md.rom_size) p = 0;
         if (w >= 4 && md.rom_size <= 0x200000 && NAME("SONIC & KNUCKLES")) p = 0;                     // the slot on top is empty
-        if ((wire == EA || wire == SEGA || wire == ACC16) && w >= 4) p = 0; if (wire == CODE && w == 7) p = 0;
+        if ((wire == EA || wire == SEGA || wire == ACC16) && w >= 4) p = 0; if (own_ram && w >= 4) p = 0; if (wire == CODE && w == 7) p = 0;
         md.win[w] = (const u8 *)1; window(w, p);
     }
-    copy_reset();
+    copy_reset(); if (own_ram) own_reset();
 }
