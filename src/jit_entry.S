@@ -774,6 +774,7 @@ fast_ra:
 # that write to the chip word by word ask whether its queue is full before each of them.
     .section .text.vdp_stat, "ax", @progbits
     .weak frame
+    .weak vdp_stat                  # (tests/t_jit.c has another)
 vdp_stat:
     lui v0, 0xff
     ori v0, v0, 0x1c

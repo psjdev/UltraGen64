@@ -31,6 +31,9 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
+// The status as jit_entry.S asks for it: here that is memory like the rest, and -1 (not mine) where bit 15 is set, as the chip's never is. The registers that it may change are changed.
+asm(".globl vdp_stat\n.set push\n.set noat\n.set noreorder\nvdp_stat: lui $2, 0xff\nori $2, $2, 0x1c\nand $2, $2, $1\nlui $3, 0xc0\nori $3, $3, 4\nbne $2, $3, 1f\nli $2, -1\n"
+    "andi $3, $1, 0xffe\nlui $4, %hi(io)\naddu $3, $3, $4\nlh $2, %lo(io)($3)\nbgez $2, 1f\nnop\nli $2, -1\n1: li $3, 0x1234567\njr $31\nli $4, -77\n.set pop");
 vdp_t vdp; s32 (*wait_int_at)(int); int wait_ints, wait_changed;
 extern u8 jit_wary; void jit_old(u32); extern void jit_enter(void *); extern void *jit_lookup(u32); void jit_next(void), jit_forget(int);
 
