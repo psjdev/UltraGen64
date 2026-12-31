@@ -6,7 +6,8 @@
 #include "../src/md.h"
 void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_ctl(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
 #include "../src/wait.h"
-u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
+int fast_vlb(u32 *x) { return 0; } int fast_vlbu(u32 *x) { return 0; }
+u32 *z_base, *z_end; u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
 md_t md = { .clk = 7280 };
 static u8 *rom, *ram, io[4096], shadow[65536], ioshadow[4096];
 #define ROMSZ 0x100000

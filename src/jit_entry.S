@@ -279,6 +279,7 @@ jit_wait:                           # at: the 68000's pc
 # lines.c would do it. Whatever is not just that goes there. at = the 68000's pc, also stored; v0 = X_LINES
     .section .text.jit_line, "ax", @progbits
     .weak vdp                # (the tests of the translator alone have none)
+    .weak z_trap
     .globl jit_line
 jit_line:
     lui v1, %hi(md)
