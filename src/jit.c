@@ -1800,10 +1800,23 @@ void jit_busy(u32 pc, int n) {
 // between two pictures, when the 68000 isn't running; 0: nothing to gain, -1: look again
 u32 *jit_unlate(void), jit_is_late;
 struct late lates[64];
-int jit_pack(void) {
+// How many of the looks found the processor in code that shares its place in the instruction cache with other code that is busy
+// too, one of them translated: those push each other out all the time. Where code lies is chance, and such a pair can cost a fifth
+// of a picture in any game, however light.
+static int in_the_way(int all) {
+    static u32 most[512]; static s16 left[512]; int n = 0; memset(left, 0, sizeof left);
+    for (int i = 0; i < all; i++) { u32 a = samples[i] >> 5; int p = a & 511; if (!left[p]) most[p] = a, left[p] = 1; else left[p] += most[p] == a ? 1 : -1; }
+    for (int i = 0; i < all; i++) { u32 a = samples[i], b = most[a >> 5 & 511] << 5; n += a >> 5 != b >> 5 && (a - jit_code_lo < jit_code_hi - jit_code_lo || b - jit_code_lo < jit_code_hi - jit_code_lo); }
+    return n;
+}
+int jit_pack(int full) {
     memset(lates, 0, sizeof lates); if (jit_is_late) { s32 c = cpu68k.cycles; jit_unlate(); cpu68k.cycles = c; }
     enum { MOST = 80 }; typedef struct { block_t *b; int n; u32 size; } busy_t; static busy_t h[MOST]; busy_t x;
-    int nh = 0, all = jit_sample_at - samples, n = 0, out = 0, more = 0;
+    int nh = 0, all = jit_sample_at - samples, n = 0, out = 0, more = 0, way = in_the_way(all);
+#ifndef QUIET
+    debugf("jit: %d of %d looks in the way of others\n", way, all);
+#endif
+    if (!full && way * 32 < all) return 0;
     for (int i = 0; i < all; i++) if (samples[i] >= jit_code_lo && samples[i] < jit_code_hi) samples[n++] = samples[i];
     if (sample_gen != jit_flushes || jit_want_flush || hot < 2048 || n < all / jit_share || n < 64 || side_left() < 12 * 1024) return 0;
     u32 piece = ((u32)lcp[0] + 0x3fff) & ~0x3fff;
