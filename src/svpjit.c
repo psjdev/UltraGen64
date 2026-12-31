@@ -367,7 +367,7 @@ static void at_steps(void) {            // address in T1
 static u32 three[3]; static void port_r3(u32 *p) { for (int i = 0; i < 3; i++) three[i] = svp_port(p - S.from, 0, 0); }
 static void port_other(void *f) {
     IT(SH_, X, BASE, OFF(x)); IT(SH_, Y, BASE, OFF(y)); IT(SW, RA_, SP_, 120); jal(f); nop(); k.base_ok = 0; need_base(); move(UP, ZR);
-    if (f == port_r3) { li(T4, (u32)three); IT(LW, V0, T4, 0); IT(LW, 3, T4, 4); IT(LW, 6, T4, 8); }
+    if (f == port_r3) { u32 at = (u32)three; lui(T4, (at + 0x8000) >> 16); addiu(T4, T4, at); IT(LW, V0, T4, 0); IT(LW, 3, T4, 4); IT(LW, 6, T4, 8); }
     IT(LW, RA_, SP_, 120); IT(LH, X, BASE, OFF(x)); RT(8, 0, RA_, 0); IT(LH, Y, BASE, OFF(y));
 }
 static void make_ports(void) {
