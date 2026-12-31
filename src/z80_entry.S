@@ -34,7 +34,7 @@ z_enter:
     IN
     jr $4
     nop
-    .globl z_short, z_leave, z_leave_pc
+    .globl z_short, z_leave
 z_short:                        # pc in v0
     b 1f
     li $4, 1
@@ -57,18 +57,14 @@ z_stop:                         # the clocks ran out in a twin: at v0; ra is whe
     sw $2, %lo(z_resume_pc)($1)
     .comm z_resume, 4, 4
     .comm z_resume_pc, 4, 4
-z_leave_pc:                     # z80.pc is right already
-    OUT
-    b z_out
-    li $4, 0
     .section .text.jit_cold, "ax", @progbits
-# an exit that isn't linked yet: target in v0
+# an exit that isn't linked yet (z_do_link)
     .globl z_link
 z_link:
     OUT
     addiu $4, $31, -8
     jal z_do_link
-    move $5, $2
+    nop
     move $4, $2
     IN
     jr $4
@@ -87,6 +83,32 @@ z_jump:
     jr $3
     nop
     .section .text.jit_cold, "ax", @progbits
+# from the exception vector (jit_trap): a trap was sprung in translated code, at ra
+    .globl z_trap
+z_trap:
+    lui $1, %hi(z_trap_regs)
+    addiu $1, $1, %lo(z_trap_regs)
+    sw $2, 8($1); sw $3, 12($1); sw $4, 16($1); sw $5, 20($1); sw $6, 24($1); sw $8, 32($1); sw $9, 36($1); sw $10, 40($1); sw $11, 44($1); sw $12, 48($1); sw $13, 52($1)
+    sw $16, 64($1); sw $17, 68($1); sw $18, 72($1); sw $19, 76($1); sw $20, 80($1); sw $21, 84($1); sw $22, 88($1); sw $23, 92($1); sw $24, 96($1); sw $31, 124($1)
+    move $4, $31
+    jal zc_trap
+    nop
+    lui $1, %hi(z_trap_regs)
+    addiu $1, $1, %lo(z_trap_regs)
+    move $7, $2
+    lw $2, 8($1); lw $3, 12($1); lw $4, 16($1); lw $5, 20($1); lw $6, 24($1); lw $8, 32($1); lw $9, 36($1); lw $10, 40($1); lw $11, 44($1); lw $12, 48($1); lw $13, 52($1)
+    lw $24, 96($1); lw $31, 124($1)
+    la $25, z80_ram
+    bnez $7, 1f
+    nop
+    jr $31
+    nop
+1:  lh $1, 4($7)
+    lbu $2, 10($7)
+    addu $30, $30, $1
+    addu $24, $24, $2
+    j z_smc
+    lhu $2, 6($7)
 # not translated: entered with the address in v0
     .globl z_new
 z_new:

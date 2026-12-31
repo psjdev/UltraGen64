@@ -23,7 +23,7 @@ extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
 #define SZT  0x2000
 #define SZPT 0x2100
 void *z_table[0x2000]; const u8 *z_bankp;
-extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_stop(void), z_idle(void);
+extern void z_leave(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_stop(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
 extern u32 *z_resume, z_resume_pc;       // see z_translate()
 #define MAXB 1500
@@ -142,10 +142,26 @@ static int live_at(u32 pc, int depth) {
 }
 
 // ---- emitting ----
-static struct { u32 *at, *back; u8 kind; u16 pc; s16 cyc, r; u8 a, val; } later[LONGEST * 9]; static int nlater; static u8 toomany[0x2000];
-enum { L_NEXT = 9, L_STEP = 10, L_RD = 0, L_RD16, L_WR, L_WR16, L_SMC, L_EXIT, L_JUMP, L_STOP };
+static struct { u32 *at; u8 kind; u16 pc; s16 cyc, cost, r; } later[LONGEST * 5]; static int nlater; static u8 toomany[0x2000];
+enum { L_NEXT, L_STEP, L_EXIT, L_STOP };
 static int total, before, after, count, next_pc;        // clocks of the stretch, and up to this instruction
+// The clocks are taken off where a stretch is left, most in the slot of the branch: how many are off here already.
+static int paid;
+// The Z80's own RAM is all that memory accesses in the code can do: a trap looks whether the address is one of it, and another whether
+// the byte that was written has a mark. Where one of those is sprung is looked up here, by address. A place that has met something
+// else goes by way of a piece of code of its own from then on (zc_trap()).
+#define MAXSITES 6000
+typedef struct { u32 *at; s16 cyc; u16 pc, d; u8 r, kind, a, s; } site_t; static site_t sites[MAXSITES]; static int nsites, nfar;
+enum { S_RD, S_RD16, S_POP, S_WR, S_WR16, S_SMC };
+#define FAR_WORDS 14
+int z_keep_r;           // the refresh counter is kept up: only for programs that read it
+static int waits_for;   // for the cartridge's bus, at the most
 static void defer(int kind, int pc, int cy, int r) { later[nlater].at = cp; later[nlater].kind = kind; later[nlater].pc = pc; later[nlater].cyc = cy; later[nlater].r = r; nlater++; }
+static void site(int kind, int a, int r) {
+    site_t *q = &sites[nsites++]; q->at = cp; q->kind = kind; q->a = a; q->s = r; q->cyc = kind == S_SMC ? paid - after : paid - before; q->pc = next_pc; q->d = 0; q->r = count; if (kind != S_SMC) nfar++, waits_for += kind == S_RD || kind == S_WR ? 3 : 6;
+}
+#define TGEIU(s, i) w(1u << 26 | (s) << 21 | 9 << 16 | (i))
+#define TNEZ(s) w((s) << 21 | 0x36)
 static int hl;      // HL, IX or IY: what 4 and 5 are halves of
 
 static int get8(int n, int tmp) {       // register n's value, in tmp or where it lives
@@ -161,38 +177,44 @@ static void put8(int n, int s) {        // s: 0 to 255
     int p = n < 2 ? BC : n < 4 ? DE : hl;
     if (n & 1) { andi(p, p, 0xff00); or_(p, p, s); } else { andi(p, p, 0xff); sll(AT, s, 8); or_(p, p, AT); }
 }
-// memory: the address is in A0 (a clean 16 bits) and survives, as does A1
-static void rd(int d) {
-    sltiu(AT, A0, 0x2000); defer(L_RD, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0); IT(LBU, V0, AT, 0); later[nlater - 1].back = cp; move(d, V0);
+// Memory. a: the register with the address, 16 clean bits or a little beside them (IX + d)
+static void marked(int a, int d) { site(S_SMC, a, 0); sites[nsites - 1].d = d; TNEZ(V0); }
+static void two(int d, int at, int b) { IT(LBU, V1, b, at + 1); IT(LBU, d, b, at); sll(V1, V1, 8); or_(d, d, V1); }
+static void rd(int d, int a) { site(S_RD, a, d); TGEIU(a, 0x2000); addu(AT, BASE, a); IT(LBU, d, AT, 0); }
+static void rd16(int d, int a, int kind) { site(kind, a, d); TGEIU(a, 0x1fff); addu(AT, BASE, a); two(d, 0, AT); }
+static void wr(int s, int a) { site(S_WR, a, s); TGEIU(a, 0x2000); addu(AT, BASE, a); IT(SB, s, AT, 0); IT(LBU, V0, AT, MARK); marked(a, 0); }
+static void wr16(int s, int a, int check) {
+    site(S_WR16, a, s); sites[nsites - 1].d = check; TGEIU(a, 0x1fff); addu(AT, BASE, a); srl(V0, s, 8); IT(SB, s, AT, 0); IT(SB, V0, AT, 1);
+    if (check) { IT(LBU, V0, AT, MARK); IT(LBU, V1, AT, MARK + 1); or_(V0, V0, V1); marked(a, 0); }
 }
-static void wr_check(int cy) {          // AT = where in the RAM; V0 = the mark
-    defer(L_SMC, next_pc, total - cy, count); w(BNE(V0, ZR)); nop();
+static void push(int s) { addiu(SP, SP, -2); wr16(s, SP, 0); }
+static void pop(int d) { rd16(d, SP, S_POP); addiu(SP, SP, 2); }
+// an address that stands in the program: k & 1: two bytes, k & 2: written
+static void at_known(int k, int r, u32 a) {
+    int in = a < 0x4000 && (!(k & 1) || (a & 0x1fff) != 0x1fff); u32 o = a & 0x1fff;
+    if (!in) {
+        waits_for += k & 1 ? 6 : 3; li(A0, a); if (k & 2) move(A1, r); jal(k & 2 ? k & 1 ? z_wr16 : z_wr : k & 1 ? z_rd16 : z_rd); li(A2, paid - before); if (!(k & 2)) move(r, V0);
+    } else if (!(k & 2)) { if (k & 1) two(r, o, BASE); else IT(LBU, r, BASE, o); }
+    else {
+        if (k & 1) { srl(V0, r, 8); IT(SB, r, BASE, o); IT(SB, V0, BASE, o + 1); IT(LBU, V0, BASE, o + MARK); IT(LBU, V1, BASE, o + MARK + 1); or_(V0, V0, V1); }
+        else { IT(SB, r, BASE, o); IT(LBU, V0, BASE, o + MARK); }
+        marked(ZR, o);
+    }
 }
-static void wr(int s) {
-    move(A1, s); sltiu(AT, A0, 0x2000); int k = nlater; defer(L_WR, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
-    IT(SB, A1, AT, 0); IT(LBU, V0, AT, MARK); wr_check(after); later[k].back = cp;
-}
-static void rd16(int d) {
-    sltiu(AT, A0, 0x1fff); defer(L_RD16, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
-    IT(LBU, V1, AT, 1); IT(LBU, V0, AT, 0); sll(V1, V1, 8); or_(V0, V0, V1); later[nlater - 1].back = cp; move(d, V0);
-}
-static void wr16(int s, int check) {
-    move(A1, s); sltiu(AT, A0, 0x1fff); int k = nlater; defer(L_WR16, 0, total - before, 0); w(BEQ(AT, ZR)); addu(AT, BASE, A0);
-    srl(V0, A1, 8); IT(SB, A1, AT, 0); IT(SB, V0, AT, 1);
-    if (check) { IT(LBU, V0, AT, MARK); IT(LBU, V1, AT, MARK + 1); or_(V0, V0, V1); wr_check(after); }
-    later[k].back = cp;
-}
-static void push(int s) { addiu(SP, SP, -2); andi(SP, SP, 0xffff); move(A0, SP); wr16(s, 0); }
-static void pop(int d) { move(A0, SP); rd16(d); addiu(SP, SP, 2); andi(SP, SP, 0xffff); }
 // operands: constants, or read as the code runs where they keep changing
 static zi_t *cur;
 static void imm8(int d, int at) { if (bytes_change(cur, at, at + 1)) IT(LBU, d, BASE, cur->pc + at); else li(d, rb(cur->pc + at)); }
 static void imm16(int d, int at) {
     if (bytes_change(cur, at, at + 2)) { IT(LBU, AT, BASE, cur->pc + at + 1); IT(LBU, d, BASE, cur->pc + at); sll(AT, AT, 8); or_(d, d, AT); } else li(d, rw(cur->pc + at));
 }
-static void disp(void) {                // A0 = IX + d
-    if (bytes_change(cur, 2, 3)) { IT(LB, AT, BASE, cur->pc + 2); addu(A0, cur->x, AT); } else addiu(A0, cur->x, (s8)rb(cur->pc + 2));
-    andi(A0, A0, 0xffff);
+// what LD A,(nn) and the like get at; k as in at_known()
+static void at_word(int k, int r, int at) {
+    if (!bytes_change(cur, at, at + 2)) { at_known(k, r, rw(cur->pc + at)); return; }
+    imm16(A0, at); if (k & 2) { if (k & 1) wr16(r, A0, 1); else wr(r, A0); } else if (k & 1) rd16(r, A0, S_RD16); else rd(r, A0);
+}
+static int disp(void) {                 // IX + d, in the register that comes back
+    if (bytes_change(cur, 2, 3)) { IT(LB, AT, BASE, cur->pc + 2); addu(A0, cur->x, AT); return A0; }
+    int d = (s8)rb(cur->pc + 2); if (!d) return cur->x; addiu(A0, cur->x, d); return A0;
 }
 
 // ---- flags: pieces go to T4, then into F with what stays ----
@@ -293,34 +315,34 @@ static void one(zi_t *i, int need) {            // everything without a jump
     cur = i; hl = i->x; int ia = i->pre ? 2 : 1;            // where immediates start
     if (op == 0xcb) {
         int o = i->op2, zz = o & 7;
-        if (i->pre) { disp(); rd(T5); if (o >> 6 == 1) { srl(V1, A0, 8); cb(o, T5, need, V1); return; } hl = HL; cb(o, T5, need, 0); if (zz != 6) put8(zz, T5); wr(T5); return; }
-        if (zz == 6) { move(A0, HL); rd(T5); cb(o, T5, need, 0); if (o >> 6 != 1) wr(T5); return; }
+        if (i->pre) { int a = disp(); rd(T5, a); if (o >> 6 == 1) { srl(V1, a, 8); cb(o, T5, need, V1); return; } hl = HL; cb(o, T5, need, 0); if (zz != 6) put8(zz, T5); wr(T5, a); return; }
+        if (zz == 6) { rd(T5, HL); cb(o, T5, need, 0); if (o >> 6 != 1) wr(T5, HL); return; }
         if (zz == 7) { cb(o, A, need, A); return; }
         int r = get8(zz, T5); cb(o, r, need, r); if (o >> 6 != 1) put8(zz, r); return;
     }
     if (op == 0xed) {
         int o = i->op2, p = rp[o >> 4 & 3];
         if (o >= 0xa0) {
-            int d = o & 8 ? -1 : 1; move(A0, HL); rd(T5); move(A0, DE);
+            int d = o & 8 ? -1 : 1; rd(T5, HL); move(A0, DE);
             addiu(HL, HL, d); andi(HL, HL, 0xffff); addiu(DE, DE, d); andi(DE, DE, 0xffff); addiu(BC, BC, -1); andi(BC, BC, 0xffff);
             fl_begin();
             if (need & fP) { sltu(AT, ZR, BC); sll(AT, AT, 2); fl_or(AT); }
             if (need & fXY) { addu(T0, T5, A); andi(AT, T0, 8); fl_or(AT); sll(AT, T0, 4); andi(AT, AT, 32); fl_or(AT); }
-            fl_end(need, fP | fH | fN | fXY); wr(T5); return;
+            fl_end(need, fP | fH | fN | fXY); wr(T5, A0); return;
         }
         switch (o & 7) {
         case 2: adcsbc16(p, o & 8, need); return;
-        case 3: imm16(A0, 2); if (o & 8) rd16(p); else wr16(p, 1); return;
+        case 3: at_word(o & 8 ? 1 : 3, p, 2); return;
         case 4: move(A1, A); li(A, 0); alu(2, A1, need); return;
         }
         return;
     }
     if (op >= 0x40 && op < 0x80) {
-        if (z == 6 || y == 6) { if (i->pre) disp(); else move(A0, hl); hl = HL; if (z == 6) { rd(V0); put8(y, V0); } else wr(get8(z, A1)); return; }
+        if (z == 6 || y == 6) { int a = i->pre ? disp() : hl; hl = HL; if (z == 6) { if (y == 7) rd(A, a); else { rd(V0, a); put8(y, V0); } } else wr(get8(z, A1), a); return; }
         if (z != y) put8(y, get8(z, T5)); return;
     }
     if (op >= 0x80 && op < 0xc0) {
-        if (z == 6) { if (i->pre) disp(); else move(A0, hl); rd(V0); alu(y, V0, need); return; }
+        if (z == 6) { rd(V0, i->pre ? disp() : hl); alu(y, V0, need); return; }
         if (z == 7) { move(A1, A); alu(y, A1, need); return; }
         alu(y, get8(z, T5), need); return;
     }
@@ -332,11 +354,11 @@ static void one(zi_t *i, int need) {            // everything without a jump
         case 0xf1: pop(V0); srl(A, V0, 8); andi(F, V0, 0xff); return;
         case 0xc5: case 0xd5: push(pp[p]); return;    case 0xe5: push(hl); return;
         case 0xf5: sll(A1, A, 8); or_(A1, A1, F); push(A1); return;
-        case 0xe3: move(A1, hl); move(A0, SP); rd16(hl); wr16(A1, 0); return;
+        case 0xe3: move(A1, hl); rd16(hl, SP, S_RD16); wr16(A1, SP, 0); return;
         case 0xeb: move(AT, DE); move(DE, HL); move(HL, AT); return;
         case 0xf9: move(SP, hl); return;
         case 0xf3: case 0xfb: lui(V1, ((u32)&z80 + 0x8000) >> 16);
-            if (op & 8) { IT(LBU, AT, V1, (u32)&z80.irq); defer(L_STEP, i->pc, total - before, count - i->r); w(BNE(AT, ZR)); nop(); }     // an interrupt that has waited for this comes one instruction later
+            if (op & 8) { IT(LBU, AT, V1, (u32)&z80.irq); defer(L_STEP, i->pc, paid - before, count - i->r); w(BNE(AT, ZR)); nop(); }     // an interrupt that has waited for this comes one instruction later
             if (op & 8) li(V0, 1); IT(SB, op & 8 ? V0 : ZR, V1, (u32)&z80.iff1); IT(SB, op & 8 ? V0 : ZR, V1, (u32)&z80.iff2); return;
         case 0xd9: {
             lui(V1, ((u32)&z80 + 0x8000) >> 16);
@@ -352,16 +374,15 @@ static void one(zi_t *i, int need) {            // everything without a jump
     case 0: if (op == 8) { lui(V1, ((u32)&z80 + 0x8000) >> 16); IT(LBU, T0, V1, (u32)&z80.af2.b.h); IT(LBU, T1, V1, (u32)&z80.af2.b.l); IT(SB, A, V1, (u32)&z80.af2.b.h); IT(SB, F, V1, (u32)&z80.af2.b.l); move(A, T0); move(F, T1); } return;
     case 1: if (op & 8) add16(hl, rr, need); else imm16(rr, ia); return;
     case 2:
-        if (op < 0x20) { move(A0, rr); if (op & 8) { rd(A); } else wr(A); return; }
-        imm16(A0, ia);
-        switch (op) { case 0x22: wr16(hl, 1); return; case 0x2a: rd16(hl); return; case 0x32: wr(A); return; default: rd(A); return; }
+        if (op < 0x20) { if (op & 8) rd(A, rr); else wr(A, rr); return; }
+        at_word(op == 0x22 ? 3 : op == 0x2a ? 1 : op == 0x32 ? 2 : 0, op < 0x30 ? hl : A, ia); return;
     case 3: addiu(rr, rr, op & 8 ? -1 : 1); andi(rr, rr, 0xffff); return;
     case 4: case 5:
-        if (y == 6) { if (i->pre) disp(); else move(A0, hl); rd(T5); incdec(T5, z & 1, need); wr(T5); return; }
+        if (y == 6) { int a = i->pre ? disp() : hl; rd(T5, a); incdec(T5, z & 1, need); wr(T5, a); return; }
         if (y == 7) { incdec(A, z & 1, need); return; }
         get8(y, T5); incdec(T5, z & 1, need); put8(y, T5); return;
     case 6:
-        if (y == 6) { if (i->pre) { disp(); imm8(A1, 3); } else { move(A0, hl); imm8(A1, 1); } wr(A1); return; }
+        if (y == 6) { int a = i->pre ? disp() : hl; imm8(A1, i->pre ? 3 : 1); wr(A1, a); return; }
         if (y == 7) { imm8(A, ia); return; }
         imm8(T5, ia); put8(y, T5); return;
     case 7:
@@ -410,7 +431,8 @@ static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); i
 void z80_flush(void) {
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
     if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
-    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0;
+    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = nfar = 0;
+    for (int i = 0; i < 0x1fff; i++) if (z80_ram[i] == 0xed && (z80_ram[i + 1] & 0xef) == 0x4f) z_keep_r = 1;
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
 // with, which then lies anywhere in the instruction cache. When nothing new has come up for a second, all is made again: only
@@ -430,7 +452,19 @@ static void forget(u32 pc) {           // all stretches from here: their old cod
 }
 static void compare(u32 pc, int b, int kind, int to, int cy, int r) { IT(LBU, AT, BASE, pc + b); xori(AT, AT, rb(pc + b)); defer(kind, to, cy, r); w(BNE(AT, ZR)); nop(); }
 static void go(u32 pc) { li(V0, pc); jmp(z_jump); nop(); }
-static void exit_to(u32 pc) { if (pc < 0x2000) { jal(z_link); li(V0, pc); } else { jmp(z_leave); ori(V0, ZR, pc); } }
+static int exact;
+// An exit: the clocks that aren't taken off yet go in the slot. The address behind it is for z_do_link(); above it how far back the
+// branch is that leads here, if it can go straight to the other stretch once that is known.
+static void refresh(int r) { if (r && z_keep_r) addiu(R, R, r); }
+static void exit_to(u32 pc, int cy, int r, u32 *from) {
+    u32 *at = cp; refresh(r);
+    if (pc < 0x2000) { int near = from && !cy && cp == at && cp - from < 0x10000 ? cp - from : 0; jal(z_link); if (cy) addiu(CYC, CYC, cy); else nop(); w(near << 16 | pc); }
+    else { if (cy) addiu(CYC, CYC, cy); jmp(z_leave); ori(V0, ZR, pc); }
+}
+// a branch out of the stretch, after which that many clocks are gone
+static void exit_if(u32 b, u32 to, int cost) {
+    defer(L_EXIT, to, exact ? paid - cost : 0, count); later[nlater - 1].cost = cost; w(b); if (exact || cost == paid) nop(); else { addiu(CYC, CYC, paid - cost); paid = cost; }
+}
 #ifdef SPIKE
 u32 z_t; void *z_translate2(u32 pc);
 void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_t += TICKS_READ() - t; return b; }
@@ -439,13 +473,14 @@ void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_
 // A turn of the Z80 ends anywhere. Where that often is inside the same stretch, the stretch gets an exact second version (twin),
 // which looks at the clocks before each instruction: the first one goes on there when they don't suffice for all of it, and the
 // next turn goes on in it where this one stopped (z_resume). A row of short turns so stays out of the interpreter.
-static u8 shorts[0x2000]; static int exact; int z_few = 8; u32 z_twins;
+static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
-    if (nblk >= MAXB || end - cp < 4000) z80_flush();
+    if (nblk >= MAXB || end - cp < 4000 + nfar * FAR_WORDS || nsites > MAXSITES - LONGEST * 4) z80_flush();
     int n = 0; u32 p = pc; total = 0;
     while (n < LONGEST) {
         zi_t *i = &t[n]; look(p, i); if (p + i->len > 0x2000) break;
+        if (!z_keep_r && i->op == 0xed && (i->op2 & 0xef) == 0x4f) z_keep_r = 1, z80_flush();       // (LD R,A and LD A,R)
         // code that keeps changing goes to the interpreter, unless it's only an operand
         int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
         i->check = 0; int lone = i->op == 0 && i->len == 1 && rb(p) != 0;      // a prefix that does nothing: because of what comes behind it
@@ -467,7 +502,7 @@ void *z_translate(u32 pc) {
     // z80_entry.S runs in every round of a loop that asks the sound chip: no code goes where it lies in the instruction cache
     const u32 taken = 780; u32 into = ((u32)cp - (u32)z_enter) & 0x3fff;
     if (into < taken) cp += (taken - into + 3) / 4; else if (into > 0x4000 - 384) cp += (0x4000 - into + taken + 3) / 4;
-    u32 *start = cp, *sh = 0; if (exact) for (int k = 0; k < n; k++) if (t[k].check) return 0;
+    if (!exact) w(0); u32 *start = cp, *sh = 0; if (exact) for (int k = 0; k < n; k++) if (t[k].check) return 0;
     int idle = !exact && (l->kind == K_COND || l->kind == K_END) ? waits(t, n) : 0; nlater = 0;
     int first = total - (l->kind == K_STEPEND ? 0 : l->cyc);     // the last one has to start with clocks left
     u32 *last = 0, *miss = 0;
@@ -476,60 +511,53 @@ void *z_translate(u32 pc) {
         if (have >= 6) { toomany[pc]++; forget(pc); last = 0; }
         for (int b = 0; b < 4; b++) if (t[0].check >> b & 1) compare(pc, b, L_NEXT, pc, 0, 0);
     }
-    if (!exact) { slti(AT, CYC, first + 1); sh = cp; w(BNE(AT, ZR)); addiu(CYC, CYC, -total); }
-    before = after = count = 0; int open = 1;
+    // Too few clocks for it: a trap, and the word in front of the stretch says where it goes then (jit_entry.S). With compares before it, a branch.
+    if (!exact) { if (t[0].check) { slti(AT, CYC, first + 1); sh = cp; w(BNE(AT, ZR)); nop(); } else { sh = cp; w(1u << 26 | CYC << 21 | 10 << 16 | (first + 1)); } }
+    before = after = count = paid = waits_for = 0; int open = 1;
     for (int k = 0; k < n; k++) {
         zi_t *i = &t[k]; before = after; after += i->cyc; count += i->r; next_pc = i->pc + i->len; cur = i; hl = i->x; int op = i->op;
-        if (exact) { int c = i->kind == K_STEPEND ? 0 : i->cyc; total = after; defer(L_STOP, i->pc, c, count - i->r); w(BLEZ(CYC)); addiu(CYC, CYC, -c); }
-        if (k) for (int b = 0; b < 4; b++) if (i->check >> b & 1) compare(i->pc, b, L_EXIT, i->pc, total - before, count - i->r);
+        if (exact) { int c = i->kind == K_STEPEND ? 0 : i->cyc; paid = before + c; defer(L_STOP, i->pc, c, count - i->r); w(BLEZ(CYC)); addiu(CYC, CYC, -c); }
+        if (k) for (int b = 0; b < 4; b++) if (i->check >> b & 1) compare(i->pc, b, L_EXIT, i->pc, paid - before, count - i->r), later[nlater - 1].cost = before;
         switch (i->kind) {
         case K_OP: one(i, need[k]); break;
-        case K_STEP: li(A2, total - before); jal(z_step); li(V0, i->pc); break;
-        case K_STEPEND: if (count - i->r) addiu(R, R, count - i->r); jmp(z_stepend); li(V0, i->pc); open = 0; break;
+        case K_STEP: li(A2, paid - before); jal(z_step); li(V0, i->pc); break;
+        case K_STEPEND: refresh(count - i->r); if (paid != before) addiu(CYC, CYC, paid - before); jmp(z_stepend); li(V0, i->pc); open = 0; break;
         case K_COND:
-            if (op == 0x10) { addiu(BC, BC, -0x100); andi(BC, BC, 0xffff); srl(AT, BC, 8); defer(L_EXIT, target(i), total - after - 5, count); w(BNE(AT, ZR)); nop(); }
-            else if (op < 0x40) { u32 b = cc_branch((op >> 3 & 7) - 4); defer(L_EXIT, target(i), total - after - 5, count); w(b); nop(); }
-            else if ((op & 7) == 2) { u32 b = cc_branch(op >> 3 & 7); defer(L_EXIT, target(i), total - after, count); w(b); nop(); }
+            if (op == 0x10) { addiu(BC, BC, -0x100); andi(BC, BC, 0xffff); srl(AT, BC, 8); exit_if(BNE(AT, ZR), target(i), after + 5); }
+            else if (op < 0x40) exit_if(cc_branch((op >> 3 & 7) - 4), target(i), after + 5);
+            else if ((op & 7) == 2) exit_if(cc_branch(op >> 3 & 7), target(i), after);
             else {      // calls and returns: over it when the condition fails
                 u32 b = inv(cc_branch(op >> 3 & 7)); u32 *skip = cp; w(b); nop();
                 int extra = (op & 7) == 4 ? 7 : 6;
                 if ((op & 7) == 4) { li(A1, next_pc); push(A1); } else { pop(V0); }
-                if (total - after - extra) addiu(CYC, CYC, total - after - extra);
-                if ((op & 7) == 4) { addiu(R, R, count); exit_to(target(i)); } else { jmp(z_jump); addiu(R, R, count); }
+                if ((op & 7) == 4) exit_to(target(i), paid - after - extra, count, 0); else { refresh(count); jmp(z_jump); addiu(CYC, CYC, paid - after - extra); }
                 patch(skip, cp);
             }
             break;
         case K_END:
             open = 0;
-            if (op == 0xc9) { pop(V0); jmp(z_jump); addiu(R, R, count); break; }
-            if (op == 0xe9) { move(V0, hl); jmp(z_jump); addiu(R, R, count); break; }
-            if (op == 0xc3 || op == 0xcd) if (bytes_change(i, 1, 3)) { if (op == 0xcd) { li(A1, next_pc); push(A1); } imm16(V0, 1); jmp(z_jump); addiu(R, R, count); break; }
+            if (op == 0xc9) { pop(V0); refresh(count); jmp(z_jump); addiu(CYC, CYC, paid - after); break; }
+            if (op == 0xe9) { move(V0, hl); refresh(count); jmp(z_jump); addiu(CYC, CYC, paid - after); break; }
+            if (op == 0xc3 || op == 0xcd) if (bytes_change(i, 1, 3)) { if (op == 0xcd) { li(A1, next_pc); push(A1); } imm16(V0, 1); refresh(count); jmp(z_jump); addiu(CYC, CYC, paid - after); break; }
             if (op == 0xcd || (op & 0xc7) == 0xc7) { li(A1, next_pc); push(A1); }
-            addiu(R, R, count);
-            if (idle && target(i) == pc) { li(A0, total); li(A1, count); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
-            else exit_to(target(i));
+            if (idle && target(i) == pc) { refresh(count); if (paid != after) addiu(CYC, CYC, paid - after); li(A0, after); li(A1, count); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
+            else exit_to(target(i), paid - after, count, 0);
             break;
         }
     }
-    if (open) { addiu(R, R, count); exit_to(p); }
+    if (open) exit_to(p, paid - after, count, 0);
     // what was put off. Waits for the cartridge's bus must not make the last one start too late
-    int wait = 0; for (int k = 0; k < nlater; k++) wait += later[k].kind <= L_WR16 ? later[k].kind & 1 ? 6 : 3 : 0; for (int k = 0; k < n; k++) if (t[k].kind == K_STEP) wait += 6;
-    u32 *out = 0; if (!exact) { sh[-1] += wait; patch(sh, cp); addiu(CYC, CYC, total); out = cp; jmp(z_short); li(V0, pc); }
+    for (int k = 0; k < n; k++) if (t[k].kind == K_STEP) waits_for += 6;
+    u32 *out = 0; if (!exact) { if (t[0].check) sh[-1] += waits_for, patch(sh, cp); else *sh += waits_for, start[-1] = (u32)cp; out = cp; jmp(z_short); li(V0, pc); }
     for (int k = 0; k < nlater; k++) {
         typeof(later[0]) *x = &later[k]; patch(x->at, cp);
         switch (x->kind) {
-        case L_RD: jal(z_rd); li(A2, x->cyc); jmp(x->back); nop(); break;
-        case L_RD16: jal(z_rd16); li(A2, x->cyc); jmp(x->back); nop(); break;
-        case L_WR: jal(z_wr); li(A2, x->cyc); jmp(x->back); nop(); jmp(x->at + 2); addu(AT, BASE, A0); break;
-        case L_WR16: jal(z_wr16); li(A2, x->cyc); jmp(x->back); nop(); jmp(x->at + 2); addu(AT, BASE, A0); break;
-        case L_SMC: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_smc); li(V0, x->pc); break;
         case L_NEXT: if (!miss) { miss = cp; jmp(z_new); li(V0, pc); } else { jmp(miss); nop(); } break;
-        case L_STOP: addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jal(z_stop); li(V0, x->pc); jmp(x->at); addiu(R, R, -x->r); break;       // (the next turn starts behind the jal)
-        case L_STEP: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_stepend); li(V0, x->pc); break;
+        case L_STOP: addiu(CYC, CYC, x->cyc); refresh(x->r); jal(z_stop); li(V0, x->pc); jmp(x->at); if (z_keep_r) addiu(R, R, -x->r); else nop(); break;       // (the next turn starts behind the jal)
+        case L_STEP: if (x->cyc) addiu(CYC, CYC, x->cyc); refresh(x->r); jmp(z_stepend); li(V0, x->pc); break;
         case L_EXIT:
-            if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r);
-            if (idle && x->pc == pc) { li(A0, total - x->cyc); li(A1, x->r); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
-            else exit_to(x->pc);
+            if (idle && x->pc == pc) { refresh(x->r); if (x->cyc) addiu(CYC, CYC, x->cyc); li(A0, x->cost); li(A1, x->r); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }
+            else exit_to(x->pc, x->cyc, x->r, x->at);
             break;
         }
     }
@@ -544,14 +572,33 @@ void *z_translate(u32 pc) {
 #undef z_translate
 static __attribute__((noinline)) void make_twin(u32 pc) {
     if (z_table[pc] == z_new) return; u32 f = z_flushes; exact = 1; z_twins++; u32 *c = z_translate(pc); exact = 0; if (!c || f != z_flushes) return;
-    for (int i = 0; i < nblk; i++) if (blk[i].lo == pc && blk[i].out) { *blk[i].out = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(blk[i].out, 4); }
+    for (int i = 0; i < nblk; i++) if (blk[i].lo == pc && blk[i].out) { if (blk[i].code[-1] == (u32)blk[i].out) blk[i].code[-1] = (u32)c; *blk[i].out = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(blk[i].out, 4); }
 }
 // from z_link: the exit whose jal is at site
-void *z_do_link(u32 *site, u32 pc) {
-    u32 f = z_flushes; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc];
-    if (f == z_flushes) { *site = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(site, 4); }
+void *z_do_link(u32 *site) {
+    u32 f = z_flushes, pc = site[2] & 0xffff; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc]; if (f != z_flushes) return c;
+    *site = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(site, 4);
+    u32 *b = site - (site[2] >> 16); s32 far_ = (u32 *)c - b - 1; if (b != site && far_ == (s16)far_) *b = (*b & 0xffff0000) | (far_ & 0xffff), flush_icache(b, 4);
     return c;
 }
+// From z_trap: the trap at `at` was sprung. 0: it goes on there, else a marked byte was written and it stops behind that instruction.
+u32 z_trap_regs[32];
+site_t *zc_trap(u32 *at) {
+    int lo = 0, hi = nsites; while (hi - lo > 1) { int k = (lo + hi) / 2; if (sites[k].at <= at) lo = k; else hi = k; }
+    site_t *q = &sites[lo]; assertf(nsites && q->at == at, "z80: trap at %p %08lx, %d places", at, *at, nsites);
+    if (q->kind == S_SMC) { z_trap_regs[A0] = q->a ? z_trap_regs[q->a] : q->d; return q; }
+    // this place gets at other things too: by way of here from now on. (The word behind the trap is in the jump's slot and does no harm.)
+    int wide = q->kind != S_RD && q->kind != S_WR; u32 *to = cp, *over = at + (q->kind == S_RD ? 3 : q->kind == S_WR ? 5 : q->kind == S_WR16 ? q->d ? 9 : 5 : 6);
+    if (q->a == SP) andi(SP, SP, 0xffff); andi(A0, q->a, 0xffff);
+    if (q->kind >= S_WR) {
+        move(A1, q->s); jal(wide ? z_wr16 : z_wr); li(A2, q->cyc); jmp(over); nop(); jmp(at + 2); addu(AT, BASE, A0);     // (the RAM, or its mirror: z_wr comes back two further on)
+    } else {
+        sltiu(AT, A0, wide ? 0x1fff : 0x2000); u32 *b = cp; w(BEQ(AT, ZR)); addu(AT, BASE, A0); jmp(at + 2); nop(); patch(b, cp);
+        jal(wide ? z_rd16 : z_rd); li(A2, q->cyc); if (q->kind == S_POP) { move(q->s, V0); addiu(SP, SP, 2); jmp(over + 1); andi(SP, SP, 0xffff); } else { jmp(over); move(q->s, V0); if (q->s == V0) nop(); }
+    }
+    assertf(cp - to <= FAR_WORDS, "z80: far"); flush_icache(to, (u8 *)cp - (u8 *)to); *at = 3u << 26 | ((u32)to >> 2 & 0x3ffffff); flush_icache(at, 4); return 0;
+}
+_Static_assert(__builtin_offsetof(site_t, cyc) == 4 && __builtin_offsetof(site_t, pc) == 6 && __builtin_offsetof(site_t, r) == 10, "z_trap in z80_entry.S has these");
 // marked bytes from a on were written, one or two
 static void drop(u32 a) {
     z_changes++; if (changed[a] < 255) changed[a]++;

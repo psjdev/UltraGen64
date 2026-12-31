@@ -1211,6 +1211,11 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     xori k1, k0, 13 << 2        # a stretch hasn't enough clocks left (its first instruction, see HEAD in jit.c): on at the code
     bnez k1, 5f                 # that the word in front of it names. That happens hundreds of times a picture in some games
     mfc0 k1, C0_EPC
+    lw k0, 0(k1)                # TLTI? (z80jit.c has others)
+    srl k0, k0, 16
+    andi k0, k0, 31
+    xori k0, k0, 10
+    bnez k0, 4f
     lw AT, -4(k1)
     lui k0, %hi(__bss_end)
     sltu k0, k1, k0             # a division by zero in C?
@@ -1248,9 +1253,20 @@ jit_trap:
     sltu k1, k0, k1
     bnez k1, 3f
     move ra, k0
-    lui k1, %hi(jit_short)
+    lui k1, %hi(z_base)         # the Z80's code
+    lw k1, %lo(z_base)(k1)
+    sltu k1, k0, k1
+    bnez k1, 1f
+    lui k1, %hi(z_end)
+    lw k1, %lo(z_end)(k1)
+    sltu k1, k0, k1
+    beqz k1, 1f
+    lui k1, %hi(z_trap)
+    b 2f
+    addiu k1, k1, %lo(z_trap)
+1:  lui k1, %hi(jit_short)
     addiu k1, k1, %lo(jit_short)
-    mtc0 k1, C0_EPC
+2:  mtc0 k1, C0_EPC
     nop
     nop
     nop
@@ -1344,6 +1360,11 @@ jit_vec_gen_page:
     xori k1, k0, 13 << 2        # (as in jit_vec_gen)
     bnez k1, 7f                
     mfc0 k1, C0_EPC
+    lw k0, 0(k1)                # TLTI? (z80jit.c has others)
+    srl k0, k0, 16
+    andi k0, k0, 31
+    xori k0, k0, 10
+    bnez k0, 5f
     lw AT, -4(k1)
     lui k0, %hi(__bss_end)
     sltu k0, k1, k0
