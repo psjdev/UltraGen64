@@ -63,6 +63,8 @@ tests/replay.sh GAME.bin GAME.play                    # both builds
 
 A recording identifies the game by its SHA-256 hash and contains no data from it. Games that store measured times in their memory, such as GENBENCH60, don't give the same result in both builds.
 
+Three games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2 and Dr. Robotnik's Mean Bean Machine. The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
+
 ## Sound
 
 `tests/sound.sh GAME.bin 3600 out.png` plays a game with the same button presses in Genesis Plus GX and in UltraGen64 and compares the sound. It does so in three steps, to tell incorrect synthesis apart from a difference in timing:

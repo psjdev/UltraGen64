@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Dr. Robotnik's Mean Bean Machine",
+    "bytes": 1048576,
+    "sha256": "882e25427763260fa6d028c965b314fc5673560d82ec065cf154a1274e343ffe"
+  },
+  "recording": {
+    "file": "v0.2.7.play.gz",
+    "sha256": "9738d038710fb28a27f7f342269c6d16cf367f13d8d8c5f6aef6e6a350323b9f",
+    "frames": 65800
+  },
+  "emulator": {
+    "version": "v0.2.7",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.2.7/ultragen64.z64",
+    "sha256": "7824747ba08490a1d8d9cc4706ea8ad95c6e38370f894bb4ac449e6f92d98355"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 65800,
+    "checks_right": 8225,
+    "checks": 8225,
+    "verdict": "Same as recorded"
+  }
+}

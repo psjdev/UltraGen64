@@ -8,6 +8,7 @@ cycles, including cache misses, but not the load on the graphics chip (RDP) or t
 real console to be slower. How much slower is unknown.
 
 The [documentation site](https://psjdev.github.io/UltraGen64/) explains how the emulator works and lists how well each game runs.
+[`proofs/`](proofs/) holds recordings that play whole games by themselves, to check that a release can finish them.
 
 ## Playing a game
 
