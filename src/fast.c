@@ -84,6 +84,9 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
     vdp.addr = a; vdp.pending = 0; return 1;
 }
 // Words for the scroll memory, n of them, in the same way
+// (from vsram_put in jit_entry.S: a change at `first` that the chip gets to by `late`, for a line that isn't noted yet)
+int note_vs(u32 first, u32 late) { int l = line_at(late + S_VS); return (s32)(first + S_VS) >= (l - 1) * MCLK_LINE && note_lines(l); }
+_Static_assert(__builtin_offsetof(vdp_t, vsram) == 160 && __builtin_offsetof(vdp_t, line_done) == 264 && S_VS == 894, "vsram_put in jit_entry.S has these");
 static __attribute__((noinline)) int scroll(u32 v, int n) {
     u32 a = vdp.addr, inc = R(15); if (n == 1) v <<= 16;
     if (in_display) {

@@ -804,9 +804,19 @@ jit_s_sh:
     lhu a0, X_VAL+2(sp)
     bne v0, v1, 9f
     sw fp, CYC(sp)
-    FOR_VRAM last_half
+    FOR_VRAM 1f
     jal vram_put
     nop
+    bnez v0, fast_done
+    lw ra, X_RET(sp)
+    b last_half
+    nop
+1:  xori v1, v1, 0x0400             # the vertical scrolling?
+    bnez v1, last_half
+    nop
+    sll a0, a0, 16
+    jal vsram_put
+    move v1, zero
     bnez v0, fast_done
     lw ra, X_RET(sp)
 last_half:
@@ -837,7 +847,7 @@ jit_s_sw:
     lw a0, X_VAL(sp)
     bne v0, v1, 8f
     sw fp, CYC(sp)
-    FOR_VRAM 7f
+    FOR_VRAM 6f
     jal vram_put
     srl a0, a0, 16
     beqz v0, 7f
@@ -848,6 +858,13 @@ jit_s_sw:
     lw ra, X_RET(sp)
     b last_half
     nop
+6:  xori v1, v1, 0x0400
+    bnez v1, 7f
+    nop
+    jal vsram_put
+    li v1, 1
+    bnez v0, fast_done
+    lw ra, X_RET(sp)
 7:  lw a0, X_VAL(sp)
     jal fast_l
     sw fp, CYC(sp)
@@ -865,6 +882,194 @@ jit_s_sw:
 9:  lui AT, %hi(jit_c_sw)
     b slow_in
     addiu AT, AT, %lo(jit_c_sw)
+
+    .section .text.vsram_put, "ax", @progbits
+# into the vertical scrolling, as scroll() in fast.c does it: games that bend the picture come here on every line. a0: the word in the
+# upper half, and with v1 = 1 a second one below. Only where the 68000 needn't wait. v0 = 0: nothing is done. Changes AT v0 v1 a0 ra.
+    .weak note_vs, cols_new
+    .globl vsram_put
+vsram_put:
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lw v0, VDP_ADDR(AT)
+    sw v1, 20(sp)
+    sw ra, 24(sp)
+    lbu v1, VDP_FILL(AT)
+    srl ra, v0, 8
+    andi ra, ra, 15
+    xori ra, ra, 5
+    or ra, ra, v1
+    bnez ra, 9f
+    srl v0, v0, 16
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp); sw t9, FZ(sp)
+    lw v1, %gp_rel(in_display)(gp)
+    beqz v1, 20f
+    move t9, zero
+    lui a1, %hi(md)
+    addiu a1, a1, %lo(md)
+    lw a2, MD_END(a1)
+    lw a3, MD_HELD(a1)
+    lw t8, MD_CLKS(a1)
+    subu a2, a2, a3
+    subu a2, a2, fp
+    multu a2, t8
+    lw t8, %gp_rel(queue_at)(gp)
+    lbu ra, VDP_REG1(AT)
+    lw v1, 20(sp)
+    andi ra, ra, 0x40
+    mflo a2
+    srl a2, a2, 10                  # now, in master clocks
+    beqz ra, 1f                     # (switched off: at once)
+    move a1, a2
+    lui t9, %hi(queue)
+    addiu t9, t9, %lo(queue)
+    addu ra, t8, v1                 # the place of the last word: free?
+    andi ra, ra, 3
+    sll ra, ra, 2
+    addu ra, t9, ra
+    lw ra, 0(ra)
+    addiu a1, a2, 30                # when the chip has it at the latest
+    sltu ra, a2, ra
+    bnez ra, 8f
+1:  lw ra, %gp_rel(queue_end)(gp)
+    sltu ra, a1, ra
+    beqz ra, 8f
+    srl a3, a0, 16
+2:  andi ra, v0, 0x7e               # does it change anything?
+    sltiu ra, ra, 80
+    beqz ra, 3f
+    andi ra, v0, 0x7e
+    addu ra, AT, ra
+    lhu ra, 160(ra)
+    xor ra, ra, a3
+    andi ra, ra, 0x7ff
+    bnez ra, 5f
+3:  lbu ra, 15(AT)
+    beqz v1, 6f
+    addu v0, v0, ra
+    move v1, zero
+    b 2b
+    andi a3, a0, 0xffff
+5:  lw ra, 264(AT)                  # yes: for a line that is noted up to the one before?
+    li v1, 3420
+    multu ra, v1
+    addiu v1, a1, 894
+    mflo ra
+    slt v1, v1, ra
+    bnez v1, 6f
+    nop
+    sw a0, 28(sp)
+    jal note_vs
+    move a0, a2
+    beqz v0, 8f
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lw a0, 28(sp)
+6:  beqz t9, 20f
+    lhu v0, VDP_ADDR(AT)
+    addiu ra, t8, 3                 # queue_put() in vdp_queue.h
+    andi ra, ra, 3
+    sll ra, ra, 2
+    addu ra, t9, ra
+    lw a3, 0(ra)                    # behind the last one that waits, or now
+    lbu ra, 12(AT)
+    sltu v1, a3, a2
+    bnezl v1, 1f
+    move a3, a2
+1:  lw v1, %gp_rel(queue_wide)(gp)
+    andi ra, ra, 1
+    bne ra, v1, 7f
+    lw a1, %gp_rel(queue_slot)(gp)
+10: addiu a1, a1, 1                 # each word
+    lw v1, %gp_rel(queue_line)(gp)
+    subu a2, a3, v1
+    sltiu v1, a2, 3420
+    beqz v1, 13f
+    sll ra, ra, 6
+11: lui v1, %hi(queue_slots)
+    addiu v1, v1, %lo(queue_slots)
+    addu ra, ra, v1
+    sll v1, a1, 1
+    addu ra, ra, v1
+    lhu v1, 0(ra)
+    sltu a3, a2, v1
+    bnez a3, 12f
+    sll a3, t8, 2
+1:  lhu v1, 2(ra)
+    addiu a1, a1, 1
+    sltu a3, a2, v1
+    beqz a3, 1b
+    addiu ra, ra, 2
+    sll a3, t8, 2
+12: lw a2, %gp_rel(queue_line)(gp)
+    addu ra, t9, a3
+    addu a3, v1, a2
+    sw a3, 0(ra)
+    addiu t8, t8, 1
+    andi t8, t8, 3
+15: andi v1, v0, 0x7e               # and into the chip
+    sltiu ra, v1, 80
+    beqz ra, 4f
+    addu v1, AT, v1
+    srl ra, a0, 16
+    andi ra, ra, 0x7ff
+    lhu a2, 160(v1)
+    beq a2, ra, 4f
+    li a2, 1
+    sh ra, 160(v1)
+    sb a2, %gp_rel(cols_new)(gp)
+4:  lbu v1, 15(AT)
+    lw a2, 20(sp)
+    addu v0, v0, v1
+    beqz a2, 16f
+    sll a0, a0, 16
+    sw zero, 20(sp)
+    beqz t9, 15b
+    lbu ra, 12(AT)
+    b 10b
+    andi ra, ra, 1
+16: beqz t9, 17f
+    sh v0, VDP_ADDR(AT)
+    sw a1, %gp_rel(queue_slot)(gp)
+    sw t8, %gp_rel(queue_at)(gp)
+17: sb zero, VDP_ADDR+3(AT)
+    b 14f
+    li v0, 1
+20: b 15b
+    lhu v0, VDP_ADDR(AT)
+8:  move v0, zero
+14: lw ra, 24(sp)
+    lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp); lw t8, FN(sp)
+    jr ra
+    lw t9, FZ(sp)
+9:  lw ra, 24(sp)
+    jr ra
+    move v0, zero
+7:  sw ra, %gp_rel(queue_wide)(gp)
+    b 10b
+    li a1, -1
+13: srl v1, ra, 5                   # some lines later
+    addiu v1, v1, 16
+    lw a3, %gp_rel(queue_line)(gp)
+    addiu a2, a2, -2 * 3420
+1:  addiu a3, a3, 3420
+    subu a1, a1, v1
+    bgez a2, 1b
+    addiu a2, a2, -3420
+    sw a3, %gp_rel(queue_line)(gp)
+    addiu a2, a2, 2 * 3420
+    sll v1, a2, 6                   # SLOT_NEAR: x * 75 >> 14
+    sll a3, a2, 3
+    addu v1, v1, a3
+    addu v1, v1, a2
+    addu v1, v1, a2
+    addu v1, v1, a2
+    srl v1, v1, 14
+    slt a3, a1, v1
+    bnezl a3, 11b
+    move a1, v1
+    b 11b
+    nop
 
     .section .text.vram_put, "ax", @progbits        # (a place of its own: at the one of word(), which it does the work of)
 # the word a0 into the video memory, as word() and queue_put() do it (fast.c, vdp_queue.h), if nothing special is with it: the
