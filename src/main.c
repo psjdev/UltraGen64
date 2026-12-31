@@ -236,7 +236,7 @@ int main(void) {
     u32 size = rom_length(), pool = size > PAGED_FROM && !scrambled() ? PAGED : size, top = (u32)sbrk_top(0); u8 *rom = (u8 *)((top - pool) & ~0x3ffff); sbrk_top(top - (u32)rom); hole = rom + pool; hole_end = (u8 *)top;
     u8 *ram = place(), *vr = place(), *sr = place();
     assertf(ram && vr && sr, "no memory for the game");
-    if (pool < size) rom = (u8 *)jit_pages(rom, pool, ROM_AT); else { data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, ROM_AT, size); unscramble(rom, size); }
+    if (pool < size) rom = (u8 *)jit_pages(rom, pool, ROM_AT); else { data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, ROM_AT, size); unscramble(rom, size); mdcart_small(rom, size); }
     memset(sr, 0xff, 0x10000);
     for (int i = 0; i < 2; i++) { pix[i] = memalign(16, 320 * 240 + 64); memset(pix[i], 0, 320 * 240); data_cache_hit_writeback_invalidate(pix[i], 320 * 240 + 64); }
     for (int i = 0; i < 3; i++) { fbs[i] = memalign(64, 320 * 240 * 2); memset(fbs[i], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[i], 320 * 240 * 2); }

@@ -24,6 +24,12 @@ static int ee_out(void) { return ee.phase == IDLE ? ee.sda : ee.out; }
 
 // ---- the ROM's place in the memory map: eight windows of 512 KB ----
 // 0 in md.win: every access comes here.
+// A cartridge of less than 512 KB doesn't look at the upper address lines: it is there again and again. rom: with room for 512 KB
+__attribute__((noinline, section(".text.asks"))) void mdcart_small(u8 *rom, u32 size) {
+    if (size > 0x80000) return; const u32 *w = (const u32 *)rom, v = w[0x1ffff]; u32 e = 0x20000, h = 0x80000; if (v + 1 > 1) return;     // (what a file is filled up with)
+    while (e && w[e - 1] == v) e--; while (h / 2 >= e * 4 && h > 0x4000) h /= 2;
+    for (; h < 0x80000; h *= 2) memcpy(rom + h, rom, h);
+}
 static void window(int w, const u8 *at) { if (md.win[w] == at) return; md.win[w] = at; md_window(w, at); }
 static u32 bank_now[8];
 // Beyond the chip's end it starts again, as its size is a power of two; without one, there is nothing.

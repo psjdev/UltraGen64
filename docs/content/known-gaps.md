@@ -22,9 +22,10 @@ Version 0.2.5 fixed several freezes. Most games have only been tested for a few 
 | Missing | What it affects |
 |---|---|
 | Changes in the middle of a line | when a game changes a colour or register partway through a line, the change shows from the next line on |
-| Tiles rewritten at several points during one frame: all of them change at the last of these lines | a few special effects |
+| Tiles rewritten at several points during one frame: the frame is split only once, so a few tiles near these lines change too early or too late | a few games, mostly some dozen pixels |
 | European games on old NTSC TVs | these games run at their original 50 frames per second on every console, and an old NTSC TV may not be able to display that |
 | Saves on flash chips | very few games |
+| Colour or scroll memory filled by the video chip: the value that started the fill is written, where a Genesis takes an older one | 3 of 947 game files in their first 10 seconds |
 | Sprite collision and overflow flags, when read in an unusual way | a few games, and test 3 of GENBENCH60 |
 | Address error exceptions in recompiled code when the odd address comes from a register (fixed addresses are detected) | programs with bugs, and some copy protection |
 

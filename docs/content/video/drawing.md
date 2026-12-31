@@ -48,7 +48,9 @@ Colour 0 is transparent and is stored as a zero byte. This way, the RSP needs on
 
 A frame is drawn after it has ended, but some games write tiles while they are still being displayed. Most often they load the next tiles slightly too early or too late, and a few games do it on purpose. `src/mid.c` records the line of the first such write to each kilobyte of video memory, and saves the old contents if no other copy has them. At the end of the frame, it checks whether any of the changed graphics were visible above the line where they changed. Usually none were, and nothing more has to be done.
 
-If some were, the frame is drawn in two parts: the lines above the change with the old graphics, and the rest with the new ones. There is only one split per frame. If graphics change at several lines, the last one is used. In a test with the 22 games that do this most, that gave better results than the first or the middle one, and only a few of the games would have gained from more than one split.
+If some were, the frame is drawn in two parts: the lines above the change with the old graphics, and the rest with the new ones. There is only one split per frame. A long copy or a loop on the 68000 changes one tile after the other, 16 to 18 bytes per line, so `mid.c` works out the line at which each tile changed and where the frame shows it. The split goes to the line that is right for most of them. A tile that is only visible after its change, but lies above the split, gets its new contents there too. Anything a copy writes after the end of active display doesn't show in that frame.
+
+This was tested with the 190 game files that do this at all, for 600 frames each, against a version that draws every line with the memory as it was at that line. Compared with one line for each kilobyte, the number of wrong pixels fell from 944,000 to 428,000.
 
 ## Applying colours on the RDP
 
