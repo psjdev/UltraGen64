@@ -156,6 +156,7 @@ static u32 svp_next(void) {
     if (at < 0x400) { S.left--; return S.fast[at]; }
     S.left -= ROM_CLOCKS; return SVP16(md.win[0] + at * 2);
 }
+static void svp_polls(void);
 void svp_step(void) {
     u32 op = svp_next(), d = op >> 4 & 15, s = op & 15, j = op >> 8 & 1, o = op >> 13, v;
     if (o == 0) switch (op >> 9) {
@@ -173,7 +174,7 @@ void svp_step(void) {
         default: return;
     }
     if (o == 2) {
-        if ((op & 0xfe00) == 0x4a00) { svp_reg_w(d, svp_code(S.a >> 16)); return; }
+        if ((op & 0xfe00) == 0x4a00) { u32 at = S.pc; svp_reg_w(d, svp_code(S.a >> 16)); if (d == 6 && S.pc < at && S.pc + 24 >= at) svp_polls(); return; }
         v = svp_next(); if (!svp_holds(op)) return;
         if (v < S.pc || (v < 0x400 && S.pc >= 0x400)) S.ended = 1;           // the time is only looked at here, as in svpjit.c
         if ((op & 0xfe00) == 0x4800) svp_reg_w(5, S.pc);
@@ -207,6 +208,13 @@ void svp_step(void) {
     default: return;
     }
     svp_alu(o, v);
+}
+// The same for a loop that ends in a jump through a table. It may have branches, so it is run once more here: the time goes by
+// only if this wrote nothing and everything is as before.
+static void svp_polls(void) {
+    static int busy __attribute__((section(".bss.apart"))); u32 to = S.pc; if (busy || !svp_waits(to)) return;
+    busy = 1; int n = 0; do { u32 op = S.pc < 0x400 ? S.fast[S.pc] : SVP16(md.win[0] + S.pc * 2); if ((op & 0xfef0) != 0x4a60 && !svp_quiet(S.pc, S.pc + 1)) break; svp_step(); } while (S.pc != to && ++n < 24);
+    busy = 0; if (S.pc == to && n < 24 && svp_waits(to) && S.left > 0) S.left = 0;
 }
 // 23 MHz: three clocks for every seven of the console's
 static void svp_run(u32 t, int least) {

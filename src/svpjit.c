@@ -214,7 +214,7 @@ static u32 *svp_translate(u32 pc) {
     for (int count = 0; ; count++) {
         u32 jo = pc - join0; if (pc != start && ((jo < LONGEST && joins[jo >> 5] >> (jo & 31) & 1) || (!half && svp_find(pc)))) { at_pc = pc; svp_jump(pc, pc, 0); break; }
         u32 op = svp_fetch(pc), d = op >> 4 & 15, s = op & 15, j = op >> 8 & 1, o = op >> 13, g = op >> 9 & 15, v; int t = T0, off, r, dyn = 0;
-        int rare = op >> 9 == 0x4a || ((o & 1 || o > 4) && g == 0 && s == 5) || (o == 4 && op >> 9 != 0x4b && op >> 9 != 0x48 && g == 0 && s == 5) || (o == 0 && g == 0 && d == 4 && s == 5) || (o == 2 && (op & 0xfe00) == 0x4a00 && d == 4);
+        int rare = op >> 9 == 0x4a || (op & 0xfef0) == 0x4a60 || ((o & 1 || o > 4) && g == 0 && s == 5) || (o == 4 && op >> 9 != 0x4b && op >> 9 != 0x48 && g == 0 && s == 5) || (o == 0 && g == 0 && d == 4 && s == 5) || (o == 2 && (op & 0xfe00) == 0x4a00 && d == 4);
         if (rare || count > LONGEST || nlater == 128) { flags_out(); svp_settle(); jmp(rare ? leave_step : leave); ori(A0, ZR, pc); break; }
         clocks += svp_cost(pc); pc++; at_pc = pc;
         if (o == 0) {
