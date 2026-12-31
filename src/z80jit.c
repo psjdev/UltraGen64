@@ -657,8 +657,11 @@ void zc_idle(s32 c, u32 r, int fm) {
     if (fm) { u32 now = md.z80_t - z80.cycles * 15, w_ = fm_wait(now) / 15; if (w_ < (u32)n) n = w_; if (n <= c * 2) return; n -= c * 2; }
     n /= c; z80.cycles -= n * c; z80.r += n * r;
 }
-void z80_run(s32 n) {
-    z80.cycles = n; if (n < 12 && !(z_resume && z_resume_pc == z80.pc.w)) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
+// The usual way into translated code and out of it is z80_run in z80_entry.S. It comes here for the rest: at once,
+// after a stretch (fresh is 0 then), or when too few clocks are left for the next one (z_run_few).
+void z_run_few(void);
+void z_run_on(s32 fresh) {
+    if (fresh && z80.cycles < 12 && !(z_resume && z_resume_pc == z80.pc.w)) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
         if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x2000) {
@@ -666,7 +669,7 @@ void z80_run(s32 n) {
             else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
             continue;
         }
-        z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (!z_enter(c)) continue; pc = z80.pc.w; goto few; }
+        z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (!z_enter(c)) continue; z_run_few(); return; }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc] < z_cold) {
@@ -675,9 +678,10 @@ void z80_run(s32 n) {
             z80_stop = 0; if (z80.cycles <= 0) return;
             pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x2000) continue;
         }
-        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { pc = z80.pc.w; few: if (pc < 0x2000 && shorts[pc] < z_few && ++shorts[pc] == z_few) make_twin(pc); z80_interp(); return; }
+        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z_run_few(); return; }
     }
 }
+void z_run_few(void) { u32 pc = z80.pc.w; if (pc < 0x2000 && shorts[pc] < z_few && ++shorts[pc] == z_few) make_twin(pc); z80_interp(); }
 
 // For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
 asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = far_end");

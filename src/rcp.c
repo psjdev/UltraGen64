@@ -35,7 +35,7 @@ static void rdp_start(void) {
     DP(3) = 0x15;                       // from RDRAM, not frozen, not flushing
     MEMORY_BARRIER(); DP(0) = a; MEMORY_BARRIER(); DP(1) = b; rdp_list = 0;
 }
-static void sp_done(void) {
+void sp_done(void) {                    // (this and the next also straight from irq.S)
     if (!(*SP_STATUS & SP_STATUS_HALTED) || !running) return;
     if (running == 1 && second) { draw_on(); return; }
     int was = running; running = 0; u32 t = rcp_ticks[was - 1] = TICKS_READ() - rcp_t0; if (t > rcp_ticks[was + 2]) rcp_ticks[was + 2] = t;
@@ -44,7 +44,7 @@ static void sp_done(void) {
     if (draw_waits) draw_start(); else if (fm_waits) fm_start();
     if (was == 2 && rcp_fm_done) rcp_fm_done();
 }
-static void dp_done(void) { rcp_ticks[2] = TICKS_READ() - rdp_t0; rdp_busy = 0; }
+void dp_done(void) { rcp_ticks[2] = TICKS_READ() - rdp_t0; rdp_busy = 0; }
 void rcp_init(void) {
     rsp_init(); memset(fm_state, 0, sizeof fm_state); data_cache_hit_writeback_invalidate(fm_state, sizeof fm_state);
     register_SP_handler(sp_done); register_DP_handler(dp_done); set_SP_interrupt(1); set_DP_interrupt(1);

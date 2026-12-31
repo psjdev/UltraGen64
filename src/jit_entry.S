@@ -1588,7 +1588,7 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     nop
 1:  j crash_entry           # (crash_entry.S)
     nop
-2:  j inthandler
+2:  j int_fast
     move k1, zero           # wakes SLEEP()
 3:  j jit_sampler
     nop
@@ -1736,7 +1736,7 @@ jit_vec_gen_page:
     nop
 1:  j crash_entry
     nop
-2:  j inthandler
+2:  j int_fast
     move k1, zero           # wakes SLEEP()
 3:  j jit_vec_tlb
     nop

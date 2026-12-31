@@ -10,7 +10,7 @@
 #include "version.h"        // made by the Makefile
 #define AT 0x10100000       // in the empty space between the emulator and the game
 #define GAME_AT 0x10200000
-static u8 on; static u32 at, n, count, check, same, late; static u16 now;      // late: one bit for each of the last 32 checks
+u8 replay_on; static u32 at, n, count, check, same, late; static u16 now;      // late: one bit for each of the last 32 checks
 
 static u32 half(u32 at) { return io_read(at & ~3) >> (at & 2 ? 0 : 16) & 0xffff; }
 static void show(void) {
@@ -27,8 +27,8 @@ void __real_joypad_poll(void); bool __real_joypad_is_connected(joypad_port_t p);
 // The first call comes before the game starts, then one before each of its pictures.
 void __wrap_joypad_poll(void) {
     __real_joypad_poll();
-    if (!md.ram) { on = io_read(AT) == REPLAY_MAGIC && io_read(AT + 8) == io_read(GAME_AT + 0x18c); count = io_read(AT + 4); at = io_read(AT + 12) ? 0x10000000 + io_read(AT + 12) : AT; return; }      // (what another game has left in a flash cart's memory doesn't count)
-    if (!on) return;
+    if (!md.ram) { replay_on = io_read(AT) == REPLAY_MAGIC && io_read(AT + 8) == io_read(GAME_AT + 0x18c); count = io_read(AT + 4); at = io_read(AT + 12) ? 0x10000000 + io_read(AT + 12) : AT; return; }      // (what another game has left in a flash cart's memory doesn't count)
+    if (!replay_on) return;
     if (n) {
         check = replay_check(check, n - 1, md.ram);
         if (n % REPLAY_EVERY == 0) { int ok = half(at + REPLAY_HEAD + count * 2 + (n / REPLAY_EVERY - 1) * 2) == REPLAY_BITS(check); same += ok; late = late << 1 | ok; if (!ok) debugf("replay: other memory at %lu\n", n); }
@@ -37,10 +37,10 @@ void __wrap_joypad_poll(void) {
     if (n == count) show();
     now = half(at + REPLAY_HEAD + n * 2); n++;
 }
-bool __wrap_joypad_is_connected(joypad_port_t p) { return on ? p < 2 : __real_joypad_is_connected(p); }
-joypad_inputs_t __wrap_joypad_get_inputs(joypad_port_t p) { return on ? (joypad_inputs_t){0} : __real_joypad_get_inputs(p); }
+bool __wrap_joypad_is_connected(joypad_port_t p) { return replay_on ? p < 2 : __real_joypad_is_connected(p); }
+joypad_inputs_t __wrap_joypad_get_inputs(joypad_port_t p) { return replay_on ? (joypad_inputs_t){0} : __real_joypad_get_inputs(p); }
 joypad_buttons_t __wrap_joypad_get_buttons_held(joypad_port_t p) {
-    if (!on) return __real_joypad_get_buttons_held(p);
+    if (!replay_on) return __real_joypad_get_buttons_held(p);
     joypad_buttons_t b = {0}; u32 k = p == 0 ? now & 255 : p == 1 ? now >> 8 : 0;      // as in pads() in main.c
     b.d_up = k & 1; b.d_down = k >> 1 & 1; b.d_left = k >> 2 & 1; b.d_right = k >> 3 & 1; b.a = k >> 4 & 1; b.c_down = k >> 5 & 1; b.b = k >> 6 & 1; b.start = k >> 7 & 1; return b;
 }

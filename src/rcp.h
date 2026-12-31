@@ -10,6 +10,7 @@ extern u32 rcp_ticks[5];
 #define SLEEP() asm volatile(".set push; .set noreorder; 1: bnez $27, 1b; nop; .set pop" ::: "memory")
 #define SLEEP_WHILE(c) do { ARM(); if (!(c)) break; SLEEP(); } while (1)
 void rcp_init(void);
+void sp_done(void); void dp_done(void);     // the interrupts (irq.S)
 int  rcp_running(void);             // 1 drawing, 2 FM, 4 RDP
 void rcp_wait(void);                // until the RSP has nothing left to do
 void rcp_wait_draw(void);           // until the last frame is drawn

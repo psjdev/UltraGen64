@@ -165,8 +165,9 @@ static void show(void) {
     int pal = get_tv_type() == TV_PAL; VI(1) = PhysicalAddr(s.buffer); VI(2) = W; if (!VI(9)) VI(9) = pal ? 128 << 16 | 768 : 108 << 16 | 748; if (!VI(10)) VI(10) = pal ? 95 << 16 | 569 : 37 << 16 | 511;
     VI(12) = 1024; VI(13) = 1024; VI(6) |= 1; VI(0) = 0x3000 | 2 << 8 | 2;
 }
+void int_library(void);        // (irq.S)
 static void wait_for_a_button(void) {
-    int hit = 0; for (u32 was = ~0;;) {      // and until it's let go: libdragon's pages would take it for the next one
+    int hit = 0; int_library(); for (u32 was = ~0;;) {      // and until it's let go: libdragon's pages would take it for the next one
         u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.l | b.r; }
         if (now & ~was) hit = 1; if (hit && !now) return; was = now; wait_ms(10);
     }

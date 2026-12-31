@@ -49,8 +49,10 @@ static inline void pokeb(u32 a, u32 v) { cmd(FMC_BYTE | a << 16 | (v & 0xff)); }
 static const u8 sh1[8][8] = {{7,7,7,7,7,7,7,7},{7,7,7,7,7,7,7,7},{7,7,7,7,7,7,1,1},{7,7,7,7,1,1,1,1},{7,7,7,1,1,1,1,0},{7,7,1,1,0,0,0,0},{7,7,1,1,0,0,0,0},{7,7,1,1,0,0,0,0}};
 static const u8 sh2[8][8] = {{7,7,7,7,7,7,7,7},{7,7,7,7,2,2,2,2},{7,7,7,2,2,2,7,7},{7,7,2,2,7,7,2,2},{7,7,2,7,7,7,2,7},{7,7,7,2,7,7,2,1},{7,7,7,2,7,7,2,1},{7,7,7,2,7,7,2,1}};
 
+#define BANK(ch) ((ch) > 2)
+#define IN_BANK(ch) ((ch) > 2 ? (ch) - 3 : (ch))      // (the compiler makes ten instructions of a division by 3)
 static void op_freq(int ch, int g, u32 *fnp, int *kcp) {        // the number and block an operator uses
-    int b = ch / 3, c = ch % 3; u32 lo, hi;
+    int b = BANK(ch), c = IN_BANK(ch); u32 lo, hi;
     if (ch == 2 && reg[0][0x27] & 0xc0 && g != 3) { static const u8 r3[3] = { 1, 0, 2 }; int k = r3[g]; lo = reg[0][0xa8 + k]; hi = reg[0][0xac + k]; }
     else { lo = reg[b][0xa0 + c]; hi = reg[b][0xa4 + c]; }
     u32 fn = (hi & 7) << 8 | lo; int bl = hi >> 3 & 7;
@@ -58,37 +60,47 @@ static void op_freq(int ch, int g, u32 *fnp, int *kcp) {        // the number an
     *fnp = fn | bl << 12; *kcp = bl << 2 | note[fn >> 7];
 }
 static u32 inc_was[4][6];
-static void set_inc(int ch, int g) {
-    int b = ch / 3, r = ch % 3 + g * 4, kc; u32 fb; op_freq(ch, g, &fb, &kc);
-    u32 fn = fb & 0x7ff, bl = fb >> 12, fh = fn >> 4, m = reg[b][0x30 + r] & 15, dt = reg[b][0x30 + r] >> 4 & 7, pms = reg[b][0xb4 + ch % 3] & 7;
-    fn <<= 1;
+// Where the phase of an operator goes at each sample: from the note, with the vibrato (part 1), and the operator's own detune and multiple (part 2)
+static __attribute__((noinline)) u32 inc_note(int ch, int g, int *kc) {
+    u32 fb; op_freq(ch, g, &fb, kc); u32 fn = fb & 0x7ff, bl = fb >> 12, fh = fn >> 4, pms = reg[BANK(ch)][0xb4 + IN_BANK(ch)] & 7; fn <<= 1;
     if (lfo.en && pms) {
         int p = lfo.cnt >> 2 & 31, l = p & 15; if (l & 8) l ^= 15;
         u32 fm = (fh >> sh1[pms][l]) + (fh >> sh2[pms][l]); if (pms > 5) fm <<= pms - 5; fm >>= 2;
         fn = (p & 16 ? fn - fm : fn + fm) & 0xfff;
     }
-    u32 f = (fn << bl) >> 2, d = 0;
-    if (dt & 3) {
-        static const u8 pd[8] = { 16, 17, 19, 20, 22, 24, 27, 29 };
-        int k = kc > 0x1c ? 0x1c : kc, sum = (k >> 2) + 9 + ((dt & 3) == 3 | dt & 2); d = pd[(sum & 1) << 2 | (k & 3)] >> (9 - (sum >> 1));
+    return (fn << bl) >> 2;
+}
+static __attribute__((noinline)) void inc_ops(int ch, int g, int end, u32 note, int kc) {
+    if (kc > 0x1c) kc = 0x1c; const u8 *v = &reg[BANK(ch)][0x30 + IN_BANK(ch)] + g * 4; u32 *was = &inc_was[g][ch], at = (FM_INC_HI + g * 16 + ch * 2) << 16;
+    for (; g < end; g++, v += 4, was += 6, at += 16 << 16) {
+        u32 m = *v & 15, dt = *v >> 4, f = note, d = 0;
+        if (dt & 3) {
+            static const u8 pd[8] = { 16, 17, 19, 20, 22, 24, 27, 29 };
+            int sum = (kc >> 2) + 9 + ((dt & 3) == 3 | dt & 2); d = pd[(sum & 1) << 2 | (kc & 3)] >> (9 - (sum >> 1));
+        }
+        f = (dt & 4 ? f - d : f + d) & 0x1ffff;
+        u32 inc = m ? f * m : f >> 1; inc &= 0xfffff;
+        if (*was == inc) continue; *was = inc;      // the vibrato asks for all of them at each of its steps
+        cmd(at | inc >> 6); cmd((at + ((FM_INC_LO - FM_INC_HI) << 16)) | (inc << 10 & 0xffff));
     }
-    f = (dt & 4 ? f - d : f + d) & 0x1ffff;
-    u32 inc = m ? f * m : f >> 1; inc &= 0xfffff;
-    u32 *was = &inc_was[g][ch]; if (*was == inc) return; *was = inc;      // the vibrato asks for all of them at each of its steps
-    poke(FM_INC_HI + g * 16 + ch * 2, inc >> 6); poke(FM_INC_LO + g * 16 + ch * 2, inc << 10);
+}
+static void set_inc(int ch, int g) { int kc; u32 n = inc_note(ch, g, &kc); inc_ops(ch, g, g + 1, n, kc); }
+static __attribute__((noinline)) void set_incs(int ch) {        // all four
+    if (ch == 2 && reg[0][0x27] & 0xc0) { for (int g = 0; g < 4; g++) set_inc(ch, g); return; }
+    int kc; u32 n = inc_note(ch, 3, &kc); inc_ops(ch, 0, 4, n, kc);
 }
 static void set_tl(int ch, int g) {
-    int b = ch / 3, r = ch % 3 + g * 4; u32 v = (reg[b][0x40 + r] & 0x7f) << 3;
+    int b = BANK(ch), r = IN_BANK(ch) + g * 4; u32 v = (reg[b][0x40 + r] & 0x7f) << 3;
     if (lfo.en && reg[b][0x60 + r] & 0x80) {
         static const u8 as[4] = { 7, 3, 1, 0 }; u32 a = lfo.cnt & 0x40 ? lfo.cnt & 0x3f : lfo.cnt ^ 0x3f; a = (a & 0x3f) << 1;
-        v += a >> as[reg[b][0xb4 + ch % 3] >> 4 & 3];
+        v += a >> as[reg[b][0xb4 + IN_BANK(ch)] >> 4 & 3];
     }
     poke(FM_TL + g * 16 + ch * 2, v);
 }
 static struct { u8 at[24], n; struct { s16 level, heard; u8 mode, state, up, key, sl, lost, rate[4]; } o[32]; } ssg;
 #define SSG_ON(o) (ssg.o[o].mode & 8)
 static void set_rates(int ch, int g) {
-    int b = ch / 3, r = ch % 3 + g * 4, kc; u32 fb; op_freq(ch, g, &fb, &kc);
+    int b = BANK(ch), r = IN_BANK(ch) + g * 4, kc; u32 fb; op_freq(ch, g, &fb, &kc);
     int ks = kc >> (3 - (reg[b][0x50 + r] >> 6)), o = g << 3 | ch;
     int q[4] = { reg[b][0x50 + r] & 31, reg[b][0x60 + r] & 31, reg[b][0x70 + r] & 31, (reg[b][0x80 + r] & 15) << 1 | 1 };
     for (int s = 0; s < 4; s++) { int v = q[s] ? q[s] * 2 + ks : 0; if (v > 63) v = 63; ssg.o[o].rate[s] = v; pokeb(FM_RATE + (s << 5 | o), SSG_ON(o) ? 0 : v); }
@@ -96,7 +108,7 @@ static void set_rates(int ch, int g) {
 }
 static inline int sl_of(int v) { v >>= 4; return v == 15 ? 62 : v * 2; }
 static void set_alg(int ch) {
-    int b = ch / 3, a = reg[b][0xb0 + ch % 3] & 7, f = reg[b][0xb0 + ch % 3] >> 3 & 7; u32 l = ch * 2;
+    int b = BANK(ch), a = reg[b][0xb0 + IN_BANK(ch)] & 7, f = reg[b][0xb0 + IN_BANK(ch)] >> 3 & 7; u32 l = ch * 2;
     #define M(at, bits) poke(at + l, (bits) >> a & 1 ? 0xffff : 0)
     M(FM_M3_1, 0x22); M(FM_M3_2, 0x07); M(FM_M2_1, 0x79);
     M(FM_M4_1, 0x24); M(FM_M4_2, 0x08); M(FM_M4_3, 0x1f);
@@ -104,7 +116,7 @@ static void set_alg(int ch) {
     poke(FM_FB + l, f ? 64 << f : 0);
 }
 static void set_pan(int ch) {
-    u32 v = reg[ch / 3][0xb4 + ch % 3]; poke(FM_PANL + ch * 2, v & 0x80 ? 0xffff : 0); poke(FM_PANR + ch * 2, v & 0x40 ? 0xffff : 0);
+    u32 v = reg[BANK(ch)][0xb4 + IN_BANK(ch)]; poke(FM_PANL + ch * 2, v & 0x80 ? 0xffff : 0); poke(FM_PANR + ch * 2, v & 0x40 ? 0xffff : 0);
 }
 
 // ---- SSG-EG: envelopes that start over, turn around or stay loud ----
@@ -145,7 +157,7 @@ static inline void run(int n) { if (ssg.n) ssg_run(n); else cmd(FMC_RUN | n); }
 static void ssg_list(void) { ssg.n = 0; for (int o = 0; o < 32; o++) if (SSG_ON(o)) ssg.at[ssg.n++] = o; }
 static inline void dac_run_to(int s);
 static void key(int ch, int bits) {     // bit per group
-    int b = ch / 3; if (fm_ncmd > FM_CMDS - 128) is_full(0);     // (all of it or nothing, with a step of the LFO on the way: see catch_up())
+    int b = BANK(ch); if (fm_ncmd > FM_CMDS - 128) is_full(0);     // (all of it or nothing, with a step of the LFO on the way: see catch_up())
     for (int i = 1; i <= 4; i++) {
         int g = i & 3; if (!g && cur < most && (bits ^ keyon[ch]) & 1) dac_run_to(cur + 1);     // S1 hears of it a sample later
         int on = bits >> g & 1, was = keyon[ch] >> g & 1, o = g << 3 | ch; if (on == was) continue;
@@ -155,7 +167,7 @@ static void key(int ch, int bits) {     // bit per group
             ssg.o[o].key = on; continue;
         }
         if (on) {
-            int kc; u32 fb; op_freq(ch, g, &fb, &kc); int r = ch % 3 + g * 4, ar = reg[b][0x50 + r] & 31;
+            int kc; u32 fb; op_freq(ch, g, &fb, &kc); int r = IN_BANK(ch) + g * 4, ar = reg[b][0x50 + r] & 31;
             int v = ar ? ar * 2 + (kc >> (3 - (reg[b][0x50 + r] >> 6))) : 0;
             poke(FM_PH_HI + g * 16 + ch * 2, 0); poke(FM_PH_LO + g * 16 + ch * 2, 0);
             if (v >= 62) { poke(FM_LEVEL + g * 16 + ch * 2, 0); pokeb(FM_STATE + o, reg[b][0x80 + r] >> 4 ? 1 : 2); } else pokeb(FM_STATE + o, 0);
@@ -188,9 +200,9 @@ static __attribute__((noinline)) void lfo_run_to(int s) {
             lfo.quo = 0; lfo.cnt = (lfo.cnt + 1) & 127;
             for (int ch = 0, h = lfo_hear & (lfo.cnt & 3 ? 0x3f00 : 0x3f3f); h; ch++, h = h >> 1 & 0x1f1f) {
                 if (!(h & 0x101)) continue;
-                u32 v = reg[ch / 3][0xb4 + ch % 3];
-                if (v & 7 && !(lfo.cnt & 3)) for (int g = 0; g < 4; g++) set_inc(ch, g);
-                if (v & 0x30) for (int g = 0; g < 4; g++) if (reg[ch / 3][0x60 + ch % 3 + g * 4] & 0x80) set_tl(ch, g);
+                u32 v = reg[BANK(ch)][0xb4 + IN_BANK(ch)];
+                if (v & 7 && !(lfo.cnt & 3)) set_incs(ch);
+                if (v & 0x30) for (int g = 0; g < 4; g++) if (reg[BANK(ch)][0x60 + IN_BANK(ch) + g * 4] & 0x80) set_tl(ch, g);
             }
         }
     }
@@ -207,7 +219,7 @@ static inline void dac_run_to(int s) { if (s > cur) dac_run_on(s); }
 static __attribute__((noinline)) void ssg_set(int ch, int g, int v) {
     int o = g << 3 | ch, was = SSG_ON(o), on = v & 8; ssg.o[o].mode = v & 15; if (on == was) return;
     int key = keyon[ch] >> g & 1;
-    if (on) ssg.o[o].key = key, ssg.o[o].level = 0x3ff, ssg.o[o].heard = -1, ssg.o[o].up = 0, ssg.o[o].state = 3, ssg.o[o].sl = sl_of(reg[ch / 3][0x80 + ch % 3 + g * 4]);     // (in the middle of a tone: from its end on)
+    if (on) ssg.o[o].key = key, ssg.o[o].level = 0x3ff, ssg.o[o].heard = -1, ssg.o[o].up = 0, ssg.o[o].state = 3, ssg.o[o].sl = sl_of(reg[BANK(ch)][0x80 + IN_BANK(ch) + g * 4]);     // (in the middle of a tone: from its end on)
     else poke(FM_LEVEL + g * 16 + ch * 2, ssg.o[o].level), pokeb(FM_STATE + o, key ? ssg.o[o].state : 3);
     if (full_on) ssg.o[o].lost = !on;
     ssg_list(); set_rates(ch, g);
@@ -218,7 +230,7 @@ static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3)
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
 SHARED(u32, t_next);         // nothing happens to the timers before this time of the frame
 #ifdef N64           // (not among the small variables: that would move the busiest ones to other lines of the data cache)
-#define APART __attribute__((section(".bss.apart")))
+#define APART PLACE(first.sound)      // (just in front of md, which the Z80 needs at the same time: a line of its own)
 #else
 #define APART
 #endif
@@ -263,7 +275,7 @@ __attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
             if ((old ^ v) & 0xc0) { dac_run_to(sample_at(t)); for (g = 0; g < 4; g++) { set_inc(2, g); set_rates(2, g); } }
             return;
         case 0x22: if (old == v) return; dac_run_to(sample_at(t)); reg[0][r] = v; lfo.freq = v & 7; lfo.len = lfo_len[v & 7];
-            { int en = v >> 3 & 1; if (lfo.en != en) { lfo.en = en; lfo.cnt = 0; for (ch = 0; ch < 6; ch++) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } }
+            { int en = v >> 3 & 1; if (lfo.en != en) { lfo.en = en; lfo.cnt = 0; for (ch = 0; ch < 6; ch++) { set_incs(ch); for (g = 0; g < 4; g++) set_tl(ch, g); } } }
             return;
         case 0x28: dac_run_to(sample_at(t)); key(key_ch(v), key_bits(v)); return;
         case 0x2b: if (old == v) return; dac_run_to(sample_at(t)); reg[0][r] = v; poke(FM_DACEN + 10, v & 0x80 ? 0xffff : 0); return;
@@ -276,7 +288,7 @@ __attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
         if (r >= 0xa8) { if (b) return; dac_run_to(sample_at(t)); reg[0][r] = v; reg[0][r + 4] = fn3_latch; if (reg[0][0x27] & 0xc0) for (g = 0; g < 3; g++) { set_inc(2, g); set_rates(2, g); } return; }
         if (r >= 0xa4) { fn_latch[0] = v; return; }
         dac_run_to(sample_at(t)); int hc = reg[b][r + 4] != fn_latch[0] || (old ^ v) & 0x80; reg[b][r] = v; reg[b][r + 4] = fn_latch[0];
-        for (g = 0; g < 4; g++) { set_inc(ch, g); if (hc) set_rates(ch, g); }
+        set_incs(ch); if (hc) for (g = 0; g < 4; g++) set_rates(ch, g);
         return;
     }
     if (old == v) return;
@@ -288,7 +300,7 @@ __attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
     case 6: if ((old ^ v) & 0x80) set_tl(ch, g); if ((old ^ v) & 0x7f) set_rates(ch, g); break;
     case 8: { pokeb(FM_SL + (g << 3 | ch), ssg.o[g << 3 | ch].sl = sl_of(v)); set_rates(ch, g); break; }
     case 9: ssg_set(ch, g, v); break;
-    case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) lfo_listens(ch, v); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
+    case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) lfo_listens(ch, v); if ((old ^ v) & 0x37) { set_incs(ch); for (g = 0; g < 4; g++) set_tl(ch, g); } } break;
     }
 }
 static inline void dac_put(int s, s16 v) {
@@ -317,7 +329,7 @@ static void fm_init_state(void) {
     memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); lfo.len = lfo_len[0]; memset(&ssg, 0, sizeof ssg); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; latch = 0;
     poke(FM_DACEN + 10, 0); lfo_hear = 0;
     for (int ch = 0; ch < 6; ch++) {
-        reg[ch / 3][0xb4 + ch % 3] = 0xc0; set_alg(ch); set_pan(ch);
+        reg[BANK(ch)][0xb4 + IN_BANK(ch)] = 0xc0; set_alg(ch); set_pan(ch);
         for (int g = 0; g < 4; g++) {
             pokeb(FM_SL + (g << 3 | ch), 0); op_off(ch, g);
             set_inc(ch, g); set_tl(ch, g); set_rates(ch, g);
@@ -330,7 +342,7 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
     for (int ch = 0; ch < 6; ch++) {
         set_alg(ch); set_pan(ch);
         for (int g = 0; g < 4; g++) {
-            ssg.o[g << 3 | ch].heard = -1; pokeb(FM_SL + (g << 3 | ch), sl_of(reg[ch / 3][0x80 + ch % 3 + g * 4]));
+            ssg.o[g << 3 | ch].heard = -1; pokeb(FM_SL + (g << 3 | ch), sl_of(reg[BANK(ch)][0x80 + IN_BANK(ch) + g * 4]));
             if (full.reset) op_off(ch, g);
             int o = g << 3 | ch, key = want[ch] >> g & 1; if (ssg.o[o].lost) ssg.o[o].lost = 0, poke(FM_LEVEL + g * 16 + ch * 2, ssg.o[o].level), pokeb(FM_STATE + o, !key ? 3 : ssg.o[o].state == 3 ? 0 : ssg.o[o].state);
             set_inc(ch, g); set_tl(ch, g); set_rates(ch, g);
