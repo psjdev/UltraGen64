@@ -106,7 +106,7 @@ ASKS static void rows_build(u64 old) {          // lists what is missing. old: K
                 r->dep[e] = d; all |= d;
             }
             if (nstrip >= MAXSTRIP) return;
-            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
+            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask, s->from = 0; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
             c = e - 1;
         }
         uses[want[k]] |= all;
@@ -143,7 +143,7 @@ ASKS static int columns(const frame_t *f, int b, int l, where_t *w) {
         int vs = height[c]; u32 first = (c0 + c - 1) * 4 & mask;
         for (int r = (l0 + vs) >> 3; r <= (e - 1 + vs) >> 3 && nstrip < MAXSTRIP; r++) {
             vstrip_t *s = &strips[nstrip++]; u32 nt = names((((b ? p->nt_b : p->nt_a) + ((r & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs), mask);
-            s->dst = at + (8 + r * 8 - vs - l0) * PITCH + c * 16; s->count = n * 2; s->again = 0; s->len = n * 16; s->skip = PITCH - n * 16;
+            s->dst = at + (8 + r * 8 - vs - l0) * PITCH + c * 16; s->count = n * 2; s->again = 0; s->from = 0; s->len = n * 16; s->skip = PITCH - n * 16;
             if (n == 1) { s->nt = nt + (first & ~7); s->mask = 7; s->first = first & 7; } else { s->nt = nt; s->mask = mask; s->first = first; }
         }
     }
@@ -413,7 +413,7 @@ void draw_frame(const frame_t *f, u8 *out) {
     Q(P_WHAT) = here ? 0 : PLAN_LISTS | (drop ? PLAN_DROP : 0) | (w ? PLAN_WIDE : 0); Q(P_ROWS) = PhysicalAddr(kept_rows); Q(P_ARENA) = PhysicalAddr(arena);
     Q(P_FROM) = 0; Q(P_TO) = show ? cut : H; Q(P_W) = W; Q(P_SLAYER) = PhysicalAddr(slayer); Q(P_SMASK) = j.mask; Q(P_OPS) = j.ops; Q(P_SEGS) = PhysicalAddr(segs); Q(P_STRIPS) = PhysicalAddr(strips);
     Q(P_VDATA) = PhysicalAddr(rsp_vdp.data + VDATA); Q(P_VPARAMS) = PhysicalAddr(vparams[0]); Q(P_VCODE) = PhysicalAddr(rsp_vdp.code); Q(P_MOST) = most;
-    Q(P_NCOLS) = 0; Q(P_COLS) = PhysicalAddr(f->cols); Q(P_LAYERS) = PhysicalAddr(arena) + 32 * slot; Q(P_LAYEND) = PhysicalAddr(show ? j.news : arena + arena_size) & ~15; Q(P_HEIGHT) = H; Q(P_PCODE) = PhysicalAddr(rsp_plan.code);       // (behind the rows of the name tables, of which there are at least 31)
+    Q(P_NCOLS) = 0; Q(P_COLS) = PhysicalAddr(f->cols); Q(P_STRIPEND) = PhysicalAddr(strips + MAXSTRIP - 128 * 4); Q(P_LAYEND) = PhysicalAddr(show ? j.news : arena + arena_size) & ~15; Q(P_HEIGHT) = H; Q(P_PCODE) = PhysicalAddr(rsp_plan.code);
     if (cols) data_cache_hit_writeback(f->cols, f->ncols * sizeof f->cols[0]);
     for (int i = 0; i < f->nsets * 3; i++) Q(P_SETS + i * 4) = ((const u32 *)f->set)[i];
     mid_drawn();

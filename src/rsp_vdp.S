@@ -103,7 +103,7 @@ strip:
     mtc0 t0, COP0_DMA_RAMADDR
     ori t2, mask, 7
     mtc0 t2, COP0_DMA_READ
-    lhu ntoff, 8(listp)
+    lbu ntoff, 9(listp)
     lbu count, 11(listp)
     lhu t0, 14(listp)           # bytes a line
     li p0, ROWS
@@ -155,13 +155,17 @@ cell_next:
     # out they go; the next strip's name table waits its turn behind this
     lw t1, 0(listp)
     lhu t2, 12(listp)
-    li t3, ROWS
+    lbu t3, 8(listp)            # not from its first line on
+    lbu t4, 0(listp)            # so many lines fewer
+    sll t3, 4                   # (ROWS is 0)
     WAIT_FULL t0
     mtc0 t3, COP0_DMA_SPADDR
     mtc0 t1, COP0_DMA_RAMADDR
     sll t2, 20
     lhu t3, 14(listp)
     addiu t3, (7<<12)-1
+    sll t4, 12
+    subu t3, t4
     or t2, t3
     lbu t4, 10(listp)           # the plane's width, if it shows here a second time
     mtc0 t2, COP0_DMA_WRITE

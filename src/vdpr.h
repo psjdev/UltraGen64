@@ -76,8 +76,8 @@
 #define P_NCOLS   0xDCC     /* strips that rsp_cols.S has put at the front of the list; -1: as many as in the part of the picture before this one */
 /* and for rsp_cols.S, which gets the same: */
 #define P_COLS    0xDD0     /* frame_t's column scrolls */
-#define P_LAYERS  0xDD4     /* room for layers, and its end; P_MOST is made less by what they take */
-#define P_LAYEND  0xDD8
+#define P_STRIPEND 0xDD4    /* the last 8 strips there is room for */
+#define P_LAYEND  0xDD8     /* the layer ends here; P_MOST is made less by what it takes */
 #define P_HEIGHT  0xDDC
 #define P_PCODE   0xDE0     /* rsp_plan.S */
 #define PPARAMS   0xF0
@@ -86,11 +86,13 @@
 /* the memory of rsp_cols.S */
 #define CL_LINES  0x000     /* 8 lines */
 #define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
-#define CL_NEW    0x100     /* those of one plane, 21; and those of the layer in work */
-#define CL_HAVE   0x140
-#define CL_SAVE   0x180
-#define CL_NEXT   0x190
-#define CL_RA     0x194
+#define CL_NEW    0x100     /* those of one plane, 21 */
+#define CL_HAVE   0x140     /* those of the layer in work, */
+#define CL_FROM   0x180     /* the last line that each column has that height on, */
+#define CL_HAVE2  0x340     /* and the same for the other one */
+#define CL_OTHER  0x3C0     /* and its registers */
+#define CL_SAVE   0x1C0
+#define CL_RA     0x1D4
 #define CL_OUT    0x200     /* 2 x 8 strips (at a multiple of 512) */
 #define PLAN_LISTS 1        /* make the lists; else draw.c has */
 #define PLAN_DROP  2        /* no row is good any more */
@@ -122,7 +124,7 @@
 #define PC_LINEB   0xA00
 #ifndef __ASSEMBLER__
 #include "m68k.h"
-typedef struct { u32 dst; u16 nt, mask, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on
+typedef struct { u32 dst; u16 nt, mask; u8 from, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on. Not all of its lines: from where on / 16 bytes, and how many fewer in dst's upper 8 bits
 typedef struct { u32 a, b; u16 x; u8 flags, line; u32 spr; } vseg_t;            // from x on, to the right edge or the next segment; spr: the sprites' line
 typedef struct { s16 y, x; u16 attr; u8 w, h; } vspr_t;      // w: cells, + 8 x the number of its range of lines from 1, or 0 if it holds in all; h: lines
 #endif
