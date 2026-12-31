@@ -87,7 +87,7 @@ static void rows_check(u64 dirty) {
     }
 }      // what changed isn't good any more
 // for mid.c: which pieces of this row have to be made
-static u32 rows_news(u32 nt, int mask) {
+static u32 rows_news(u32 nt, int c, int n, int mask) {
     int i = rowof[ROWKEY(nt)]; if (i == 255 || rows[i].nt != nt || rows[i].mask != mask >> 2) return ~0u;
     u32 m = rows[i].need & ~rows[i].good; return rows[i].cells == 128 ? m : m | m << 16;
 }
@@ -335,6 +335,16 @@ static void sprite_lists(const frame_t *f, job_t *j) {
     if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
     j->mask = mask; j->ops = ops; j->nr = nr;
 }
+// The same from what rsp_plan.S knows of its rows: 0 if all these cells are unpacked and nothing they are made from has changed
+static u32 changed32; static u64 changed;
+static __attribute__((noinline, section(".text.asks"))) u32 plan_news(u32 nt, int c, int n, int mask) {
+    if (changed >> (63 - (nt >> 10)) & 1) return ~0u;
+    typedef u64 __attribute__((may_alias)) four; const four *q = (const four *)(kept_rows + PL_NT); u32 name = nt | (mask + 1) >> 6; u64 all = name * 0x10001u; all |= all << 32; int i = 0;
+    for (;; i += 4) { if (i == 128) return ~0u; u64 v = q[i / 4] ^ all; if ((v - 0x0001000100010001ull) & ~v & 0x8000800080008000ull) break; }
+    while (((u16 *)q)[i] != name) if (++i & 3) ; else return ~0u;
+    int a = c >> 2, m = mask == 127 ? 31 : 15; u32 good = ((u32 *)(kept_rows + PL_GOOD))[i]; for (n = ((c & 3) + n + 3) >> 2; n--; a++) if (!(good >> (a & m) & 1)) return ~0u;
+    return ((u32 *)(kept_rows + PL_USES))[i] & changed32 ? ~0u : 0;
+}
 // The rows of cells that the picture shows, for mid_show(): as rows_seen() in render_ref.c, but whole stretches of lines at a time
 static __attribute__((noinline, section(".text.asks"))) void rows_seen(const frame_t *f) {
     int n = 0, H = f->height;
@@ -364,7 +374,9 @@ void draw_frame(const frame_t *f, u8 *out) {
         // Graphics that changed while the picture was shown (mid.c): the lines above that are drawn first, with what was there
         // before, and the rest in a second run of the RSP. That one gets the new contents packed, from behind the rows.
         if (mid_any()) {
-            rows_seen(f); j.show = mid_show(f, seen, nseen, copy, &j.cut, 0);
+            changed = j.dirty; changed32 = 0; for (int k = 0; k < 64; k++) if (changed >> (63 - k) & 1) changed32 |= 1u << (31 - (k >> 1));
+            int know = theirs && !drop && w == wide; if (know) data_cache_hit_invalidate(kept_rows, PL_ROWS);
+            rows_seen(f); j.show = mid_show(f, seen, nseen, copy, &j.cut, know ? plan_news : 0);
             if (j.show) {
                 u32 at = (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1;
                 else j.news = arena + at, j.dirty &= ~j.show, two_parts(j.show, j.news);

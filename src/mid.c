@@ -88,9 +88,9 @@ ASKS static u64 after(int l, int *next) {
     *next = n; return s;
 }
 static u64 graphics(u32 cell) { return BIT((cell & 0x7ff) >> 5); }
-static u32 (*fresh)(u32 nt, int mask);
+static u32 (*fresh)(u32 nt, int c, int n, int mask);
 ASKS static u64 row(u32 nt, int c, int n, int mask) {        // the KBs that n cells need, by fours
-    u64 s = BIT(nt >> 10); const u64 *w = (const u64 *)(vram + nt), *o = mid & s ? (const u64 *)(old_of(nt >> 10) + (nt & 1023)) : 0; u32 look_at = fresh ? fresh(nt, mask) : ~0u; if (!look_at) return s;        // o: a map that changed; what the old one names counts too
+    u64 s = BIT(nt >> 10); const u64 *w = (const u64 *)(vram + nt), *o = mid & s ? (const u64 *)(old_of(nt >> 10) + (nt & 1023)) : 0; u32 look_at = fresh ? fresh(nt, c, n, mask) : ~0u; if (!look_at) return s;        // o: a map that changed; what the old one names counts too
     for (n = (c + n + 3) >> 2, c >>= 2, mask >>= 2; c < n; c++) {
         if (!(look_at >> (c & 31) & 1)) continue;
         u64 v = w[c & mask]; if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) v = __builtin_bswap64(v);
@@ -102,7 +102,7 @@ ASKS static u64 row(u32 nt, int c, int n, int mask) {        // the KBs that n c
 ASKS static int same(const u64 *a, const u64 *b) { for (const u64 *e = a + 128; a < e; a += 4, b += 4) if ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])) return 0; return 1; }
 // Each pair of cells has a height of its own (render_ref.c). Until a line that scrolls as a whole.
 ASKS static u64 columns(const frame_t *f, int b, int l, u64 show) {
-    int at[21], next = 0; u64 wait = 0; u32 (*was)(u32 nt, int mask) = fresh; fresh = 0; for (int c = 0; c < 21; c++) at[c] = -1;
+    int at[21], next = 0; u64 wait = 0; u32 (*was)(u32 nt, int c, int n, int mask) = fresh; fresh = 0; for (int c = 0; c < 21; c++) at[c] = -1;
     for (; l < f->height; l++) {
         const line_t *t = &f->line[l]; if (l >= next) { wait = after(l, &next); if (!(wait & ~show)) break; }
         if (!(t->flags & LF_ON)) continue;
@@ -159,8 +159,8 @@ ASKS static int best_cut(const frame_t *f, const seen_t *seen, int n, u64 *show)
 }
 // Which of the changed KBs show above the line of their change, with what else in them than now? *cut: the last of these lines.
 // seen: the n rows of cells in the picture; count 0: from this line on, plane `first` scrolls by columns.
-// news: which fours of a row's cells, 32 bits, have anything new since the last picture; 0 if nobody knows.
-ASKS static u64 look(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)) {
+// news: which fours of a row's cells, 32 bits, have anything new since the last picture (n cells from c on are asked for); 0 if nobody knows.
+ASKS static u64 look(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int c, int n, int mask)) {
     if (was.at < 0x10000 && was.rate) mid_run(was.t, was.at, 1024 - (was.at & 1023), was.rate), was.rate = 0;       // the last one, at the same pace
     memset(olds, 0, sizeof olds); olds[64] = copy; fresh = news; kb_lines(f->height);
     // a row that scrolls from line to line counts once, with all of its cells that it shows
@@ -192,4 +192,4 @@ ASKS static u64 look(const frame_t *f, seen_t *seen, int n, const u8 *copy, int 
     if (cols) { for (int k = 0; k < 64; k++) { mid_early[k] = 0; if (show & BIT(k) && line_of[k] > *cut) *cut = line_of[k]; } return show; }
     *cut = best_cut(f, all, total, &show); return show;
 }
-u64 mid_show(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)) { return !mid || f->interlace ? 0 : look(f, seen, n, copy, cut, news); }
+u64 mid_show(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int c, int n, int mask)) { return !mid || f->interlace ? 0 : look(f, seen, n, copy, cut, news); }

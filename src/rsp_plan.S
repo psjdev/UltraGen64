@@ -282,6 +282,16 @@ line:
     nop
     beq t0, hsb, 3f
     addu atb, pitchb
+    subu t3, t0, hsb            # only moved sideways
+    addu atb, t3
+    xor t3, t0, hsb
+    srl t3, 3
+    beqz t3, 3f
+    move hsb, t0
+    jal needs
+    li t2, 2
+    b 3f
+    nop
 slow_b:
     move hsb, t0
     jal place
@@ -313,6 +323,16 @@ slow_b:
     nop
     beq t0, hsa, 7f
     addu ata, pitcha
+    subu t3, t0, hsa            # only moved sideways
+    addu ata, t3
+    xor t3, t0, hsa
+    srl t3, 3
+    beqz t3, 7f
+    move hsa, t0
+    jal needs
+    li t2, 0
+    b 7f
+    nop
 slow_a:
     move hsa, t0
     jal place
@@ -530,6 +550,16 @@ place:
     jr ra
     li t5, 1408
 
+# The same row as on the line before (plane t2), from pixel t0 on.
+needs:
+    sll t5, t2, 1
+    lw t4, %lo(KEYS)(t5)
+    lw t6, %lo(IDXS)(t5)
+    ori t7, t0, 7
+    andi t3, kind, F_H40
+    bnez t3, pieces
+    li v0, 320
+    li v0, 256
 # Marks the pieces under v0 pixels from t7 on as needed in row t6, whose name is t4. Uses t3, t5, t7, v0.
 pieces:
     andi t3, t7, 31
