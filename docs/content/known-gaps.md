@@ -5,17 +5,17 @@ description: Known problems, missing features, and features that have had little
 
 # Known issues
 
-This page lists what is known to be broken or missing in version 0.2.8, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
+This page lists what is known to be broken or missing in version 0.3.0, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
 
 ## Problems
 
 | Problem | Where it was seen |
 |---|---|
-| Dropped frames, mostly together with audio dropouts | 39 of the 108 game files that were tested with 0.2.8 for 33 seconds each in ares. 4 of them dropped 1% of their frames or more |
+| Dropped frames | 25 of the 108 game files that were tested with 0.3.0 for 33 seconds each in ares, at most 8 frames each. Scenes that take too long also slow down the sound |
 | Crackling audio and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. The causes that were found were fixed in 0.2.4, but the games haven't been tested there again |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is unknown |
 
-Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. Three games have been played from power-on to the end in ares, with 0.2.7: Sonic the Hedgehog, Sonic the Hedgehog 2 and Dr. Robotnik's Mean Bean Machine.
+Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. Five games have been played from power-on to the end in ares, with 0.2.7 or 0.2.8: Sonic the Hedgehog, Sonic the Hedgehog 2, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball.
 
 ## Missing features
 
