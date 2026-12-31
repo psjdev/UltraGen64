@@ -230,7 +230,7 @@ static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3)
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
 SHARED(u32, t_next);         // nothing happens to the timers before this time of the frame
 #ifdef N64           // (not among the small variables: that would move the busiest ones to other lines of the data cache)
-#define APART __attribute__((section(".bss.apart")))
+#define APART PLACE(first.sound)      // (just in front of md, which the Z80 needs at the same time: a line of its own)
 #else
 #define APART
 #endif
