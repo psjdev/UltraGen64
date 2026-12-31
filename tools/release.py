@@ -18,7 +18,7 @@ ROMS = ['ultragen64.z64', 'genprof.z64']     # the emulator, and the same with a
 GAME = 'genbench60-n64.z64'                  # the test game in the emulator
 MANY, LIBRARY = 100, 900                     # so many games are played at least, and for a big version (v1.0.0, v2.0.0)
 BEFORE = 'v0.2.4', 'fe4811d'                 # the last version that was handed out before releases were made on GitHub, and its commit
-RESULTS = {'full': 'no picture lost, no gap in the sound', 'drops': 'pictures lost or gaps in the sound',
+RESULTS = {'full': 'no dropped frames, no audio dropouts', 'drops': 'dropped frames or audio dropouts',
            'fails': "stops, or doesn't start", 'none': 'not played'}
 
 def tell(kind, what):
