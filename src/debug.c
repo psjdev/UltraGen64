@@ -105,6 +105,7 @@ static void after_rdp(void) {
     int w = !!over_wide; *(volatile u64 *)UncachedAddr(list[w]) = 0x3full << 56 | 2ull << 51 | 319ull << 32 | over_fb;
     rdp_ticks = rcp_ticks[2]; over_busy = 1; MEMORY_BARRIER(); DP(3) = 0x15; MEMORY_BARRIER(); DP(0) = PhysicalAddr(list[w]); MEMORY_BARRIER(); DP(1) = PhysicalAddr(list_end[w]);
 }
+void __real_dp_done(void); void __wrap_dp_done(void) { __real_dp_done(); after_rdp(); }       // (from irq.S)
 void __real_rcp_init(void); void __wrap_rcp_init(void) { register_DP_handler(after_rdp); __real_rcp_init(); }       // (the one that is registered first is called last)
 
 // ---- several pictures ----

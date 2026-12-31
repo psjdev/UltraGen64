@@ -26,7 +26,7 @@ static void ai_feed(void) {
         int k = atail; AI(0) = PhysicalAddr(abuf[k]); MEMORY_BARRIER(); AI(1) = alen[k] * 4 & ~7; MEMORY_BARRIER(); AI(2) = 1; atail = (k + 1) % ABUFS;
     }
 }
-static void ai_irq(void) { ai_feed(); }
+void ai_irq(void) { ai_feed(); }       // (irq.S)
 static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; if (ahead == atail) atail = (atail + 1) % ABUFS, overruns++; ai_feed(); }
 static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
 
