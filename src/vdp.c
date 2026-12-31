@@ -141,7 +141,7 @@ static void sprites(int to) {
 // program does: marks() has those of the lines since the last time.
 enum { MARK_HIT = 0x20, MARK_MANY = 0x40 };
 // Which of them does the program ask for, right after the instruction before pc has read the status?
-__attribute__((cold, noinline)) u32 vdp_asks(u32 pc) {
+static __attribute__((cold, noinline)) u32 asks_here(u32 pc) {
     u32 m = 0, at = md_code(pc - 2); if (md_code(pc - 4) != 0xc0 || (at & ~1) != 4) return 0;
     if (md_code(pc - 8) == 0x839) return at & 1 ? 1u << (md_code(pc - 6) & 7) & 0x60 : 0;                      // btst #n,$c00005
     u32 d = md_code(pc - 6); if ((d & 0xf1ff) != 0x3039 && (d & 0xf1ff) != 0x1039) return 0;                   // move $c00004,Dn
@@ -151,6 +151,15 @@ __attribute__((cold, noinline)) u32 vdp_asks(u32 pc) {
         else if ((op == (0x200 | d) || op == (0x240 | d)) && !(v & 0xff & ~0x60)) m |= v;                      // andi #n,Dn
     }
     return m & 0x60;
+}
+// And if the status goes on from Dn to memory: is it looked at there at once? (A section of its own: asks_here has its place among
+// the functions of src/hot.txt, and should not push them on.)
+__attribute__((noinline, section(".text.asks"))) u32 vdp_asks(u32 pc) {
+    u32 d = md_code(pc - 6), to = md_code(pc), ea = (to >> 3 & 56) | (to >> 9 & 7), n = d >> 9 & 7;
+    if (((d & 0xf1ff) != 0x3039 && (d & 0xf1ff) != 0x1039) || md_code(pc - 4) != 0xc0 || md_code(pc - 2) >> 1 != 2 || ((to & 0xf03f) != (0x3000 | n) && (to & 0xf03f) != (0x1000 | n)) || ea < 16) return asks_here(pc);
+    u32 q = pc + (ea == 57 ? 6 : ea == 56 || ea >> 3 == 5 ? 4 : 2), op = md_code(q), v = md_code(q + 2);
+    if ((op == (0x200 | ea) || op == (0x240 | ea)) && v & 0x60) return v & 0x60;                               // andi #n,(memory)
+    return (op & 0xc1ff) == ea && op >> 12 && v == md_code(pc + 2) ? 0x60 : 0;                                 // move (memory),Dn
 }
 // does this line, with its sprites in this group, have two dots in one place?
 static __attribute__((cold, noinline)) int hit(int l, int g) {
@@ -450,10 +459,30 @@ static u32 hv(void) {
     if (l > 234) l -= 6;
     return (l & 0xff) << 8 | (h & 0xff);
 }
-static __attribute__((cold, noinline)) u32 ask(void) {
-    u32 want = vdp_asks(cpu68k.pc & 0xffffff); if (!want) return 0;
+static __attribute__((cold, noinline)) u32 ask_marks(u32 want) {
     V->marks_asked |= want; if (in_display) { sprites_before(); marks(V->spr_done, want); }
     return V->marks & want;
+}
+static __attribute__((noinline, section(".text.asks"))) u32 ask(void) { u32 want = vdp_asks(cpu68k.pc & 0xffffff); return want ? ask_marks(want) : 0; }
+// Words wait in the queue, or it is full. A loop that only waits as long as it is full gets "not full": the next word waits just as long
+// by itself, and Mortal Kombat II asks after each of thousands. (In translated code compile() sees to that.)
+static __attribute__((noinline, section(".text.asks"))) int full_loop(u32 pc) {
+    u32 n = 0, op = md_code(pc); if ((op & 0xfff8) == 0x800 && (md_code(pc + 2) & 31) == 8) n = 4;             // move status,Dn; btst #8,Dn
+    else if (((md_code(pc - 6) & 0xfff8) != 0x828 || md_code(pc - 4) & 7) && (md_code(pc - 8) != 0x839 || md_code(pc - 6) & 7)) return 0;       // btst #0,status
+    op = md_code(pc + n); s32 to = (s32)n + 2 + (s8)op; return op >> 8 == 0x66 && to < 0 && to >= -8;          // bne back
+}
+static __attribute__((noinline, section(".text.asks"))) u32 queue_full(u32 s) { return s ^ (full_loop(cpu68k.pc & 0xffffff) ? 0x200 : 0x300); }
+static __attribute__((noinline)) u32 queued(u32 s) {        // (small, as it has the last free place in src/hot.txt)
+    u32 t = TO_MCLK(md.slice_end - md.held - cpu68k.cycles); if (queue[(queue_at + 3) & 3] <= t) return s; if (queue[queue_at] <= t) return s ^ 0x200;
+#ifdef N64
+    if (!md.stepping) return s ^ 0x300;
+#endif
+    return queue_full(s);
+}
+// it is full until the oldest leaves, and not empty until the newest does
+static __attribute__((noinline)) u32 queue_next(u32 mask, u32 t, u32 n) {
+    u32 q = queue[queue_at]; if (!(mask & 0x100) || q <= t) { q = queue[(queue_at + 3) & 3]; if (!(mask & 0x200) || q <= t) return n; }
+    return q - t < n ? q - t : n;
 }
 static u32 status(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
@@ -468,8 +497,8 @@ static u32 status(void) {
 #else
     if (md.stepping != 2) s |= ask();
 #endif
-    V->marks = 0; if (in_display) V->marked = l;
-    V->pending = 0; return s | md.pal_tv;
+    V->marks = V->pending = 0; s |= md.pal_tv; if (!in_display) return s;
+    V->marked = l; return queued(s);
 }
 // master clocks until one of these status bits can change, counted from a time that long ago
 u32 vdp_wait(u32 mask, u32 ago) {
@@ -488,6 +517,7 @@ u32 vdp_wait(u32 mask, u32 ago) {
     n -= t;
     if (mask & 4) { u32 x = t % MCLK_LINE, h = x < X_BLANK_END ? X_BLANK_END - x : x < X_BLANK ? X_BLANK - x : MCLK_LINE + X_BLANK_END - x; if (h < n) n = h; }
     u32 v = frame->height; if (l < v) { if (COUNTS(v) - t < n) n = COUNTS(v) - t; } else if (l < LINES - 1 && COUNTS(LINES - 1) - t < n) n = COUNTS(LINES - 1) - t;
+    if (mask & 0x300 && in_display) n = queue_next(mask, t, n);
     if (mask & 2 && t < V->dma_end && V->dma_end - t < n) n = V->dma_end - t;
     return n;
 }

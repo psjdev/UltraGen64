@@ -90,6 +90,15 @@ static u32 index_ea(u32 base) {
     return base + r + SX(x & 0xff, 0);
 }
 // address of a memory operand; steps (An)+ and -(An)
+// A MOVE of a word at a fixed odd address ends with exception 3, and the bus never sees that address: the place in the ROM that is
+// used instead changes nothing. From a register the word below is taken, as translated code does it (at_odd in jit.c): a program
+// must not depend on who runs it.
+static struct { u8 met, how; u32 at, pc; } odd;
+static __attribute__((noinline)) u32 odd_fixed(u32 a) {
+    u32 op = bus_r16(odd.pc); if ((op >> 12 & ~1) != 2) return a;
+    int from = (op & 0x3e) == 0x38 && C->pc == odd.pc + (op & 1 ? 6 : 4); if (!from && (op & 0xdc0) != 0x1c0) return a;       // the first address or the second
+    if (!odd.met) odd.met = 1, odd.at = a, odd.how = from ? 0x10 : 0; return 0;
+}
 static u32 ea_addr(int ea, int sz) {
     int n = ea & 7; u32 a; int st = sz == 0 ? (n == 7 ? 2 : 1) : 2 << (sz - 1);
     switch (ea >> 3 & 7) {
@@ -100,8 +109,8 @@ static u32 ea_addr(int ea, int sz) {
     case 6: return index_ea(A(n));
     default:
         switch (n) {
-        case 0: a = f16(); return SX(a, 1);
-        case 1: return f32();
+        case 0: a = f16(); a = SX(a, 1); return __builtin_expect(a & 1, 0) ? odd_fixed(a) : a;
+        case 1: a = f32(); return __builtin_expect(a & 1, 0) ? odd_fixed(a) : a;
         case 2: a = C->pc; return a + SX(f16(), 1);
         case 3: return index_ea(C->pc);
         }
@@ -262,8 +271,17 @@ static __attribute__((noinline, cold)) int odd_pc(void) {
     if (C->pc & 1) C->pc &= ~1, C->stopped = 1, C->imask = 7;
     return 50;
 }
+static __attribute__((noinline)) int odd_done(u32 pc) {
+    u32 sr = C->super, op = bus_r16(pc); odd.met = 0; m68k_exception(3, C->pc); push16(op); push32(odd.at); push16(odd.how | 8 | (sr ? 5 : 1));
+    if (C->pc & 1 || SP & 1) C->pc &= ~1, C->stopped = 1, C->imask = 7;
+    return 50;
+}
+static int step(void);
 int m68k_step(void) {
     if (__builtin_expect(C->pc & 1, 0)) return odd_pc();
+    u32 at = odd.pc = C->pc; int c = step(); return __builtin_expect(odd.met, 0) ? odd_done(at) : c;
+}
+static __attribute__((always_inline)) inline int step(void) {
     u32 op = f16(), v, a; int ea = op & 63, m = ea >> 3, n = ea & 7, rx = op >> 9 & 7, sz = op >> 6 & 3, c;
     switch (op >> 12) {
     case 0:
