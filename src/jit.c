@@ -838,10 +838,10 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
                     else if (rx == 3) do_add(res, d, ir, sz, need);
                     else {
                         if (ir == RA && need & fV) {    // do_sub needs RA: take the borrow and sign another way
-                            if (need & (fC | fX)) { int t = need & fC ? FC : FX; if (sz == 2) sltu(t, d, ir); else { sll(AT, d, SHL[sz]); sll(t, ir, SHL[sz]); sltu(t, AT, t); } if ((need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR); }
+                            if (need & (fC | fX)) { int t = need & fC ? FC : FX; if (sz == 2 || m) sltu(t, d, ir); else { sll(AT, d, SHL[sz]); sll(t, ir, SHL[sz]); sltu(t, AT, t); } if ((need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR); }
                             subu(res, d, ir); xor_(FV, d, ir); xor_(AT, d, res); and_(FV, FV, AT); if (sz < 2) sll(FV, FV, SHL[sz]);
                             set_nz(res, sz, 0, need);
-                        } else do_sub(res, d, ir, sz, need);
+                        } else both_sext = m && sz < 2, do_sub(res, d, ir, sz, need), both_sext = 0;
                     }
                 }
             }
@@ -968,7 +968,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             addiu(V1, d, op & 0x100 ? -v : v);
             if (need & (fC | fX)) {
                 int t = need & fC ? FC : FX;
-                if (op & 0x100) { if (sz == 2) sltiu(t, d, v); else { andi(t, d, sz ? 0xffff : 0xff); sltiu(t, t, v); } }
+                if (op & 0x100) { if (sz == 2 || m) sltiu(t, d, v); else { andi(t, d, sz ? 0xffff : 0xff); sltiu(t, t, v); } }
                 else { if (sz == 2) sltiu(t, V1, v); else { andi(t, V1, sz ? 0xffff : 0xff); sltiu(t, t, v); } }
                 if ((need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR);
             }
