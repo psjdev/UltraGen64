@@ -640,13 +640,16 @@ static u32 cond(int cc) {
 // Places the game will come to, or came to once: jit_ahead() makes code of them in the time a frame leaves over. Those
 // next to what has run come before those next to what was only made ahead.
 #define SOON 4096
-static struct { u32 pc[SOON]; u32 in, out; } soon[2];
+#define soon jit_soon       // (src/cold.S knows this one, at_place, warmth and jit_warm)
+struct { u32 pc[SOON]; u32 in, out; } soon[2];
 static u32 listed[0x4000];                      // places that were on the second list, a bit each
 static int is_new(u32 k) { k = (k ^ k >> 19) & 0x7ffff; u32 *w = &listed[k >> 5], b = 1u << (k & 31); if (*w & b) return 0; *w |= b; return 1; }
 static void later(u32 pc) {
     pc &= 0xffffff; if (pc >= 0x400000 || pc & 1) return;
     typeof(soon[0]) *q = &soon[ahead]; if (q->in - q->out < SOON && (!ahead || is_new(pc >> 1))) q->pc[q->in++ % SOON] = pc;
 }
+
+static void later_come(u32 pc) { if (pc < 0x400000 && soon[0].in - soon[0].out < SOON) soon[0].pc[soon[0].in++ % SOON] = pc | 1; }     // the 68000 was there: only if it isn't in the middle of something by then
 
 // ---- exits ----
 typedef struct { u32 *at; u32 pc; int cyc, nth; } exit_t;
@@ -1201,7 +1204,8 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
 }
 
 // (side by side: both are asked about the same place, and apart they pushed each other out of the data cache)
-static struct { u32 start, row; } at_place[8192] __attribute__((aligned(16)));       // a bit for each word of 512 KB: a block may start there; one with instructions of its own
+#define at_place jit_at_place
+struct { u32 start, row; } at_place[8192] __attribute__((aligned(16)));       // a bit for each word of 512 KB: a block may start there; one with instructions of its own
 static u8 *reach;       // for each word of 32 KB: how many words the longest one that started there has, at most 255
 static block_t *find(u32 pc) {
     if (!(at_place[pc >> 6 & 8191].start >> (pc >> 1 & 31) & 1)) return 0;
@@ -1459,7 +1463,8 @@ int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop 
 // Such a stretch can be entered at each of its instructions too, so most don't need one of their own: where they lie, by address.
 #define INSIDES 1024
 static struct inside { u32 pc, *to; } *insides;
-static u8 warmth[0x4000]; int jit_warm = 2, jit_warm_most = 5;     // see get()
+#define warmth jit_warmth
+u8 warmth[0x4000]; int jit_warm = 4;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0; ways_gone();
@@ -1909,7 +1914,7 @@ static struct stop *in_middle(u32 pc) {
 }
 static int warm(u32 pc) {           // one more visit; 1: it's worth making
     u8 *w = warm_at(pc); if (*w == 255) return 1;
-    if (*w >= (pc >> 3 & 3 ? jit_warm : jit_warm_most) && !in_middle(pc)) { *w = 255; return 1; }
+    if (*w >= jit_warm && !in_middle(pc)) { *w = 255; return 1; }
     if (*w >= jit_warm + jit_warm_mid) { *w = 255; return 1; }
     return 0;
 }
@@ -1932,14 +1937,7 @@ static int cold(u32 pc) {
     if (churned(pc)) return 1;
     if (find(pc)) return 0;
     if (warm(pc)) return 0;
-    u8 *w = warm_at(pc); if (!*w && !in_middle(pc)) later(pc); ++*w;
-    // How soon it is worth making code depends on the game: where most of what came twice comes on and on, waiting only costs. One
-    // stretch in four always waits, and tells.
-    static int twice = 8, often = 4;
-    if (jit_warm_most && jit_warm_most < 100 && !(pc >> 3 & 3)) {
-        if (*w == 2) { if (++twice > 48) twice /= 2, often /= 2; } else if (*w == 5) often++;
-        jit_warm = often * 8 > twice * 5 ? 2 : jit_warm_most;
-    }
+    u8 *w = warm_at(pc); if (!*w) later_come(pc); ++*w;
     return 1;
 }
 // The part whose lane 1 is being filled with what was found ahead. (Nothing runs meanwhile.) 0: enough of them are full
@@ -1976,7 +1974,7 @@ static int clear_ahead(void);
 int jit_ahead(void) {                // one stretch; 0: nothing to do
     if (jit_want_flush) return 0;
     for (int k = 0; k < 2; k++) while (soon[k].in != soon[k].out) {
-        u32 pc = soon[k].pc[soon[k].out % SOON]; if (!win[pc >> 19] || find(pc)) { soon[k].out++; continue; }
+        u32 pc = soon[k].pc[soon[k].out % SOON]; int came = pc & 1; pc -= came; if (!win[pc >> 19] || find(pc) || (came && in_middle(pc))) { soon[k].out++; continue; }
         int was = here, l = ahead_lane(k); if (l < 0) return clear_ahead();
         soon[k].out++;
         ahead = 1; jit_want_lane = l; compile(pc); jit_want_lane = ahead = 0; if (l && !around) back_to(was);

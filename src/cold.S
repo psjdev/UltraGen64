@@ -2,8 +2,9 @@
 # instruction cache beside what else runs then. It works on cpu68k (m68k.h), the cartridge and work RAM only: whatever else an instruction touches,
 # or one that isn't here, is left as it was for m68k_step(). Times and flags are the ones of m68k.c, which tests/t_jit4.c compares it with.
 #
-# u32 cold_run(m68k_t *cpu, const u16 *at, u32 pc): at: where the cartridge or work RAM has pc. Goes on until the clocks run out, a branch or the
-# end of 128 bytes (1), or to an instruction that isn't for here (0).
+# u32 cold_run(m68k_t *cpu, const u16 *at, u32 pc): at: where the cartridge or work RAM has pc. Goes on until the clocks run out or to a place that
+# may have recompiled code or be due for it (1), or to an instruction that isn't for here (0). Branches that are taken and the ends of 128 bytes
+# count as visits, as in jit.c's cold(). (Interrupts: nothing in here lets one in that wasn't let in before.)
 #define zero $0
 #define AT $1
 #define v0 $2
@@ -326,7 +327,8 @@ done:                               # CL: its clocks
     addu AT, T1, PB
     xor AT, AT, v0
     srl AT, AT, 7
-    bnez AT, leave
+    bnez AT, visit
+    move v1, v0
     li v0, 1
     bgtzl CY, loop
     lhu OP, 0(IP)
@@ -342,8 +344,69 @@ leave:
     addiu sp, sp, 40
 turn:                               # a branch that is taken: IP
     subu CY, CY, CL
-    b leave
+    addu v1, IP, PB
+visit:                              # v1 = the 68000's address
+    blez CY, leave
     li v0, 1
+    srl x, v1, 19
+    sltiu AT, x, 8
+    beqz AT, leave                  # (work RAM: jit.c looks after code that changes)
+    sll x, x, 2
+    lui AT, %hi(jit_win)
+    addu AT, AT, x
+    lw IP, %lo(jit_win)(AT)
+    andi x, v1, 1
+    sll AT, v1, 13
+    beqz IP, 1f
+    srl AT, AT, 13
+    addu IP, IP, AT
+    bnez x, 2f
+    subu PB, v1, IP
+    andi AT, v1, 0xffff
+    addiu AT, AT, 128
+    srl AT, AT, 16
+    bnez AT, leave
+    srl AT, v1, 3
+    andi AT, AT, 0xfff8
+    lui x, %hi(jit_at_place)
+    addu x, x, AT
+    lw AT, %lo(jit_at_place)(x)
+    srl A, v1, 1
+    srlv AT, AT, A
+    andi AT, AT, 1
+    bnez AT, leave                  # something starts here
+    srl x, v1, 15
+    xor x, x, A
+    andi x, x, 0x3fff
+    lui AT, %hi(jit_warmth)
+    addu x, x, AT
+    lui P, %hi(jit_warm)
+    lw P, %lo(jit_warm)(P)
+    lbu A, %lo(jit_warmth)(x)
+    sltu P, A, P
+    beqz P, leave                   # worth making now
+    addiu AT, A, 1
+    bnez A, 3f
+    sb AT, %lo(jit_warmth)(x)
+    lui x, %hi(jit_soon)            # the first time: jit_ahead() shall look at it
+    addiu x, x, %lo(jit_soon)
+    lw AT, 0x4000(x)
+    lw P, 0x4004(x)
+    addiu A, AT, 1
+    subu P, AT, P
+    sltiu P, P, 4096
+    beqz P, 3f
+    andi AT, AT, 4095
+    sw A, 0x4000(x)
+    sll AT, AT, 2
+    addu x, x, AT
+    addiu AT, v1, 1                 # (odd: not if it is in the middle of something)
+    sw AT, 0(x)
+3:  b loop
+    lhu OP, 0(IP)
+1:  subu IP, v1, PB
+2:  b leave
+    nop
 
 # ---- the instructions, by their first four bits ----
 g1: b g123
@@ -412,9 +475,9 @@ g6: sll v1, OP, 24                  # Bcc, BRA, BSR
     addiu v1, v1, 2
     jal cond
     nop
-    beqz v0, turn                   # (a branch that isn't taken is an end too)
-    nop
-    li CL, 10
+    beqz v0, done
+    li AT, 10
+    move CL, AT
     b turn
     move IP, v1
 bsr:

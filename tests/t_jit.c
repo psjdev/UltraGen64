@@ -162,9 +162,9 @@ static void one(u32 pc, int n, int endpc) {
     static int k; if (!(++k & 127) && memcmp(ram, shadow, 65536)) { fails++; debugf("stray write before pc %lx:", pc); for (int i = 0; i < 65536; i++) if (ram[i] != shadow[i]) debugf(" %x: %x, was %x", i, ram[i], shadow[i]); debugf("\n"); memcpy(ram, shadow, 65536); }
 }
 int main(void) {
-    debug_init_isviewer(); extern int jit_warm, jit_warm_most, jit_odd, jit_want_lane; extern u32 jit_middles; jit_warm = jit_warm_most = jit_odd = 0;
+    debug_init_isviewer(); extern int jit_warm, jit_odd, jit_want_lane; extern u32 jit_middles; jit_warm = jit_odd = 0;
 #ifdef COLD
-    jit_warm = jit_warm_most = 250;     // nothing is translated: cold.S, and m68k_step() for what that leaves
+    jit_warm = 250;     // nothing is translated: cold.S, and m68k_step() for what that leaves
 #endif
    
     rom = memalign(0x100000, ROMSZ); ram = memalign(0x10000, 0x10000);
