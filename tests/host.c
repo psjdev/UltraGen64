@@ -7,6 +7,7 @@
 #include "../src/md.h"
 #include "../src/wait.h"
 #include "../src/render.h"
+#include "../src/replay.h"
 u8 *md_rom_at(const u8 *a) { return (u8 *)a; }
 void md_window(int w, const u8 *at) {}
 int md_hide(u32 from, u32 to, int on) { return 0; }
@@ -37,6 +38,8 @@ int main(int c, char **v) {
     int frames = atoi(v[2]), every = c > 4 ? atoi(v[4]) : 60; char *in = c > 5 ? v[5] : 0; char nm[300];
     memset(sr, 0xff, 65536); if (getenv("SAVE") && (f = fopen(getenv("SAVE"), "rb"))) { fread(sr, 1, 65536, f); fclose(f); }      // SAVE=file: battery memory, read and written
     frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();
+    // REPLAY=file: plays a recording to its end (FRAMES counts for nothing), CHECK=1 writes the check that it comes to into the file
+    char *rp = getenv("REPLAY"); u8 *play = 0; u32 pn = 0, pc = REPLAY_FIRST; if (rp) { play = malloc(REPLAY_HEAD + (1 << 21)); if (!(f = fopen(rp, "rb")) || fread(play, 1, REPLAY_HEAD + (1 << 21), f) < REPLAY_HEAD) return puts("no recording"), 1; fclose(f); pn = __builtin_bswap32(*(u32 *)(play + 4)); frames = pn; if (memcmp(play + 8, rom + 0x18c, 4)) return puts("this is another game's recording"), 1; }
     if (getenv("PADS")) { char *q = getenv("PADS"); for (int i = 0; i < 4 && *q; i++) { md.pad[i] = strtoul(q, &q, 16); if (*q == ',') q++; } }
     sprintf(nm, "%s.wav.raw", v[3]); FILE *a = fopen(nm, "wb"); static s16 snd[2400];
     for (int i = 0; i < frames; i++) {
@@ -45,7 +48,9 @@ int main(int c, char **v) {
                 : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
         }
         while (in && atoi(in) <= i) { md.pad[0] = strtol(strchr(in, ':') + 1, 0, 16); in = strchr(in, ','); if (in) in++; }
-        md_frame(); int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k); fwrite(snd, 4, k, a);
+        if (rp) { u8 *q = play + REPLAY_HEAD + i * 2; md.pad[1] = q[0]; md.pad[0] = q[1]; }
+        md_frame(); if (rp) { pc = replay_check(pc, i, ramb, cpu68k.r[15]); if ((i + 1) % 1000 == 0 || i + 1 == frames) printf("replay: %d %08x\n", i + 1, pc); }
+        int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k); fwrite(snd, 4, k, a);
         if (getenv("RAMLOG") && (atoi(getenv("RAMLOG")) < 2 || i == frames - 1)) { printf("F %d res", i + 1); for (int q = 0, e = atoi(getenv("RAMLOG")) > 1 ? atoi(getenv("RAMLOG")) : 120; q < e; q++) printf(" %02x", ramb[q]); puts(""); }
         if (getenv("PIXHASH")) { int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; for (int y = 0; y < fr.height; y++) for (int x = 0; x < w; x += 4) { u32 v = 0; for (int q = 0; q < 4; q++) v = v << 8 | img[y][x + q]; h = (h ^ v) * 16777619u; } printf("PH %d %08x\n", i, h); }
         if (getenv("LEVELS")) { static unsigned short lv[76800]; static FILE *raw; if (!raw && getenv("RAWL")) raw = fopen(getenv("RAWL"), "wb"); static u16 pals[MAXH + 1][64]; int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; frame_palettes(&fr, pals);     // the picture in 8 steps a colour, to compare with gpgx_run.c
@@ -61,6 +66,7 @@ int main(int c, char **v) {
             fclose(o);
         }
     }
+    if (rp && getenv("CHECK")) { f = fopen(rp, "r+b"); fseek(f, 16, SEEK_SET); pc = __builtin_bswap32(pc); fwrite(&pc, 1, 4, f); fclose(f); }
     if (getenv("HASH")) printf("RAM %08x\n", hash(ramb, 2560, 0));
     if (waits) fprintf(stderr, "waits %u %u, %u of %u clocks\n", looked, found, turns, frames * 128000);
     if (getenv("SAVE") && md.sram && (f = fopen(getenv("SAVE"), "wb"))) { fwrite(sr, 1, md.save_bytes ? md.save_bytes : 65536, f); fclose(f); }

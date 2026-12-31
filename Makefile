@@ -11,7 +11,7 @@ CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/crash_entry.S
 $(shell V='$(RELEASE)'; [ "$$V" ] || V=$$(git describe --tags --always --dirty 2>/dev/null || echo unknown); printf '#define VERSION "%.24s"\n' "$$V" > $(BUILD_DIR)/version.new; cmp -s $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h && rm $(BUILD_DIR)/version.new || mv $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h)
 $(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-constants -fno-function-sections -fno-data-sections
 
-$(BUILD_DIR)/src/report.o: N64_CFLAGS += -I$(BUILD_DIR)
+$(BUILD_DIR)/src/report.o $(BUILD_DIR)/src/replay.o: N64_CFLAGS += -I$(BUILD_DIR)
 
 all: ultragen64.z64
 tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64
@@ -25,11 +25,11 @@ MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
-# crash.o and copies.o come behind the libraries: before them, what they need from them would change the order of their functions,
+# crash.o, copies.o and replay.o come behind the libraries: before them, what they need from them would change the order of their functions,
 # and their variables would push the others to new places in the data cache
 CRASH = $(BUILD_DIR)/crash.made
-$(CRASH): $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o ; touch $@
-ultragen64.z64 report.z64 genprof.z64 crashtest.z64 debug.z64: N64_LDFLAGS += $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o --wrap __onCriticalException --wrap __onSyscallException
+$(CRASH): $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o $(BUILD_DIR)/src/replay.o ; touch $@
+ultragen64.z64 report.z64 genprof.z64 crashtest.z64 debug.z64: N64_LDFLAGS += $(BUILD_DIR)/src/crash.o $(BUILD_DIR)/src/copies.o $(BUILD_DIR)/src/replay.o $(patsubst %,--wrap joypad_%,poll is_connected get_buttons_held get_inputs) --wrap __onCriticalException --wrap __onSyscallException
 $(BUILD_DIR)/ultragen64.elf: $(BUILD_DIR)/src/main.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 $(BUILD_DIR)/genprof.elf: $(BUILD_DIR)/src/prof.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 $(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies,$(basename $(MACHINE)))) $(RCP) $(CRASH)
