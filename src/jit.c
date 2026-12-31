@@ -106,7 +106,7 @@ static void look_new(u32 pc, ins_t *i) {
     #define STEP(l) do { i->kind = K_STEP; i->len = (l); i->uses = fALL; i->sets = fALL; i->cyc = 0; return; } while (0)
     #define STEPEND() do { i->kind = K_STEPEND; i->uses = fALL; i->cyc = 0; return; } while (0)
     if (!legal_ea(ea) && r != 6 && r != 7 && r != 14 && r != 4) STEPEND();
-    if (op == 0x839 ? vdp_asks(pc + 8) : (op & 0xd03f) == 0x1039 && vdp_asks(pc + 6)) STEP(op == 0x839 ? 8 : 6 + ea_len((op >> 3 & 56) | rx, r == 3));       // the sprites' marks
+    if (op == 0x839 ? vdp_asks(pc + 8) : ((op & 0xf1ff) == 0x3039 || (op & 0xf1ff) == 0x1039) && vdp_asks(pc + 6)) STEP(op == 0x839 ? 8 : 6);       // the sprites' marks
     switch (r) {
     case 0:
         if (op & 0x100) {

@@ -144,11 +144,15 @@ enum { MARK_HIT = 0x20, MARK_MANY = 0x40 };
 __attribute__((cold, noinline)) u32 vdp_asks(u32 pc) {
     u32 m = 0, at = md_code(pc - 2); if (md_code(pc - 4) != 0xc0 || (at & ~1) != 4) return 0;
     if (md_code(pc - 8) == 0x839) return at & 1 ? 1u << (md_code(pc - 6) & 7) & 0x60 : 0;                      // btst #n,$c00005
-    u32 d = md_code(pc - 6); if ((d & 0xd03f) != 0x1039) return 0;                                             // move $c00004,...
-    if (d & 0x1c0) return (d & 0x1c0) != 0x40 && (d >> 13 & 1 || at & 1) ? 0x60 : 0;                           // into memory: for later, whatever it is
-    d = d >> 9 & 7; for (int k = 0; k < 10; k += 2) {
+    u32 d = md_code(pc - 6); if ((d & 0xf1ff) != 0x3039 && (d & 0xf1ff) != 0x1039) return 0;                   // move $c00004,Dn
+    d = d >> 9 & 7; u32 to = md_code(pc), ea = (to >> 3 & 56) | (to >> 9 & 7);
+    if (((to & 0xf03f) == (0x3000 | d) || (to & 0xf03f) == (0x1000 | d)) && ea >= 16) {                        // move Dn,(memory), and then a look there?
+        u32 q = pc + (ea == 57 ? 6 : ea == 56 || ea >> 3 == 5 ? 4 : 2), op = md_code(q), v = md_code(q + 2);
+        if ((op == (0x200 | ea) || op == (0x240 | ea)) && v & 0x60) return v & 0x60;                           // andi #n,(memory)
+        return (op & 0xc1ff) == ea && op >> 12 && md_code(q + 2) == md_code(pc + 2) ? 0x60 : 0;                // move (memory),Dn
+    }
+    for (int k = 0; k < 10; k += 2) {
         u32 op = md_code(pc + k), v = md_code(pc + k + 2);
-        if (!k && ((op & 0xf03f) == (0x3000 | d) || (op & 0xf03f) == (0x1000 | d)) && (op & 0x1c0) > 0x40) return 0x60;      // move Dn,(memory)
         if (op == (0x800 | d)) m |= 1u << (v & 31);                                                            // btst #n,Dn
         else if ((op == (0x200 | d) || op == (0x240 | d)) && !(v & 0xff & ~0x60)) m |= v;                      // andi #n,Dn
     }
