@@ -163,12 +163,20 @@ jit_leave_nopc:
 
 # too few clocks for a whole stretch: its first instruction alone, or if there are none left at all, out
     .globl jit_short
-jit_short:
-    bgtz fp, jit_link
+jit_short:                          # from jit_trap: too few clocks for the stretch at ra. at: as in jit_heads (jit.c), or 0
+    beqz AT, 1f
     nop
-    lw AT, 0(ra)
+    bgtz fp, 1f
+    nop
     b jit_leave
     xori AT, AT, 1
+1:  SAVET
+    move a1, ra
+    jal jit_do_short
+    move a0, AT
+    LOADT
+    jr v0
+    nop
 
 # an exit that isn't linked yet; ra tells which
     .globl jit_link
@@ -1160,6 +1168,8 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     beqz k1, 3f
     andi k0, k0, 0x7c
     beqz k0, 2f             # an interrupt
+    xori k1, k0, 13 << 2
+    beqz k1, 4f
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
@@ -1175,7 +1185,47 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     move k1, zero           # wakes SLEEP()
 3:  j jit_sampler
     nop
+4:  j jit_trap
+    nop
 jit_vec_gen_end:
+# A stretch hasn't enough clocks left (its first instruction, see jit_heads in jit.c), or a division by zero in C
+    .globl jit_trap
+jit_trap:
+    mfc0 k0, C0_EPC
+    lui AT, %hi(jit_heads)
+    andi k1, k0, 0x3fc
+    sll k1, k1, 1
+    addu AT, AT, k1
+    lw k1, %lo(jit_heads)(AT)
+    bne k1, k0, 2f
+    lw AT, %lo(jit_heads+4)(AT)
+    andi k1, AT, 1
+    bnez k1, 1f
+    nop
+    mtc0 AT, C0_EPC
+    nop
+    nop
+    nop
+    eret
+2:  lui k1, %hi(jit_code_lo)
+    lw k1, %lo(jit_code_lo)(k1)
+    sltu k1, k0, k1
+    bnez k1, 3f
+    lui k1, %hi(jit_code_hi)
+    lw k1, %lo(jit_code_hi)(k1)
+    sltu k1, k0, k1
+    beqz k1, 3f
+    move AT, zero
+1:  move ra, k0
+    lui k1, %hi(jit_short)
+    addiu k1, k1, %lo(jit_short)
+    mtc0 k1, C0_EPC
+    nop
+    nop
+    nop
+    eret
+3:  j crash_entry
+    nop
 # The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
 # would take 30 times as long.
     .globl jit_sampler
@@ -1263,7 +1313,9 @@ jit_vec_gen_page:
     beqz k0, 2f             # an interrupt
     addiu k0, k0, -48
     beqz k0, 3f
-    addiu k0, k0, 44
+    addiu k0, k0, -4
+    beqz k0, 5f
+    addiu k0, k0, 48
     sltiu k0, k0, 20
     beqz k0, 1f
     nop
@@ -1276,6 +1328,8 @@ jit_vec_gen_page:
 3:  j jit_vec_tlb
     nop
 4:  j jit_sampler
+    nop
+5:  j jit_trap
     nop
 jit_vec_gen_page_end:
 jit_page_fault:
