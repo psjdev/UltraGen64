@@ -13,7 +13,7 @@ int main(int c, char **v) {
     #define TO(T) while (cy < (T)) { clk(); cy++; }
     while (1) {
         int F, t, p, r, x, ok = fgets(l, 200, f) && sscanf(l, "wr f%d %d s%*d %x:%x=%x", &F, &t, &p, &r, &x) == 5; if (!ok) F = fr + 20;
-        while (fr < F) { int n = snd_frame_end(); fmref_run(mine + 2 * nm, n); nm += n; snd_frame_next(n); fr++; }
+        while (fr < F) { int n = snd_frame_end(); snd_expand(n); fmref_run(mine + 2 * nm, n); nm += n; snd_frame_next(n); fr++; }
         if (!ok) break;
         unsigned long long T = ((unsigned long long)F * LINES * 3420 + t) / 42;
         fm_write(t, p * 2, r); fm_write(t, p * 2 + 1, x); TO(T); OPN2_Write(&chip, p * 2, r); clk(); cy++; clk(); cy++; OPN2_Write(&chip, p * 2 + 1, x); 

@@ -339,7 +339,7 @@ static inline void step(s32 t, s32 d) {         // the level changes by d at t: 
 }
 #define TICK 240                                // the PSG counts at the Z80 clock / 16
 static void psg_level(int c, s32 t) { s32 a = psg.out[c] ? vol[psg.vol[c]] >> (psg.out[c] - 1) : 0; if (a != psg_amp[c]) { step(t, a - psg_amp[c]); psg_amp[c] = a; } }
-static void psg_run_part(s32 t) {
+static __attribute__((noinline)) void psg_run_part(s32 t) {
     if (t <= psg_t) return;
     s32 n = (t - psg_t) / TICK; if (!n) return;
     for (int c = 0; c < 3; c++) if (psg.period[c] <= 1) { psg.out[c] = 2; psg_level(c, psg_t); }        // (first, because that is before everything else)
@@ -384,7 +384,7 @@ static void psg_run_part(s32 t) {
     }
     psg_t += n * TICK;
 }
-static void psg_run(s32 t) { for (; t > psg_part; psg_part += PART * MCLK_SAMPLE) psg_run_part(psg_part); psg_run_part(t); }
+static inline void psg_run(s32 t) { for (; t > psg_part; psg_part += PART * MCLK_SAMPLE) psg_run_part(psg_part); psg_run_part(t); }
 void psg_write(u32 t, u32 v) {
     // The 68000 may have waited for the Z80's bus until long after the end; snd_frame_next() carries over three samples.
     t = place_of(t); u32 last = (most + 2) * MCLK_SAMPLE - 1; if (t > last) t = last; psg_run(t);
@@ -401,7 +401,7 @@ void snd_expand(int n) {
 }
 static void lists_begin(int k) {
     snd_lists.edge = k ? edges1 : edges0; snd_lists.word = words[k]; snd_lists.nedge = snd_lists.nword = 0; snd_lists.start = (u32)(u16)dac_v << 16 | (psg_sum & 0xffff);
-    dac_at = 0; psg_part = PART * MCLK_SAMPLE;
+    dac_at = 0; psg_part = PART * MCLK_SAMPLE + TICK;       // (a tick more: then all that is still to come is past the part's end)
 }
 void snd_reset(void) {
     if (!fm_cmd) fm_cmd = cmds[0], fm_stream = stream;
@@ -416,9 +416,6 @@ int snd_frame_end(void) {
     dac_run_to(n); fm_ran += n; if (full_on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE);
     if (psg_rest) snd_lists.edge[snd_lists.nedge++] = (n - 1) << 16 | (psg_rest & 0xffff), psg_sum += psg_rest, psg_rest = 0;
     snd_lists.edge[snd_lists.nedge++] = snd_lists.word[snd_lists.nword++] = SND_END; dac_at = n;
-#ifndef N64
-    snd_expand(n);
-#endif
     return n;
 }
 // on to the next frame; the set just closed stays as it is until the one after

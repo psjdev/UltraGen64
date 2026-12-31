@@ -49,7 +49,7 @@ int main(void) {
         if (i % 40 == 39) { jit_look_around(131); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
         jit_look_around(131); if (so_far) jit_sample_at = so_far;
         play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; so_far = jit_sample_at; jit_look_around(0); tot += t;
-        int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
+        int k = snd_frame_end(); snd_expand(k); fmref_run(snd, k); snd_frame_next(k);
 
         debugf("F %d %08lx %08lx %d %08lx\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000), frame_colours(&fr));
     }

@@ -302,9 +302,8 @@ IXBUF:  .space 128
 
     .globl _start
 _start:
+    j expand
     lw s4, FM_LISTS+12(zero)
-    bnez s4, expand
-    nop
 expanded:
     # the state comes in
     lw r0, %lo(P_STATE)
@@ -660,10 +659,10 @@ expand:
     sll t9, t9, 16
     li s5, 0
     li t0, PART_D
-1:  sw zero, 0(t0)
-    addiu t0, 4
-    bne t0, PART_D+264, 1b
-    nop
+    li t1, PART_D+264
+1:  addiu t0, 4
+    bne t0, t1, 1b
+    sw zero, -4(t0)
     jal next_edge
     li s6, CMDS+128
     jal next_word
@@ -711,10 +710,11 @@ one_sample:
     mtc0 t1, COP0_DMA_WRITE
     addiu s3, 512
     lw t2, PART_D+256(zero)
-    li t0, PART_D+256
-5:  sw zero, 0(t0)
-    bne t0, PART_D, 5b
-    addiu t0, -4
+    li t0, PART_D
+    li t1, PART_D+264
+5:  addiu t0, 4
+    bne t0, t1, 5b
+    sw zero, -4(t0)
     sw t2, PART_D(zero)
     addiu s5, 128
     slt t0, s5, s4

@@ -56,20 +56,21 @@ void rcp_wait(void) { SLEEP_WHILE(running || fm_waits || draw_waits); }
 void rcp_wait_draw(void) { SLEEP_WHILE(running == 1 || draw_waits); }
 void rcp_wait_rdp(void) { SLEEP_WHILE(rcp_running()); }
 // the frame's FM samples, after whatever is drawn at the moment
+static void lists_out(void) { data_cache_hit_writeback(snd_lists.edge, snd_lists.nedge * 4); data_cache_hit_writeback(snd_lists.word, snd_lists.nword * 4); }
+static void lists_job(void) { fm_job.edges = PhysicalAddr(snd_lists.edge); fm_job.words = PhysicalAddr(snd_lists.word); fm_job.start = snd_lists.start; }
 void rcp_fm(s16 *out, int n) {
-    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(fm_stream, (n + 32) * 4);
+    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); lists_out();
     data_cache_hit_invalidate(out, ((n + 63) & ~31) * 4);
-    rcp_wait(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = 0;       // (fm_stream is there already)
+    rcp_wait(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = n; lists_job();
     fm_start();
 }
 // the same, but it may wait its turn: returns at once. (Only the RSP writes there, and only the sound hardware reads it.)
 void rcp_fm_queue(s16 *out, int n) {
-    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); data_cache_hit_writeback(snd_lists.edge, snd_lists.nedge * 4); data_cache_hit_writeback(snd_lists.word, snd_lists.nword * 4);
+    data_cache_hit_writeback(fm_cmd, fm_ncmd * 4); lists_out();
     // The one before has to be done, not only started: the next picture's commands are written over its own. (When pictures
     // were made faster than shown after a late one, the RSP missed the end of its list and wrote on behind the sound.)
     SLEEP_WHILE(fm_waits || running == 2);
-    disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream);
-    fm_job.edges = PhysicalAddr(snd_lists.edge); fm_job.words = PhysicalAddr(snd_lists.word); fm_job.start = snd_lists.start; fm_job.n = n; fm_waits = 1;
+    disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = n; lists_job(); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
 void rcp_draw_start(const u32 *more) { disable_interrupts(); second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }

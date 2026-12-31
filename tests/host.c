@@ -45,7 +45,7 @@ int main(int c, char **v) {
                 : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
         }
         while (in && atoi(in) <= i) { md.pad[0] = strtol(strchr(in, ':') + 1, 0, 16); in = strchr(in, ','); if (in) in++; }
-        md_frame(); int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k); fwrite(snd, 4, k, a);
+        md_frame(); int k = snd_frame_end(); snd_expand(k); fmref_run(snd, k); snd_frame_next(k); fwrite(snd, 4, k, a);
         if (getenv("RAMLOG") && (atoi(getenv("RAMLOG")) < 2 || i == frames - 1)) { printf("F %d res", i + 1); for (int q = 0, e = atoi(getenv("RAMLOG")) > 1 ? atoi(getenv("RAMLOG")) : 120; q < e; q++) printf(" %02x", ramb[q]); puts(""); }
         if (getenv("PIXHASH")) { int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; for (int y = 0; y < fr.height; y++) for (int x = 0; x < w; x += 4) { u32 v = 0; for (int q = 0; q < 4; q++) v = v << 8 | img[y][x + q]; h = (h ^ v) * 16777619u; } printf("PH %d %08x\n", i, h); }
         if (getenv("LEVELS")) { static unsigned short lv[76800]; static FILE *raw; if (!raw && getenv("RAWL")) raw = fopen(getenv("RAWL"), "wb"); static u16 pals[MAXH + 1][64]; int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; frame_palettes(&fr, pals);     // the picture in 8 steps a colour, to compare with gpgx_run.c
