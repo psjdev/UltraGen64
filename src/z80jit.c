@@ -27,7 +27,10 @@ extern void z_leave(void), z_link(void), z_jump(void), z_new(void), z_short(void
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
 extern u32 *z_resume, z_resume_pc;       // see z_translate()
 #define MAXB 1500
-#define CODE_BYTES (192 * 1024)
+// What a stretch does goes in front, its ways out for later behind: those run once each, as a rule. (All of it in reach of one branch.)
+#define CODE_BYTES (128 * 1024)
+#define FAR_BYTES (44 * 1024)
+static u32 *far_cp, *far_end;
 #define LONGEST 20
 static zblock_t blk[MAXB]; static int nblk; static u8 changed[0x2000], cold[0x2000]; u8 *z_changed = changed;
 int z_cold = 128;       // how often a place is met before it is worth a stretch
@@ -430,8 +433,8 @@ static int waits(const zi_t *t, int n) {
 static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); inst_cache_hit_invalidate(a, len); }
 void z80_flush(void) {
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
-    if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
-    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = nfar = 0;
+    if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
+    cp = base; far_cp = end; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = nfar = 0;
     for (int i = 0; i < 0x1fff; i++) if (z80_ram[i] == 0xed && (z80_ram[i + 1] & 0xef) == 0x4f) z_keep_r = 1;
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
@@ -476,7 +479,7 @@ void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_
 static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
-    if (nblk >= MAXB || end - cp < 4000 + nfar * FAR_WORDS || nsites > MAXSITES - LONGEST * 4) z80_flush();
+    if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 1000 + nfar * FAR_WORDS || nsites > MAXSITES - LONGEST * 4) z80_flush();
     int n = 0; u32 p = pc; total = 0;
     while (n < LONGEST) {
         zi_t *i = &t[n]; look(p, i); if (p + i->len > 0x2000) break;
@@ -548,6 +551,7 @@ void *z_translate(u32 pc) {
     if (open) exit_to(p, paid - after, count, 0);
     // what was put off. Waits for the cartridge's bus must not make the last one start too late
     for (int k = 0; k < n; k++) if (t[k].kind == K_STEP) waits_for += 6;
+    u32 *over = cp, *aside = far_cp; cp = far_cp;
     u32 *out = 0; if (!exact) { if (t[0].check) sh[-1] += waits_for, patch(sh, cp); else *sh += waits_for, start[-1] = (u32)cp; out = cp; jmp(z_short); li(V0, pc); }
     for (int k = 0; k < nlater; k++) {
         typeof(later[0]) *x = &later[k]; patch(x->at, cp);
@@ -561,7 +565,7 @@ void *z_translate(u32 pc) {
             break;
         }
     }
-    flush_icache(start, (u8 *)cp - (u8 *)start);
+    flush_icache(aside, (u8 *)cp - (u8 *)aside); far_cp = cp; cp = over; flush_icache(start, (u8 *)cp - (u8 *)start);
     for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[t[k].pc + b] < 3) z_mem.mark[t[k].pc + b] = 1;
     if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < 0x2000 && changed[p] < 3) z_mem.mark[p] = 1; p++; }
     z_blocks++; if (exact) return start;
@@ -588,7 +592,7 @@ site_t *zc_trap(u32 *at) {
     site_t *q = &sites[lo]; assertf(nsites && q->at == at, "z80: trap at %p %08lx, %d places", at, *at, nsites);
     if (q->kind == S_SMC) { z_trap_regs[A0] = q->a ? z_trap_regs[q->a] : q->d; return q; }
     // this place gets at other things too: by way of here from now on. (The word behind the trap is in the jump's slot and does no harm.)
-    int wide = q->kind != S_RD && q->kind != S_WR; u32 *to = cp, *over = at + (q->kind == S_RD ? 3 : q->kind == S_WR ? 5 : q->kind == S_WR16 ? q->d ? 9 : 5 : 6);
+    int wide = q->kind != S_RD && q->kind != S_WR; u32 *save = cp, *to = cp = far_cp, *over = at + (q->kind == S_RD ? 3 : q->kind == S_WR ? 5 : q->kind == S_WR16 ? q->d ? 9 : 5 : 6);
     if (q->a == SP) andi(SP, SP, 0xffff); andi(A0, q->a, 0xffff);
     if (q->kind >= S_WR) {
         move(A1, q->s); jal(wide ? z_wr16 : z_wr); li(A2, q->cyc); jmp(over); nop(); jmp(at + 2); addu(AT, BASE, A0);     // (the RAM, or its mirror: z_wr comes back two further on)
@@ -596,7 +600,7 @@ site_t *zc_trap(u32 *at) {
         sltiu(AT, A0, wide ? 0x1fff : 0x2000); u32 *b = cp; w(BEQ(AT, ZR)); addu(AT, BASE, A0); jmp(at + 2); nop(); patch(b, cp);
         jal(wide ? z_rd16 : z_rd); li(A2, q->cyc); if (q->kind == S_POP) { move(q->s, V0); addiu(SP, SP, 2); jmp(over + 1); andi(SP, SP, 0xffff); } else { jmp(over); move(q->s, V0); if (q->s == V0) nop(); }
     }
-    assertf(cp - to <= FAR_WORDS, "z80: far"); flush_icache(to, (u8 *)cp - (u8 *)to); *at = 3u << 26 | ((u32)to >> 2 & 0x3ffffff); flush_icache(at, 4); return 0;
+    assertf(cp - to <= FAR_WORDS, "z80: far"); flush_icache(to, (u8 *)cp - (u8 *)to); far_cp = cp; cp = save; *at = 3u << 26 | ((u32)to >> 2 & 0x3ffffff); flush_icache(at, 4); return 0;
 }
 _Static_assert(__builtin_offsetof(site_t, cyc) == 4 && __builtin_offsetof(site_t, pc) == 6 && __builtin_offsetof(site_t, r) == 10, "z_trap in z80_entry.S has these");
 // marked bytes from a on were written, one or two
@@ -666,4 +670,4 @@ void z80_run(s32 n) {
 }
 
 // For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
-asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = end");
+asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = far_end");

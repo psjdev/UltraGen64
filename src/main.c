@@ -228,7 +228,14 @@ static void report(void) {
     data_cache_hit_writeback(f, 320 * 240 * 2); vi_set_origin(f, 320, 16); vi_set_xscale(320); debugf("report: lost %ld\nDONE\n", lost); for (;;) ;
 }
 #endif
+// The C stack shares the data cache with the variables, and where it lies must not hang on the size of some function's frame: its busy part
+// takes the places from STACK_AT down, where nothing else is busy. (6 KB lower than it would be: 1.6% less time over 42 games.)
+#define STACK_AT 0x640
+static __attribute__((noinline)) int game_main(void);
 int main(void) {
+    u32 sp; asm volatile("move %0, $sp" : "=r"(sp)); volatile char *pad = __builtin_alloca((sp - STACK_AT) & 0x1fff); pad[0] = 0; return game_main();
+}
+static int game_main(void) {
     debug_init_isviewer(); joypad_init(); timer_close();     // (its timer for the pads would put off the next look of jit_look_around() by a minute)
     // The game lies at the end of the memory, at a place for large pages; the console's own memories fit behind it. What
     // everything else leaves over is for translated code.
