@@ -4,7 +4,7 @@
 #include <string.h>
 #include "../src/md.h"
 #include "../src/z80.h"
-extern int z_exact, z_cold; extern s32 z80_stop; extern void z80_interp(void); void z80_flush(void); extern u32 z_blocks, z_flushes, z_changes;
+extern int z_exact, z_cold, z_few; extern s32 z80_stop; extern void z80_interp(void); void z80_flush(void); extern u32 z_blocks, z_flushes, z_changes, z_twins;
 extern const u8 *z_bankp; md_t md;
 #ifndef SEED
 #define SEED 12345
@@ -13,7 +13,7 @@ static u32 seed = SEED; static u32 rnd(void) { seed = seed * 1664525 + 101390422
 static u32 log_[2][4096]; static int nlog, side;
 static void note(u32 v) { if (nlog < 4096) log_[side][nlog++] = v; }
 u32 z80_read_ext(u32 a) { a &= 0xffff; if (a < 0x4000) return z80_ram[a & 0x1fff]; if (a >= 0x8000) z80_bus_wait(); note(a << 16 | (z80.cycles & 0xffff)); return (a * 7 + z80.cycles) & 0xff; }
-void z80_write_ext(u32 a, u32 v) { if ((u16)a >= 0x8000) z80_bus_wait(); note(a << 16 | v << 8 | (z80.cycles & 0xff)); }
+void z80_write_ext(u32 a, u32 v) { if ((a & 0xff00) == 0x6000) return; if ((u16)a >= 0x8000) z80_bus_wait(); note(a << 16 | v << 8 | (z80.cycles & 0xff)); }       // (the bank is set in z80_entry.S)
 u32 fm_wait(u32 t) { return 0; }
 static u8 ram0[0x2000], ram1[0x2000];
 static u8 op(void) {
@@ -28,7 +28,7 @@ int main(void) {
         for (int i = 0; i < 0x2000; i++) z80_ram[i] = op();
         for (int i = 1; i < 0x2000; i++) if (z80_ram[i - 1] == 0xed && rnd() & 1) { static const u8 b[4] = { 0xa0, 0xa0, 0xa8, 0xb0 }; z80_ram[i] = b[rnd() & 3]; }
         for (int i = 2; i < 0x2000; i++) if (z80_ram[i - 2] == 0x32 || z80_ram[i - 2] == 0x3a || z80_ram[i - 2] == 0xcd || z80_ram[i - 2] == 0xc3) if (rnd() & 7) z80_ram[i] = (rnd() & 3) ? rnd() & 0x1f : 0x40;
-        z_cold = prog % 5 ? 0 : 128; z80_flush(); z_exact = prog & 1 || prog < 40; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
+        z_cold = prog % 5 ? 0 : 128; z_few = prog % 3 ? 1 : 8; z80_flush(); z_exact = prog & 1 || prog < 40; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
         z80.hl.w &= 0x1fff; z80.de.w &= 0x3fff; z80.sp.w = 0x1a00 + (rnd() & 0x5ff); z80.ix.w &= 0x1fff; z80.iy.w = 0x1f80 + (rnd() & 0xff); z80.pc.w = rnd() & 0x1fff; z80.im = 1;
         for (int k = 0; k < 60 && bad < 6; k++) {
             // the same place over and over, with bytes that go back and forth between two or three values
@@ -57,5 +57,5 @@ int main(void) {
             }
         }
     }
-    debugf("Z80 JIT: %ld runs, %ld wrong; %ld stretches, %ld changes of code\nDONE\n", runs, bad, z_blocks, z_changes); for (;;) ;
+    debugf("Z80 JIT: %ld runs, %ld wrong; %ld stretches, %ld changes of code, %ld twins\nDONE\n", runs, bad, z_blocks, z_changes, z_twins); for (;;) ;
 }
