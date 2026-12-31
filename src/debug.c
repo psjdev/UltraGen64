@@ -4,7 +4,7 @@
 // It looks on from outside: the linker puts functions of this file around the ones that it times (WRAPPED in the Makefile),
 // main.c calls debug_picture() between two pictures, lines.c and jit_entry.S count line interrupts, and SPIKE lets the translators keep their
 // time. The RDP draws the meters with a list of its own when it is done with a picture, so its time is shown without them.
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include "jit.h"
 #include "z80.h"

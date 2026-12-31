@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."; D=${4:-41}; T=$(mktemp -d)
 [ "$NOBUILD" ] || tools/mk.sh genprof.z64 || exit 1
 python3 tools/pack.py genprof.z64 "$1" $T/g.z64 && N64_PROF=$T/p N64_PROF_FROM=$2 N64_PROF_TO=$3 tools/emu.sh $T/g.z64 100 $D > $T/log
-${N64_INST:-/opt/libdragon}/bin/mips64-elf-nm -n build/genprof.elf > $T/nm
+${N64_INST:-/opt/rdk}/bin/mips64-elf-nm -n build/genprof.elf > $T/nm
 grep -a "^frame\|^part" $T/log | tail -1
 python3 -I - $T/nm $T/p $(($3-$2)) ${5:-28} <<'P'
 import sys,bisect,collections

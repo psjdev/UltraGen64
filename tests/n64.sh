@@ -1,7 +1,7 @@
 #!/bin/bash
 # n64.sh: the N64 build plays the first 100 pictures of the test game in ares; they and their sound must be the same as the
 # PC build's (tests/golden/genbench60.txt). So must those of marks.bin, waits.bin, polls.bin, empty.bin, zero.bin, split.bin and clear.bin in tests/sprites, and those of a cartridge of 5 MB (banks.py). Then random 68000 programs,
-# translated and interpreted (t_jit1 to 3; t_jit4: with the interpreter for new code, cold.S). Needs libdragon, Xvfb and ares (see tools/emu.sh).
+# translated and interpreted (t_jit1 to 3; t_jit4: with the interpreter for new code, cold.S). Needs the RDK, Xvfb and ares (see tools/emu.sh).
 cd "$(dirname "$0")/.." && T=$(mktemp -d) && trap 'rm -r "$T"' EXIT || exit 1; bad=0
 tools/mk.sh t_md.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64 t_jit4.z64 || exit 1
 python3 tools/pack.py t_md.z64 bench/bench.bin $T/md.z64; mkdir $T/c; cp tests/sprites/*.bin $T/c; python3 tests/banks.py $T/c/banks.bin; for g in marks waits polls empty zero split clear banks; do python3 tools/pack.py t_md.z64 $T/c/$g.bin $T/$g.z64; done

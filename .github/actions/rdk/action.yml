@@ -1,0 +1,25 @@
+name: RDK
+description: the Reality Development Kit and its compiler in /opt/rdk, kept from one run to the next
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        echo "N64_INST=/opt/rdk" >> "$GITHUB_ENV"
+        echo "RDK=1b4bb921c852cdcedd947973308b47f1249f4cb7" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      id: kept
+      with: { path: /tmp/rdk.tar, key: "rdk-${{ env.RDK }}-1" }
+    - if: steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        curl -sSfL -o /tmp/gcc.deb https://github.com/n64brew/realitydevkit/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-x86_64.deb
+        sudo dpkg -i /tmp/gcc.deb && sudo mv /opt/libdragon $N64_INST && sudo chown -R "$USER" $N64_INST
+        sudo apt-get update -q && sudo apt-get install -yq libpng-dev
+        git clone -q --filter=blob:none https://github.com/n64brew/realitydevkit /tmp/rdk
+        cd /tmp/rdk && git checkout -q $RDK
+        make -j$(nproc) install && make -j$(nproc) tools-install
+        tar cf /tmp/rdk.tar -C /opt rdk
+    - if: steps.kept.outputs.cache-hit == 'true'
+      shell: bash
+      run: sudo tar xf /tmp/rdk.tar -C /opt

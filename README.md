@@ -125,8 +125,8 @@ Dragon 1 and 2, Killing Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants star
 
 ## Building
 
-You need the preview branch of [libdragon](https://github.com/DragonMinded/libdragon) (commit 39d0d609 is known to work). `N64_INST` has to
-point to it, unless it is in `/opt/libdragon`.
+You need the [Reality Development Kit](https://github.com/n64brew/realitydevkit) (RDK, the new name of libdragon). Commit
+1b4bb921 is known to work. `N64_INST` has to point to it, unless it is in `/opt/rdk`.
 
     make ultragen64.z64
     python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
@@ -134,7 +134,7 @@ point to it, unless it is in `/opt/libdragon`.
 `make debug.z64` builds a version with a performance overlay. It shows the load on all three chips, what the slowest frames spent their
 time on, repeated frames and audio dropouts. Press Z to switch between its pages; `docs/content/meters.md` explains them.
 
-`bench/Makefile` lists what is needed to build the benchmark. `tests/pc.sh` tests a change on the PC and doesn't need libdragon.
+`bench/Makefile` lists what is needed to build the benchmark. `tests/pc.sh` tests a change on the PC and doesn't need the RDK.
 
 ## License
 
@@ -147,7 +147,7 @@ UltraGen64 is written from scratch, but it wouldn't exist without the work of ot
 
 | Project | How UltraGen64 uses it |
 |---|---|
-| [libdragon](https://github.com/DragonMinded/libdragon) | the N64 library and toolchain used to build every ROM |
+| [Reality Development Kit](https://github.com/n64brew/realitydevkit), formerly libdragon | the N64 library and toolchain used to build every ROM |
 | [Nuked-MD](https://github.com/nukeykt/Nuked-MD) and [Nuked-OPN2](https://github.com/nukeykt/Nuked-OPN2) by nukeykt | the reference for a real Genesis: timing, video and FM sound |
 | [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX) by Eke-Eke | the reference for the video and audio of whole games |
 | [SingleStepTests](https://github.com/SingleStepTests): [680x0](https://github.com/SingleStepTests/680x0) and [z80](https://github.com/SingleStepTests/z80) | the test suites used to check both CPUs |

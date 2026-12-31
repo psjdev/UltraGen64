@@ -1,6 +1,6 @@
 // The RSP's and the RDP's work of a frame, one piece after the other: drawing, FM, and as soon
 // as the drawing is done, the RDP turns its colour numbers into the picture for the screen.
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "rcp.h"

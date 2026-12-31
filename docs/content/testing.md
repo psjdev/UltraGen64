@@ -25,7 +25,7 @@ This catches bugs in the recompilers and the RSP code. It can't catch bugs that 
 | Command | What it tests | Requires |
 |---|---|---|
 | `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour, 9,500 of its tools and 4,240 of its slowdown scenes, with sound, against stored results | gcc, Python 3 |
-| `tests/n64.sh` | 100 frames in the N64 build against the PC build, and random blocks of 68000 code, recompiled against interpreted | libdragon, ares, Xvfb |
+| `tests/n64.sh` | 100 frames in the N64 build against the PC build, and random blocks of 68000 code, recompiled against interpreted | the RDK, ares, Xvfb |
 | `tests/crash.sh` | whether the crash screen's log names the right error and location, for 16 types of crash. `SHOTS=folder` saves the screenshots | the same |
 | `tests/sound.sh GAME.bin` | a game's sound against the Genesis' sound chips, see [below](#sound) | gcc, Python 3 with numpy, network access the first time; ares and `genprof.z64` for the N64 build |
 | `tests/replay.sh GAME.bin RECORDING` | whether both builds play an [input recording](#whole-games) to the same end. `EMU=ultragen64.z64` tests a released file | gcc, Python 3, ares |
@@ -111,7 +111,7 @@ After a crash, the emulator shows a screen that is designed to be photographed (
 
 The 68000's program counter is from the last time that recompiled code returned to the emulator. In recompiled 68000 code, registers `s0` to `s7` are D0 to D7, and `t0` to `t7` are A0 to A7.
 
-Press **L** or **R** to see libdragon's pages with the floating point registers and the instructions around the crash. The same report is also written to the debug log (ISViewer), in lines that start with `CRASH`.
+Press **L** or **R** to see the RDK's pages with the floating point registers and the instructions around the crash. The same report is also written to the debug log (ISViewer), in lines that start with `CRASH`.
 
 The crash screen doesn't depend on anything the crash may have damaged. It runs in an interrupt, with floating point disabled, and works even without free memory or with a broken stack pointer. While nothing crashes, it costs no time. It also doesn't change where other code and variables are placed: the linker puts it into an unused gap (`tools/order.sh`) and reports an error if it no longer fits. An endless loop isn't a crash, so nothing is shown for it.
 

@@ -1,6 +1,6 @@
-export N64_INST ?= /opt/libdragon
+export N64_INST ?= /opt/rdk
 BUILD_DIR = build
-N64_INST ?= /opt/libdragon
+N64_INST ?= /opt/rdk
 include $(N64_INST)/include/n64.mk
 N64_CFLAGS += -O2 -Wno-error -Wno-unused-function -Wno-missing-braces
 # the functions of every frame lie together, so that they don't push each other out of the instruction cache

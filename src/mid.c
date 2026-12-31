@@ -4,7 +4,7 @@
 #include <string.h>
 #include "md.h"
 #ifdef N64
-#include <libdragon.h>
+#include <rdk.h>
 #endif
 #define VR16(a) ((u32)vram[a] << 8 | vram[(a) + 1])
 #define BIT(k) (1ull << (63 - (k)))

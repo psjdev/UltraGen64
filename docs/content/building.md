@@ -7,7 +7,7 @@ description: How to build the emulator, GENBENCH60 and this site, and how to con
 
 ## The emulator
 
-You need the preview branch of [libdragon](https://github.com/DragonMinded/libdragon). Commit `39d0d609` is known to work. Set `N64_INST` to the folder where it is installed, unless that is `/opt/libdragon`.
+You need the [Reality Development Kit](https://github.com/n64brew/realitydevkit) (RDK), which was called libdragon until December 2026. Commit `1b4bb921` is known to work. Set `N64_INST` to the folder where it is installed, unless that is `/opt/rdk`.
 
 ```bash
 make ultragen64.z64
@@ -78,4 +78,4 @@ flowchart LR
   D -->|yes| E[Merged: tag<br/>and release]:::rdp
 ```
 
-Every ROM can be rebuilt bit for bit from its tag, with the same compiler and libdragon in `/opt/libdragon`. The source archives of a release don't contain the tag, so you have to pass the version: `make RELEASE=v0.2.5 ultragen64.z64`.
+Every ROM can be rebuilt bit for bit from its tag, with the same compiler and the same RDK in `/opt/rdk`. Versions up to v0.3.0 were built with libdragon in `/opt/libdragon`. The source archives of a release don't contain the tag, so you have to pass the version: `make RELEASE=v0.2.5 ultragen64.z64`.
