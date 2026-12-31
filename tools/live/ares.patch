@@ -1,0 +1,596 @@
+diff --git a/ares/ares/ares.hpp b/ares/ares/ares.hpp
+index 1d82199cbff090f4595c9dad31c576b1aef34de3..3cb54609ce62dadf209f32c7a1b87000a9c2e582 100644
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -59,7 +59,7 @@ namespace ares {
+   }
+ 
+   namespace Video {
+-    static constexpr bool Threaded = true;
++    static constexpr bool Threaded = false;
+   }
+ 
+   namespace Constants {
+diff --git a/ares/ares/memory/fixed-allocator.cpp b/ares/ares/memory/fixed-allocator.cpp
+index 5d818109cf52c39e7aaf877a6fc1205f2873db2d..7f0746a6e55ba9ebb2e3a4a50ea5cf623bdcd8fa 100644
+--- a/ares/ares/memory/fixed-allocator.cpp
++++ b/ares/ares/memory/fixed-allocator.cpp
+@@ -6,7 +6,11 @@
+ 
+ namespace ares::Memory {
+ 
++#if defined(LIVE)
++constexpr u32 fixedBufferSize = 64_KiB;
++#else
+ constexpr u32 fixedBufferSize = 64_MiB;
++#endif
+ 
+ #if defined(STATIC_ALLOCATION)
+ u8 fixedBuffer[fixedBufferSize + 64_KiB];
+diff --git a/ares/ares/node/debugger/tracer/tracer.hpp b/ares/ares/node/debugger/tracer/tracer.hpp
+index b389e0090e2115292a3030d6bb91a1b6101d69dc..1e14295a35b6ed0b9b9f1b466a6d3da24543a1e3 100644
+--- a/ares/ares/node/debugger/tracer/tracer.hpp
++++ b/ares/ares/node/debugger/tracer/tracer.hpp
+@@ -6,7 +6,11 @@ struct Tracer : Debugger {
+   }
+ 
+   auto component() const -> string { return _component; }
++  #if defined(LIVE)
++  static constexpr auto enabled() -> bool { return false; }
++  #else
+   auto enabled() const -> bool { return file() || terminal(); }
++  #endif
+   auto prefix() const -> bool { return _prefix; }
+   auto terminal() const -> bool { return _terminal; }
+   auto file() const -> bool { return _file; }
+diff --git a/ares/n64/ai/ai.cpp b/ares/n64/ai/ai.cpp
+index a3e60bc8dcaae3312431582312d770e7d88c8dc5..41e192b90b9994021fb52c39c7ddccbc0b0ea98c 100644
+--- a/ares/n64/ai/ai.cpp
++++ b/ares/n64/ai/ai.cpp
+@@ -27,7 +27,11 @@ auto AI::unload() -> void {
+ auto AI::main() -> void {
+   while(Thread::clock < 0) {
+     sample();
++    #if defined(LIVE)
++    liveSound(dac.left, dac.right);
++    #else
+     stream->frame(dac.left, dac.right);
++    #endif
+     step(dac.period);
+   }
+ }
+diff --git a/ares/n64/cartridge/isviewer.cpp b/ares/n64/cartridge/isviewer.cpp
+index 39d6ee22d920b025888264a265f5ba37dae9c0f4..1d7c3d06c507aa7523c545126000654ddb43f87d 100644
+--- a/ares/n64/cartridge/isviewer.cpp
++++ b/ares/n64/cartridge/isviewer.cpp
+@@ -22,7 +22,15 @@ auto Cartridge::ISViewer::readHalf(u32 address) -> u16 {
+   return ram.read<Half>(address);
+ }
+ 
++#if defined(LIVE)
++}
++auto liveText(char c) -> void; auto liveSound(double, double) -> void;
++namespace ares::Nintendo64 {
++#endif
+ auto Cartridge::ISViewer::messageChar(char c) -> void {
++  #if defined(LIVE)
++  return liveText(c);
++  #endif
+   if(!tracer->enabled()) return;
+   tracer->notify(c);
+ }
+diff --git a/ares/n64/controller/gamepad/gamepad.cpp b/ares/n64/controller/gamepad/gamepad.cpp
+index 2da6bdeb8bc4dba16909eac2cc9c4824685db80b..ed44a097005017a86360babc04aa1308bb063043 100644
+--- a/ares/n64/controller/gamepad/gamepad.cpp
++++ b/ares/n64/controller/gamepad/gamepad.cpp
+@@ -352,6 +352,9 @@ write_pak_data_crc:
+ }
+ 
+ auto Gamepad::read() -> n32 {
++  #if defined(LIVE)
++  return n32(Live::pads[controllerPort2.device.get() == this]);
++  #endif
+   platform->input(x);
+   platform->input(y);
+   platform->input(up);
+diff --git a/ares/n64/cpu/cpu.cpp b/ares/n64/cpu/cpu.cpp
+index 41964d49c8983ae9a97b25625174cd4c4316c4a8..27eaa93793ccc84c1748d2233684963317146e43 100644
+--- a/ares/n64/cpu/cpu.cpp
++++ b/ares/n64/cpu/cpu.cpp
+@@ -16,9 +16,11 @@ CPU cpu;
+ #include "interpreter-scc.cpp"
+ #include "interpreter-fpu.cpp"
+ #include "interpreter-cop2.cpp"
++#if !defined(LIVE)
+ #include "recompiler.cpp"
+ #include "recompiler-fpu.cpp"
+ #include "recompiler-ipu.cpp"
++#endif
+ #include "debugger.cpp"
+ #include "serialization.cpp"
+ #include "disassembler.cpp"
+@@ -46,6 +48,34 @@ auto CPU::main() -> void {
+   }
+ }
+ 
++#if defined(LIVE)
++//main() for the page: other chips catch up as rarely as with the recompiler, interrupts come between any two instructions
++auto CPU::live(u32 cycles) -> bool {
++  const s64 end = cycles ? s64(cycles) * 2 : ~0ull >> 1;
++  auto over = [&] { return Live::spent + Thread::clock - Live::begun >= end || (Live::stop && Live::events >= Live::stop); };
++  while(!vi.refreshed) {
++    if(over()) return false;
++    if(Thread::clock >= jitClockTarget) {
++      s64 timer = max<s64>(0, (s64)scc.compare - (s64)effectiveCount()), event = max<s64>(0, queue.timeToNextEvent());
++      jitClockTarget = Thread::clock + min<s64>(Accuracy::CPU::JitInterleaving, min(timer, event));
++    }
++    do {
++      u32 pc = u32(ipu.pc), at = pc >> 2 & Live::Words - 1; s64 before = Thread::clock;
++      if(unlikely(Live::mark[at])) Live::marked(at);
++      instruction();
++      if(likely(pc >> 23 == 0x100)) { Live::runs[at]++; Live::cycles[at] += u32(Thread::clock - before) >> 1; }
++      else Live::total[1] += u32(Thread::clock - before) >> 1;
++      if(unlikely(u32(pipeline.nextpc) == pc) && !((u32*)rdram.ram.data)[at + 1]) { Live::total[0] += 64; step(64 * 2); }  //asleep: a branch to itself
++    } while(Thread::clock < jitClockTarget && !over());
++    if(Thread::clock < jitClockTarget) return false;
++    Live::spent += Thread::clock;
++    synchronize();
++  }
++  vi.refreshed = false;
++  return true;
++}
++#endif
++
+ auto CPU::gdbPoll() -> void {
+   if(GDB::server.hasClient()) {
+     GDB::server.updateLoop();
+diff --git a/ares/n64/cpu/cpu.hpp b/ares/n64/cpu/cpu.hpp
+index b51000d99e1e8818ad04a8c747a8170b0e98fae8..67feb9d01b45000d32f54b4dbbf14a9b4447830b 100644
+--- a/ares/n64/cpu/cpu.hpp
++++ b/ares/n64/cpu/cpu.hpp
+@@ -36,6 +36,9 @@ struct CPU : Thread {
+   static constexpr u64 CountMask = (1ull << 33) - 1;
+ 
+   auto main() -> void;
++  #if defined(LIVE)
++  auto live(u32 cycles) -> bool;
++  #endif
+   auto synchronize() -> void;
+   auto stepCount(u64 clocks) -> void;
+   auto flushCount() -> void;
+@@ -166,6 +169,9 @@ struct CPU : Thread {
+         line.fill(paddr, cpu);
+       } else {
+         self.profile.icacheHits++;
++        #if defined(LIVE)
++        Live::codeHits[&line - lines]++;
++        #endif
+       }
+       return line.read(paddr);
+     }
+@@ -208,6 +214,9 @@ struct CPU : Thread {
+       auto fill(u32 paddr, CPU& cpu) -> void {
+         cpu.step(48 * 2);
+         const u32 tag = paddr & ~0x0000'0fffu;
++        #if defined(LIVE)
++        Live::add(Live::CodeMiss, u32(this - cpu.icache.lines), tag | index, valid() ? (tagKey & ~0xfffu | index) : ~0u); Live::codeMiss[paddr >> 2 & Live::Words - 1]++;
++        #endif
+         tagKey = tag;
+         setValid(true);
+         cpu.busReadBurst<ICache>(tag | index, words);
+@@ -1264,7 +1273,7 @@ struct CPU : Thread {
+     bool showColors = true;
+     bool showValues = true;
+ 
+-  private:
++  public:
+     auto EXECUTE() -> std::vector<string>;
+     auto SPECIAL() -> std::vector<string>;
+     auto REGIMM() -> std::vector<string>;
+diff --git a/ares/n64/cpu/dcache.cpp b/ares/n64/cpu/dcache.cpp
+index 4de28e0ad9566d31f47210a997c22fa994785d26..5e1ee1b0112449f64fa9d8953b1b75c607a73f41 100644
+--- a/ares/n64/cpu/dcache.cpp
++++ b/ares/n64/cpu/dcache.cpp
+@@ -6,6 +6,9 @@ auto CPU::DataCache::Line::hit(u32 paddr) const -> bool {
+ auto CPU::DataCache::Line::fill(u32 paddr) -> void {
+   cpu.step(40 * 2);
+   const u32 tag = paddr & ~0x0000'0fffu;
++  #if defined(LIVE)
++  Live::add(valid() && dirty ? Live::DataMissDirty : Live::DataMiss, u32(this - cpu.dcache.lines), tag | index, valid() ? (tagKey & ~0xfffu | index) : ~0u); Live::dataMiss[u32(cpu.ipu.pc) >> 2 & Live::Words - 1]++;
++  #endif
+   dirty  = 0;
+   tagKey = tag;
+   fillPc = cpu.ipu.pc;
+@@ -60,6 +63,9 @@ auto CPU::DataCache::read(u64 vaddr, u32 paddr) -> u64 {
+   } else {
+     cpu.step(1 * 2);
+     self.profile.dcacheHits++;
++    #if defined(LIVE)
++    Live::dataHits[&line - lines]++;
++    #endif
+   }
+   return line.read<Size>(paddr);
+ }
+@@ -89,6 +95,9 @@ auto CPU::DataCache::write(u64 vaddr, u32 paddr, u64 data) -> void {
+   } else {
+     cpu.step(1 * 2);
+     self.profile.dcacheHits++;
++    #if defined(LIVE)
++    Live::dataHits[&line - lines]++;
++    #endif
+   }
+   line.write<Size>(paddr, data);
+ }
+diff --git a/ares/n64/cpu/interpreter-ipu.cpp b/ares/n64/cpu/interpreter-ipu.cpp
+index 938ccbd0af1f127439d9859c1fd6be2bbd5222a3..3286a4b2ccc2a7c12ed01abafd7c7cead81a157d 100644
+--- a/ares/n64/cpu/interpreter-ipu.cpp
++++ b/ares/n64/cpu/interpreter-ipu.cpp
+@@ -150,6 +150,9 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
+ 
+   case 0x10: {  //icache hit invalidate
+     auto& line = icache.line(access.vaddr);
++    #if defined(LIVE)
++    if(line.hit(access.paddr)) Live::add(Live::CodeDrop, u32(&line - icache.lines), access.paddr & ~31u, line.tagKey & ~0xfffu | line.index);
++    #endif
+     if(line.hit(access.paddr)) line.setValid(false);
+     break;
+   }
+@@ -213,6 +216,9 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
+ 
+   case 0x11: {  //dcache hit invalidate
+     auto& line = dcache.line(access.vaddr);
++    #if defined(LIVE)
++    if(line.hit(access.paddr)) Live::add(Live::DataDrop, u32(&line - dcache.lines), access.paddr & ~15u, line.tagKey & ~0xfffu | line.index);
++    #endif
+     if(line.hit(access.paddr)) line.setValid(false);
+     break;
+   }
+@@ -220,6 +226,9 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
+   case 0x15: {  //dcache hit write back invalidate
+     auto& line = dcache.line(access.vaddr);
+     if(line.hit(access.paddr)) {
++      #if defined(LIVE)
++      Live::add(Live::DataDrop, u32(&line - dcache.lines), access.paddr & ~15u, line.tagKey & ~0xfffu | line.index);
++      #endif
+       if(line.dirty) {
+         line.writeBack();
+         profile.dcacheWritebacks++;
+@@ -233,6 +242,9 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
+     auto& line = dcache.line(access.vaddr);
+     if(line.hit(access.paddr)) {
+       if(line.dirty) {
++        #if defined(LIVE)
++        Live::add(Live::DataWrite, u32(&line - dcache.lines), access.paddr & ~15u, line.tagKey & ~0xfffu | line.index);
++        #endif
+         line.writeBack();
+         line.dirty = 0;
+         profile.dcacheWritebacks++;
+diff --git a/ares/n64/cpu/memory.cpp b/ares/n64/cpu/memory.cpp
+index f362ef67ab41ccf57330bbedd6f614e07a61dd17..1f4c4cca24b74981ff3087ee66d975e05abfd5a9 100644
+--- a/ares/n64/cpu/memory.cpp
++++ b/ares/n64/cpu/memory.cpp
+@@ -166,7 +166,9 @@ auto CPU::fetch(PhysAccess access) -> maybe<u32> {
+ template<u32 Size>
+ auto CPU::read(PhysAccess access) -> maybe<u64> {
+   if(!access) return nothing;
++  #if !defined(LIVE)
+   GDB::server.reportMemRead(access.vaddr, Size);
++  #endif
+   u32 paddr = access.paddr;
+   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
+   if(access.cache) return dcache.read<Size>(access.vaddr, paddr);
+@@ -186,7 +188,9 @@ auto CPU::readDebug(u64 vaddr) -> u64 {
+ template<u32 Size>
+ auto CPU::write(PhysAccess access, u64 data) -> bool {
+   if(!access) return false;
++  #if !defined(LIVE)
+   GDB::server.reportMemWrite(access.vaddr, Size);
++  #endif
+   u32 paddr = access.paddr;
+   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
+   if(access.cache) return dcache.write<Size>(access.vaddr, paddr, data), true;
+@@ -198,7 +202,9 @@ auto CPU::writeDebug(u64 vaddr, u64 data) -> bool {
+   Thread dummyThread{};
+   auto access = devirtualize<Write, Size>(vaddr, false, false);
+   if(!access) return false;
++  #if !defined(LIVE)
+   GDB::server.reportMemWrite(access.vaddr, Size);
++  #endif
+   u32 paddr = access.paddr;
+   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
+   if(access.cache) return dcache.writeDebug<Size>(access.vaddr, paddr, data), true;
+diff --git a/ares/n64/n64.hpp b/ares/n64/n64.hpp
+index e493fa3d9b7db26b19b08f8fe9933cf41dd87004..27adde6fc1e085a50654ca52720385e9d1837147 100644
+--- a/ares/n64/n64.hpp
++++ b/ares/n64/n64.hpp
+@@ -15,7 +15,7 @@
+ #include <span>
+ #include <vector>
+ 
+-#if defined(ARCHITECTURE_AMD64)
++#if defined(ARCHITECTURE_AMD64) || defined(ARCHITECTURE_WASM)
+ #include <nmmintrin.h>
+ using v128 = __m128i;
+ #elif defined(ARCHITECTURE_ARM64) && !defined(COMPILER_MICROSOFT)
+@@ -126,6 +126,9 @@ namespace ares::Nintendo64 {
+   };
+ 
+   #include <n64/accuracy.hpp>
++  #if defined(LIVE)
++  #include <live.hpp>
++  #endif
+   #include <n64/memory/memory.hpp>
+   #include <n64/pi/device.hpp>
+   #include <n64/system/system.hpp>
+diff --git a/ares/n64/rdp/render.cpp b/ares/n64/rdp/render.cpp
+index d930fb98b7adc7dcd1ddbedf5e46d587f48d5720..dd1604b525c3a25fb41c0d11f04613ba41b2c0fb 100644
+--- a/ares/n64/rdp/render.cpp
++++ b/ares/n64/rdp/render.cpp
+@@ -594,8 +594,10 @@ auto RDP::shadedTextureZbufferTriangle() -> void {
+ }
+ 
+ //0x24
++#if !defined(LIVE)
+ auto RDP::textureRectangle() -> void {
+ }
++#endif
+ 
+ //0x25
+ auto RDP::textureRectangleFlip() -> void {
+@@ -648,28 +650,38 @@ auto RDP::setOtherModes() -> void {
+ }
+ 
+ //0x30
++#if !defined(LIVE)
+ auto RDP::loadTLUT() -> void {
+ }
++#endif
+ 
+ //0x32
++#if !defined(LIVE)
+ auto RDP::setTileSize() -> void {
+ }
++#endif
+ 
+ //0x33
+ auto RDP::loadBlock() -> void {
+ }
+ 
+ //0x34
++#if !defined(LIVE)
+ auto RDP::loadTile() -> void {
+ }
++#endif
+ 
+ //0x35
++#if !defined(LIVE)
+ auto RDP::setTile() -> void {
+ }
++#endif
+ 
+ //0x36
++#if !defined(LIVE)
+ auto RDP::fillRectangle() -> void {
+ }
++#endif
+ 
+ //0x37
+ auto RDP::setFillColor() -> void {
+@@ -706,3 +718,6 @@ auto RDP::setMaskImage() -> void {
+ //0x3f
+ auto RDP::setColorImage() -> void {
+ }
++#if defined(LIVE)
++#include <rdp.cpp>
++#endif
+diff --git a/ares/n64/rdram/hidden.hpp b/ares/n64/rdram/hidden.hpp
+index e688fe22b7a6de4998d7c60bf6020a09693e6da0..2989e42e69d7047ba27c695b9911483322e4a759 100644
+--- a/ares/n64/rdram/hidden.hpp
++++ b/ares/n64/rdram/hidden.hpp
+@@ -2,11 +2,17 @@ struct HiddenRAM {
+   u8* data = nullptr;
+ 
+   auto nibble(u32 address) -> u32 {
++    #if defined(LIVE)
++    return 0;
++    #endif
+     u8* h = &data[address >> 1];
+     return (h[0] & 3) << 2 | (h[1] & 3);
+   }
+ 
+   auto writeBit(u32 address, n1 value) -> void {
++    #if defined(LIVE)  //lies with the graphics card, which isn't there; UltraGen64 never asks for these bits
++    return;
++    #endif
+     u32 shift = 1 - (address & 1);
+     u8& h = data[address >> 1];
+     h = (h & ~(1 << shift)) | (value << shift);
+@@ -14,6 +20,9 @@ struct HiddenRAM {
+ 
+   template<u32 Size>
+   auto update(u32 address, u64 value) -> void {
++    #if defined(LIVE)  //lies with the graphics card, which isn't there; UltraGen64 never asks for these bits
++    return;
++    #endif
+     u8* h = &data[address >> 1];
+     if constexpr(Size == Byte) {
+       if(address & 1) writeBit(address, value & 1);
+@@ -60,6 +69,9 @@ struct HiddenRAM {
+   }
+ 
+   auto updateWords4(u32 address, const u32* value) -> void {
++    #if defined(LIVE)  //lies with the graphics card, which isn't there; UltraGen64 never asks for these bits
++    return;
++    #endif
+     #if ARCHITECTURE_SUPPORTS_SSE4_1
+     __m128i v = _mm_loadu_si128((const __m128i*)value);
+     __m128i m = _mm_and_si128(v, _mm_set1_epi16(1));
+diff --git a/ares/n64/rsp/rsp.cpp b/ares/n64/rsp/rsp.cpp
+index b743688847a63796a3582caffaaba014b5da66c4..381902518c64886501764f81cb4036a2ff4d650b 100644
+--- a/ares/n64/rsp/rsp.cpp
++++ b/ares/n64/rsp/rsp.cpp
+@@ -10,7 +10,9 @@ RSP rsp;
+ #include "interpreter-ipu.cpp"
+ #include "interpreter-scc.cpp"
+ #include "interpreter-vpu.cpp"
++#if !defined(LIVE)
+ #include "recompiler.cpp"
++#endif
+ #include "debugger.cpp"
+ #include "serialization.cpp"
+ #include "disassembler.cpp"
+@@ -35,6 +37,9 @@ auto RSP::main() -> void {
+     auto clock = Thread::clock;
+ 
+     if(status.halted) {
++      #if defined(LIVE)
++      if(!dma.busy.read && !dma.busy.write) { u32 all = u32(-clock + 127) & ~127; step(all); profile.cycles += all; profile.haltedCycles += all; return; }
++      #endif
+       step(128);
+       profile.cycles += 128;
+       profile.haltedCycles += 128;
+@@ -56,13 +61,23 @@ auto RSP::instruction() -> void {
+     instructionPrologue(instruction);
+     branch.begin();
+     pipeline.begin();
++    #if defined(LIVE)  //what an instruction needs is looked up once
++    static struct { u32 word; OpInfo info; } known[1024]; static OpInfo none = decoderEXECUTE(0);
++    auto look = [&](u32 pc, u32 word) -> OpInfo { if(!word) return none; auto& k = known[pc >> 2 & 1023]; if(k.word != word) k = {word, decoderEXECUTE(word)}; return k.info; };
++    OpInfo op0 = look(ipu.pc, instruction);
++    #else
+     OpInfo op0 = decoderEXECUTE(instruction);
++    #endif
+     pipeline.issue(op0);
+     interpreterEXECUTE();
+ 
+     if(!pipeline.singleIssue && !op0.branch()) {
+       u32 instruction = imem.read<Word>(ipu.pc + 4);
++      #if defined(LIVE)
++      OpInfo op1 = look(ipu.pc + 4, instruction);
++      #else
+       OpInfo op1 = decoderEXECUTE(instruction);
++      #endif
+ 
+       if(canDualIssue(op0, op1)) {
+         pipeline.dblIssueCount = 1;
+diff --git a/ares/n64/system/system.cpp b/ares/n64/system/system.cpp
+index 25b26ef3319fbdb1c44e029639328764752cc9e4..098f39a1560ce8137f170b4886567d771a78c5ff 100644
+--- a/ares/n64/system/system.cpp
++++ b/ares/n64/system/system.cpp
+@@ -81,10 +81,12 @@ auto System::game() -> string {
+ }
+ 
+ auto System::run() -> void {
++  #if defined(VULKAN)
+   if(_vulkanNeedsLoad) {
+     vulkan.load(node);
+     _vulkanNeedsLoad = false;
+   }
++  #endif
+   cpu.main();
+ }
+ 
+diff --git a/ares/n64/vi/vi.cpp b/ares/n64/vi/vi.cpp
+index 698d02f9dc274e6414079de7a09b80393555e0b2..5470a8a0a0926e7ccc1c3265f0e0273220280d63 100644
+--- a/ares/n64/vi/vi.cpp
++++ b/ares/n64/vi/vi.cpp
+@@ -93,7 +93,9 @@ auto VI::main() -> void {
+         }
+         #endif
+         refreshed = true;
++        #if !defined(LIVE)
+         screen->frame();
++        #endif
+         ri.checkRefresh();
+       }
+ 
+diff --git a/nall/nall/float-env.hpp b/nall/nall/float-env.hpp
+index 5142d2d53d6c5d7a30037e8c6e538647c8a08cc4..32a1252cb443c1a5626986cd79e2717facaf5b72 100644
+--- a/nall/nall/float-env.hpp
++++ b/nall/nall/float-env.hpp
+@@ -39,6 +39,18 @@ struct float_env {
+   static constexpr u32 toNearest  = 0 << 22;
+   static constexpr u32 towardZero = 3 << 22;
+   static constexpr u32 upward     = 1 << 22;
++#elif defined(ARCHITECTURE_WASM)  //rounds to nearest, always, and has no exceptions
++  static constexpr u32 allExcept  = 0x3f;
++  static constexpr u32 denormal   = 0x20;
++  static constexpr u32 inexact    = 0x10;
++  static constexpr u32 underflow  = 0x08;
++  static constexpr u32 overflow   = 0x04;
++  static constexpr u32 divByZero  = 0x02;
++  static constexpr u32 invalid    = 0x01;
++  static constexpr u32 downward   = 2 << 22;
++  static constexpr u32 toNearest  = 0 << 22;
++  static constexpr u32 towardZero = 3 << 22;
++  static constexpr u32 upward     = 1 << 22;
+ #else
+   static constexpr u32 allExcept  = FE_ALL_EXCEPT;
+ #if defined(FE_DENORMAL)
+diff --git a/nall/nall/intrinsics.hpp b/nall/nall/intrinsics.hpp
+index e42110ff6a3b1aad120a95a0ce8f11f377e8c6bb..bda1154f38bf711dca3bbd0278a9b17566964f30 100644
+--- a/nall/nall/intrinsics.hpp
++++ b/nall/nall/intrinsics.hpp
+@@ -1,5 +1,9 @@
+ #pragma once
+ 
++#if defined(__wasm__)
++#include <nmmintrin.h>
++#endif
++
+ #if defined(NALL_HEADER_ONLY)
+   #define NALL_HEADER_INLINE inline
+ #else
+@@ -8,7 +12,7 @@
+ 
+ #if defined(__APPLE__)
+   #include <machine/endian.h>
+-#elif defined(linux) || defined(__linux__)
++#elif defined(linux) || defined(__linux__) || defined(__EMSCRIPTEN__)
+   #include <endian.h>
+ #elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__) || defined(__NetBSD__) || defined(__OpenBSD__)
+   #include <sys/endian.h>
+@@ -72,7 +76,7 @@ namespace nall {
+     static constexpr bool Linux   = 0;
+     static constexpr bool BSD     = 0;
+   };
+-#elif defined(linux) || defined(__linux__)
++#elif defined(linux) || defined(__linux__) || defined(__EMSCRIPTEN__)
+   #define PLATFORM_LINUX
+   struct Platform {
+     static constexpr bool Windows = 0;
+@@ -231,6 +235,19 @@ namespace nall {
+     static constexpr bool rv64  = 0;
+     static constexpr bool rv32  = 0;
+   };
++#elif defined(__wasm__)
++  #define ARCHITECTURE_WASM
++  #define ARCHITECTURE_SUPPORTS_SSE4_1 1  //emscripten turns these into WebAssembly's own
++  struct Architecture {
++    static constexpr bool x86   = 0;
++    static constexpr bool amd64 = 0;
++    static constexpr bool arm64 = 0;
++    static constexpr bool arm32 = 0;
++    static constexpr bool ppc64 = 0;
++    static constexpr bool ppc32 = 0;
++    static constexpr bool rv64  = 0;
++    static constexpr bool rv32  = 0;
++  };
+ #elif defined(__riscv) && __riscv_xlen == 64
+   #define ARCHITECTURE_RV64
+   struct Architecture {
+diff --git a/thirdparty/sljit/sljit_src/sljitConfigInternal.h b/thirdparty/sljit/sljit_src/sljitConfigInternal.h
+index 9c222349c539c4f73b0eebbb0822405c73581c43..32a9aa5778f06572c005362719be628090b34e6b 100644
+--- a/thirdparty/sljit/sljit_src/sljitConfigInternal.h
++++ b/thirdparty/sljit/sljit_src/sljitConfigInternal.h
+@@ -448,6 +448,10 @@ typedef double sljit_f64;
+ #define SLJIT_CONV_MAX_FLOAT SLJIT_CONV_RESULT_MAX_INT
+ #define SLJIT_CONV_MIN_FLOAT SLJIT_CONV_RESULT_MIN_INT
+ #define SLJIT_CONV_NAN_FLOAT SLJIT_CONV_RESULT_ZERO
++#elif (defined SLJIT_CONFIG_UNSUPPORTED && SLJIT_CONFIG_UNSUPPORTED)
++#define SLJIT_CONV_MAX_FLOAT SLJIT_CONV_RESULT_MAX_INT
++#define SLJIT_CONV_MIN_FLOAT SLJIT_CONV_RESULT_MIN_INT
++#define SLJIT_CONV_NAN_FLOAT SLJIT_CONV_RESULT_ZERO
+ #else
+ #error "Result for float to integer conversion is not defined"
+ #endif
