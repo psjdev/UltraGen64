@@ -242,7 +242,7 @@ int main(void) {
     for (int i = 0; i < 3; i++) { fbs[i] = memalign(64, 320 * 240 * 2); memset(fbs[i], 0, 320 * 240 * 2); data_cache_hit_writeback_invalidate(fbs[i], 320 * 240 * 2); }
     // The AI has a fault: behind a piece that ends at a multiple of 8 KB it reads the next one 8 KB too far on. 1 KB further up none can end there.
     for (int i = 0; i < ABUFS; i++) { u32 a = (u32)memalign(16, (SND_MAX + 64) * 4 + 1024); if ((a + SND_MAX * 4 & 0x1fff) <= 208 * 4) a += 1024; abuf[i] = (s16 *)a; memset(abuf[i], 0, SND_MAX * 4); data_cache_hit_writeback_invalidate(abuf[i], SND_MAX * 4); }
-    draw_init(928 * 1024); z80_flush(); jit_init(0); jit_map(rom, size, ram);
+    draw_init(928 * 1024); z80_flush(); own_memory(rom); jit_init(0); jit_map(rom, size, ram);
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
     vi_init(); picture_time(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
