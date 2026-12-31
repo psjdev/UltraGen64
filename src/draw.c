@@ -115,6 +115,7 @@ void draw_init(u32 bytes) {
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
     lcopy = memalign(16, 4096); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
+    data_cache_hit_writeback_invalidate(strips, MAXSTRIP * sizeof *strips); data_cache_hit_writeback_invalidate(segs, 3 * MAXH * sizeof *segs);      // (the RSP writes them; nothing old may come out of the cache over it)
     arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
     data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer, SLAYER_LINES * ROWLEN); data_cache_hit_writeback_invalidate(copy, 65536);
 }

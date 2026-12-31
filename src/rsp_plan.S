@@ -81,8 +81,8 @@ _start:
     vxor vz, vz, vz
     veq $v02, vz, vz            # (clears what is left in VCO)
 # ---- lines ----
-    li t9, 1024-1
     lw s0, P_LINES(zero)
+    li t9, 960-1                # (240 lines in 4 steps: what lies behind them is being written)
     beqz s0, copy
     lw s1, P_LCOPY(zero)
     li t1, 4
@@ -91,13 +91,14 @@ _start:
     COPY_IN t2, s0, t9
     WAIT_FULL t0
     COPY_OUT t2, s1, t9
-    addiu s0, 1024
-    addiu s1, 1024
+    addiu s0, 960
+    addiu s1, 960
     addiu t1, -1
     bnez t1, 1b
     xori t2, PL_BUFA^PL_BUFB
 # ---- copy ----
 copy:
+    li t9, 1024-1
     lw s0, P_VRAM(zero)
     lw s1, P_COPY(zero)
     lw t1, P_DIRTY(zero)        # KBs 0-31, bit 31 first
