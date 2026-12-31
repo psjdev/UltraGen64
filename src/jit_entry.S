@@ -927,10 +927,13 @@ last_half:
     nop
 1:  jal ram_at
     li a0, 1
-    beqz v0, jit_sh_cart
+    beqz v0, .Lsh_cart
     lw v1, X_VAL(sp)
     b fast_done
     sh v1, 0(v0)
+.Lsh_cart:
+    j jit_sh_cart
+    nop
 jit_s_sw:
     VDP_IN 8f
     lw a0, X_VAL(sp)

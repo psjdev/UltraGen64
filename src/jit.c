@@ -1692,7 +1692,8 @@ static block_t *compile(u32 pc) {
                 u32 c = cond(op >> 8 & 15), slot = 0;
                 // The last word of the instruction before goes behind the branch, if that doesn't need it and nobody comes in between.
                 // (Not where the branch stays in here: that place is for its clocks then.)
-                if (!single && k && cp == at && (tgt <= i->pc || tgt >= p) && last_label != cp && last_mem != cp - 1 && !label[k] && moves_behind(cp[-1], cp[-2], c)) { slot = *--cp; marks[-(nmarks - 1)] |= 1u << 31; }
+                int q = k; while (q && !label[q] && !(marks[-(b->mark + q)] & 0xff)) q--;      // (instructions without a word of their own in front of the branch: nobody stops there either)
+                if (!single && q && cp == at && (tgt <= i->pc || tgt >= p) && last_label != cp && last_mem != cp - 1 && !label[q] && moves_behind(cp[-1], cp[-2], c)) { slot = *--cp; for (; q <= k; q++) marks[-(b->mark + q)] |= 1u << 31; }
                 fence(); exits[nexits++] = (exit_t){ cp, tgt, cyc - (op & 0xff ? -2 : 2), k }; w(c); w(slot);
             } else {                            // DBcc
                 int cc = op >> 8 & 15, d = DR(op & 7); u32 *skip = 0;
