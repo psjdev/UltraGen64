@@ -703,6 +703,38 @@ jit_idle:
     sw ra, X_RET(sp)
     sw a0, X_A0(sp)
     .endm
+# The usual case, a byte (ram_b) or a word (ram_h) in the 68000's memory, needs no more than AT, v0, v1 and ra. Out: v0 = the place, or 0
+# with at = the address and v1 = bits 16 to 23 of it.
+    .macro RAM fn                   # goes on at 1 if it is something else, ready for the ways through C
+    sw ra, X_RET(sp)
+    jal \fn
+    sw AT, X_AT(sp)
+    beqz v0, 1f
+    sw a0, X_A0(sp)
+    .endm
+ram_h:
+    sw v1, X_V1(sp)
+    lw AT, X_ADDR(sp)
+    andi v1, AT, 1
+    beqz v1, 1f
+    sw v0, X_V0(sp)
+    jr ra
+    move v0, zero
+ram_b:
+    sw v1, X_V1(sp)
+    lw AT, X_ADDR(sp)
+    sw v0, X_V0(sp)
+1:  srl v1, AT, 16
+    andi v1, v1, 0xff
+    sltiu v0, v1, 0xe0
+    bnez v0, 2f
+    lui v0, %hi(jit_ram)
+    lw v0, %lo(jit_ram)(v0)
+    andi AT, AT, 0xffff
+    jr ra
+    addu v0, v0, AT
+2:  jr ra
+    move v0, zero
 ram_in:                             # a0: how many bytes less one. Out: v0 = the place in memory, or 0; at = the address
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
     lw AT, X_ADDR(sp)
@@ -736,41 +768,45 @@ back_t:                             # to where it came from
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     j load_t
     lw a0, X_A0(sp)
-fast_val:
-    b fast_done
-    sw v1, X_VAL(sp)
 fast_out:                           # done by fast.c
+    b fast_done
     lw fp, CYC(sp)
+fast_val:
+    sw v1, X_VAL(sp)
 fast_done:
     lw ra, X_RET(sp)
 fast_ra:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-    .macro SLOW name, fn, more, ld, half=0
+    .macro SLOW name, fn, ld
     .globl \name
 \name:
-    IN
-    jal ram_in
-    li a0, \more
-    bnez v0, 1f
-    .if \half
-    nop
-    jal vdp_stat
+    RAM ram_h
+    b fast_val
+    \ld
+1:  jal vdp_stat
     nop
     bgtz v0, fast_done
     sw v0, X_VAL(sp)
-    .endif
     lui AT, %hi(\fn)
     b slow_in
     addiu AT, AT, %lo(\fn)
-1:  \ld
+    .endm
+    SLOW jit_s_lh,  jit_c_lh, "lh $3, 0($2)"
+    SLOW jit_s_lhu, bus_r16,  "lhu $3, 0($2)"
+    .globl jit_s_lw
+jit_s_lw:
+    IN
+    jal ram_in
+    li a0, 3
+    bnez v0, 1f
+    lui AT, %hi(jit_c_lw)
+    b slow_in
+    addiu AT, AT, %lo(jit_c_lw)
+1:  ulw v1, 0(v0)
     b fast_done
     sw v1, X_VAL(sp)
-    .endm
-    SLOW jit_s_lh,  jit_c_lh, 1, "lh $3, 0($2)", 1
-    SLOW jit_s_lhu, bus_r16, 1, "lhu $3, 0($2)", 1
-    SLOW jit_s_lw,  jit_c_lw, 3, "ulw $3, 0($2)"
 
 # The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes v0, v1, a0, ra. Games
 # that write to the chip word by word ask whether its queue is full before each of them.
@@ -927,13 +963,12 @@ last_half:
     nop
 1:  jal ram_at
     li a0, 1
-    beqz v0, .Lsh_cart
+    bnez v0, 2f
     lw v1, X_VAL(sp)
-    b fast_done
-    sh v1, 0(v0)
-.Lsh_cart:
-    j jit_sh_cart
+    j jit_sh_cart                   # (a branch only gets 128 KB far)
     nop
+2:  b fast_done
+    sh v1, 0(v0)
 jit_s_sw:
     VDP_IN 8f
     lw a0, X_VAL(sp)
@@ -1327,16 +1362,10 @@ vram_go_on:
     .macro FAST_LB name, z, pad, beam, slow, ld, ext
     .globl \name
 \name:
-    IN
-    jal ram_in
-    li a0, 0
-    beqz v0, 1f
-    srl v1, AT, 16
+    RAM ram_b
+    b fast_val
     \ld
-    b fast_done
-    sw v1, X_VAL(sp)
-1:  andi v1, v1, 0xff
-    addiu a0, sp, X_ADDR
+1:  addiu a0, sp, X_ADDR
     xori v0, v1, 0xa0
     beqz v0, 2f
     sw fp, CYC(sp)
@@ -1375,16 +1404,11 @@ vram_go_on:
     FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, fast_vlbu, bus_r8,   "lbu $3, 0($2)", "andi $2, $2, 255"
     .globl jit_s_sb
 jit_s_sb:
-    IN
-    jal ram_in
-    li a0, 0
-    beqz v0, 1f
+    RAM ram_b
     lw v1, X_VAL(sp)
     b fast_done
     sb v1, 0(v0)
-1:  srl v1, AT, 16
-    andi v1, v1, 0xff
-    addiu a0, sp, X_ADDR
+1:  addiu a0, sp, X_ADDR
     xori v0, v1, 0xa0
     beqz v0, 2f
     sw fp, CYC(sp)
@@ -1797,7 +1821,7 @@ jit_page_fault:
 1:  la k0, jit_vec_tlb
     jr k0
     nop
-
+    lui gp, 0                       # never runs: libdragon's backtrace goes up from here to the first of these, and stops
 jit_fault:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp); sw a0, X_A0(sp); sw ra, X_RA(sp)
     jal save_t

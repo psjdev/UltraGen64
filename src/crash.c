@@ -103,7 +103,10 @@ static void name(u32 at) {
     unknown = 0;
 }
 static void calls(void) {
-    void *at[32]; int n = backtrace(at, 32), i = 1; const char *whose; u32 v;
+    void *at[32]; int i = 1; const char *whose; u32 v;
+    // The way through assembly is a guess, and may end in another crash: the function itself is there by then
+    if (MEMORY(c->pc)) name(c->pc);
+    int n = backtrace(at, 32); c->ncalls = over = 0;
     if (!MEMORY(c->pc)) {       // it jumped out of the emulator: ra still tells from where, if that was a call
         snprintf(c->call[c->ncalls++], 72, "%08lX, CALLED BY", c->pc); i = n = 0;
         if (MEMORY(c->r[31])) at[0] = (void *)(c->r[31] - 8), n = __backtrace_from(at, 32, at[0], (u32 *)c->r[29], (u32 *)c->r[30], 0);
@@ -120,7 +123,7 @@ static void calls(void) {
 // Called from translated 68000 code? That has the frame in jit_entry.S as its stack, and the assembly in between notes the way back
 // there; a backtrace can't follow it.
 static void game_code(void) {
-    const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "jit_fault") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
+    const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "_fault+") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
     if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(last, "TRANSLATED")) return;
     if (c->ncalls > 6) c->ncalls = 6; snprintf(c->call[c->ncalls++], 72, "LAST ACCESS BY 68000 CODE AT %06lX", v);
 }
