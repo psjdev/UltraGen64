@@ -59,7 +59,7 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
         vdp.addr = a; vdp.pending = 0; return 1;
     }
     frame_t *f = frame; int at = queue_at, on = R(1) & 0x40; s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, t = TO_MCLK(base - cycles);
-    if (f->nchanges > MAXCHANGE - 10) return 0;
+    if (f->nchanges > MAXCHANGE - 10 || (copying && !f->nchanges)) return 0;
     u32 late = t; if (on) { u32 q = queue[(at + n - 1) & 3]; if (late < q) late = q; late += 30; if (late >= queue_end) return 0; }
     int same = vdp.cram[a >> 1 & 63] == (v >> 16 & 0xeee) && (n == 1 || vdp.cram[(a + inc) >> 1 & 63] == (v & 0xeee));     // (then nothing has to be noted for it)
     if (!same && !noted(late, S_NOW)) { u32 q = queue[at]; if (!on || q < t) q = t; int l = line_at(late + S_NOW); if (noted(q, S_NOW) || line_at(q + S_NOW) != l || !note_lines(l)) return 0; }      // (all of them in one line)

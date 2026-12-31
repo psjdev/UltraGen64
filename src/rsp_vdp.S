@@ -1,7 +1,6 @@
 ############################################################
-# Draws a noted frame (md.h, frame_t) the way src/render_ref.c does, from the lists that rsp_plan.S has made. Three steps:
+# Draws a noted frame (md.h, frame_t) the way src/render_ref.c does, from the lists that rsp_plan.S has made. Two steps:
 #   strips   unpacks the name table rows that are seen into rows of 8-bit pixels
-#   sprites  draws the sprites, 8 lines at a time, into a layer of their own
 #   lines    puts the layers of each line together
 # A pixel is P O CC cccc: priority, opaque, palette, colour; 0 where nothing is.
 ############################################################
@@ -79,7 +78,7 @@ _start:
     lw vbase, VP_COPY(zero)
     li listp, LISTB+128
 strip:
-    beqz nlist, sprites
+    beqz nlist, lines
     addiu nlist, -1
     li t0, LISTB+128
     bne listp, t0, 1f
@@ -103,7 +102,7 @@ strip:
     mtc0 t0, COP0_DMA_RAMADDR
     ori t2, mask, 7
     mtc0 t2, COP0_DMA_READ
-    lhu ntoff, 8(listp)
+    lbu ntoff, 9(listp)
     lbu count, 11(listp)
     lhu t0, 14(listp)           # bytes a line
     li p0, ROWS
@@ -155,13 +154,17 @@ cell_next:
     # out they go; the next strip's name table waits its turn behind this
     lw t1, 0(listp)
     lhu t2, 12(listp)
-    li t3, ROWS
+    lbu t3, 8(listp)            # not from its first line on
+    lbu t4, 0(listp)            # so many lines fewer
+    sll t3, 4                   # (ROWS is 0)
     WAIT_FULL t0
     mtc0 t3, COP0_DMA_SPADDR
     mtc0 t1, COP0_DMA_RAMADDR
     sll t2, 20
     lhu t3, 14(listp)
     addiu t3, (7<<12)-1
+    sll t4, 12
+    subu t3, t4
     or t2, t3
     lbu t4, 10(listp)           # the plane's width, if it shows here a second time
     mtc0 t2, COP0_DMA_WRITE
@@ -303,246 +306,6 @@ decode_go:
 #endif
     jr ra
     nop
-
-# ---- sprites ----
-#define lineno  a0              /* the strip's first line */
-#define smask   a1
-#define sprp    a2
-#define spre    k1
-#define layer   gp
-#define scol    k0
-#define srow    v0
-#define sx      v1
-#define sj      t9
-#define vline   $v08
-#define vcnt    $v09
-#define vdots   $v10
-#define vseen   $v11
-#define vlim    $v12            /* width in dots, sprites a line + 1 */
-#define vin     $v13
-#define vmc     $v14
-#define vones   $v15            /* 0xffff everywhere */
-sprites:
-    lw smask, VP_SMASK(zero)
-    beqz smask, lines
-    lw layer, VP_SLAYER(zero)
-    li lineno, 0
-    lw t0, VP_WIDTH(zero)
-    mtc2 t0, vlim.e0
-    lw t0, VP_MAXSPR(zero)
-    addiu t0, 1
-    mtc2 t0, vlim.e1
-    vor vones, vz, vK2.e7
-    li t0, TMPZ
-    sqv vz, 0x00, t0
-    sqv vz, 0x10, t0
-    sqv vz, 0x20, t0
-    sqv vz, 0x30, t0
-    sqv vz, 0x80, t0
-    sqv vz, 0x90, t0
-    sqv vz, 0xA0, t0
-    sqv vz, 0xB0, t0
-sstrip:
-    andi t0, smask, 1
-    beqz t0, sstrip_next
-    srl t0, lineno, 1
-    andi t0, 0x78
-    lw t1, VP_LISTS(t0)         # the sprites of these 16 lines: how many, and where
-    WAIT_IDLE t2                # the strip before is on its way
-    li t2, NTBUF
-    mtc0 t2, COP0_DMA_SPADDR
-    mtc0 t1, COP0_DMA_RAMADDR
-    srl spre, t1, 21
-    mtc0 spre, COP0_DMA_READ    # one more than that, it doesn't matter
-    andi spre, 0x7f8
-    addiu spre, NTBUF-8         # the last one
-    li t0, ROWS
-    li t1, ROWS+ROWLEN*8
-1:  sqv vz, 0x00, t0
-    sqv vz, 0x10, t0
-    sqv vz, 0x20, t0
-    sqv vz, 0x30, t0
-    sqv vz, 0x40, t0
-    sqv vz, 0x50, t0
-    sqv vz, 0x60, t0
-    addiu t0, 0x80
-    bne t0, t1, 1b
-    sqv vz, -0x10, t0
-    li t0, %lo(LANE)
-    lqv vline, 0, t0
-    mtc2 lineno, vcnt.e0
-    vadd vline, vline, vcnt.e0
-    vxor vdots, vdots, vdots
-    vxor vseen, vseen, vseen
-    vxor vcnt, vcnt, vcnt
-    WAIT_IDLE t0
-    li sprp, NTBUF
-sprite:
-    lh t1, 0(sprp)              # y
-    lbu t2, 7(sprp)             # height in lines
-    sub sj, t1, lineno          # where its top is in the strip
-    slti t3, sj, 8
-    beqz t3, sprite_next
-    add t4, sj, t2
-    blez t4, sprite_next
-    lh sx, 2(sprp)
-    # which of the 8 lines it is on, and may still be on
-    mtc2 t1, $v16.e0
-    mtc2 t2, $v16.e1
-    vsub $v17, vline, $v16.e0
-    vge $v18, $v17, vz
-    vmrg vin, vones, vz
-    vlt $v18, $v17, $v16.e1
-    vmrg vin, vin, vz
-    lbu t5, 6(sprp)             # width in cells, and its group
-    andi t3, t5, 0xF8
-    beqz t3, 1f
-    andi t5, 7
-    addiu t3, VP_GROUPS-8       # which holds from this line to that
-    llv $v16.e2, 0, t3
-    vge $v18, vline, $v16.e2
-    vmrg vin, vin, vz
-    vlt $v18, vline, $v16.e3
-    vmrg vin, vin, vz
-1:  vsub vcnt, vcnt, vin
-    vlt $v18, vcnt, vlim.e1
-    vmrg vin, vin, vz
-    vlt $v18, vdots, vlim.e0
-    vmrg vin, vin, vz
-    li t3, -128
-    beq sx, t3, masks
-    li scol, 0
-    vor vseen, vseen, vin
-    lhu a3, 4(sprp)             # attributes
-    srl t2, 3
-    # mirrored it starts at the right: what a full line leaves out is always the end of the pattern
-    andi t3, a3, 0x800
-    beqz t3, scolumn
-    sll t4, t5, 3
-    addu sx, t4
-    addiu sx, -8
-scolumn:
-    vlt $v18, vdots, vlim.e0
-    vmrg vmc, vin, vz
-    vand $v18, vmc, vK2.e5
-    vadd vdots, vdots, $v18
-    slti t3, sx, -7
-    bnez t3, scolumn_next
-    lw t4, VP_WIDTH(zero)
-    slt t3, sx, t4
-    beqz t3, scolumn_next
-    li srow, 0
-    move t6, sj
-srow_loop:
-    slti t3, t6, -7
-    bnez t3, srow_next
-    slti t3, t6, 8
-    beqz t3, scolumn_next
-    # the cell: counted down first, then across
-    move t0, scol
-    andi t3, a3, 0x1000
-    beqz t3, 2f
-    move t1, srow
-    sub t1, t2, srow
-    addiu t1, -1
-2:  addu t1, a3
-3:  blez t0, 5f                 # t1 += t0 * height
-    addiu t0, -1
-    b 3b
-    addu t1, t2
-5:  andi t1, 0x7ff
-    sll t0, t1, 5
-    addu t0, vbase
-    li t8, CELLS
-    WAIT_IDLE t3                # nothing else may be on its way into the cell
-    mtc0 t8, COP0_DMA_SPADDR
-    mtc0 t0, COP0_DMA_RAMADDR
-    li t3, 31
-    mtc0 t3, COP0_DMA_READ
-    sw t2, VP_DIRTY(zero)       # decode uses t0-t2
-    li p0, TMPZ+64
-    li p1, TMPZ+72
-    li p2, TMPZ+80
-    li p3, TMPZ+88
-    li p4, TMPZ+96
-    li p5, TMPZ+104
-    li p6, TMPZ+112
-    li p7, TMPZ+120
-    WAIT_IDLE t3
-    jal decode
-    li t7, VP_ATTRS
-    # row k of the strip is row k - t6 of the cell; beyond it lies emptiness
-    sll t0, t6, 3
-    li t1, TMPZ+64
-    sub t0, t1, t0
-    addiu t1, sx, ROWS+8
-    addiu t3, t1, ROWLEN*2
-    addiu t4, t1, ROWLEN*4
-    addiu t7, t1, ROWLEN*6
-.macro MERGE k, da, oa, db, ob
-    ldv $v16.e0, (\k*8), t0
-    ldv $v16.e4, (\k*8+32), t0
-    ldv $v17.e0, \oa, \da
-    ldv $v17.e4, \ob, \db
-    vand $v16, $v16, vmc.h\k
-    vand $v18, $v17, vK2.e2         # who came first stays
-    vmudl $v18, $v18, vK2.e3
-    vmudn $v18, $v18, vK2.e4
-    vand $v19, $v16, $v18
-    vxor $v16, $v16, $v19
-    vor $v17, $v17, $v16
-    sdv $v17.e0, \oa, \da
-    sdv $v17.e4, \ob, \db
-.endm
-#ifdef PLAIN
-    OPT_BEGIN merge, 0x3fff0000, 0
-    MERGE 0, t1, 0, t4, 0
-    MERGE 1, t1, 336, t4, 336
-    MERGE 2, t3, 0, t7, 0
-    MERGE 3, t3, 336, t7, 336
-    OPT_END merge
-#else
-#include "../rsp/opt/rsp_vdp_merge.inc"
-#endif
-    lw t2, VP_DIRTY(zero)
-srow_next:
-    addiu srow, 1
-    bne srow, t2, srow_loop
-    addiu t6, 8
-scolumn_next:
-    addiu scol, 1
-    srl t3, a3, 7
-    andi t3, 16
-    sub sx, t3                  # 8 to the left if mirrored
-    bne scol, t5, scolumn
-    addiu sx, 8
-sprite_next:
-    bne sprp, spre, sprite
-    addiu sprp, 8
-    # out with the strip
-    WAIT_FULL t0
-    li t1, ROWS
-    mtc0 t1, COP0_DMA_SPADDR
-    mtc0 layer, COP0_DMA_RAMADDR
-    li t1, ROWLEN*8-1
-    mtc0 t1, COP0_DMA_WRITE
-sstrip_next:
-    srl smask, 1
-    addiu lineno, 8
-    bnez smask, sstrip
-    addiu layer, ROWLEN*8
-    j lines
-    nop
-masks:                          # x = 0: ends the lines that had a sprite already, elsewhere it only counts
-    sll t5, 3
-    mtc2 t5, $v16.e0
-    vand $v17, vin, vseen
-    vxor $v18, vin, $v17
-    vand $v17, $v17, vK3.e6
-    vand $v18, $v18, $v16.e0
-    vadd vcnt, vcnt, $v17
-    j sprite_next
-    vadd vdots, vdots, $v18
 
 # ---- the lines of the picture ----
 #define LSET    0x3F0           /* A, B and sprites, 336 each; two sets */
@@ -772,7 +535,20 @@ l_end:
     j line
     nop
 1:  WAIT_IDLE t0
-    break
+    # what makes the palettes, with the piece of rsp_plan.S that has loaded this program
+    lw t1, VP_COLORS(zero)
+    beqz t1, 1f
+    li t2, 0
+    li t3, PCOLORS-1
+    mtc0 t2, COP0_DMA_SPADDR
+    mtc0 t1, COP0_DMA_RAMADDR
+    mtc0 t3, COP0_DMA_READ
+    WAIT_IDLE t0
+    lw s0, PC_CODE(zero)
+    li t3, 0x7ff
+    j 0x1fe0
+    li t2, 0x1000
+1:  break
 
 # brings the next segment's lines into set seta; nflags = 0 at the end of the list
 seg_load:

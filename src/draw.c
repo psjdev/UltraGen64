@@ -1,20 +1,21 @@
 // Hands a noted frame to the RSP. rsp_plan.S finds out which rows of which name tables are needed, and where each line of the
-// picture finds its layers; rsp_vdp.S draws. What few pictures have, planes that scroll by columns and double height, that
-// program doesn't know: for those the same lists are made here (lists_here()).
+// picture finds its layers; rsp_sprites.S and rsp_vdp.S draw. rsp_cols.S comes first if planes scroll
+// by columns. Double height, which few games have, those programs don't know: for that the same lists are made here (lists_here()).
 #include <libdragon.h>
 #include <malloc.h>
 #include <string.h>
 #include "rcp.h"
 #include "vdpr.h"
-extern rsp_ucode_t rsp_vdp;
+extern rsp_ucode_t rsp_vdp, rsp_plan, rsp_sprites;
 static u32 arena_size;                  // for the strips
 #define MAXSTRIP 4096
-#define SLAYER_LINES 248
-static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
+#define CCOPY ((MAXCHANGE * 2 + 959) / 960 * 960)
+#define SLAYER_LINES 256                // 8 above and 8 below the picture
+static u8 *arena, *slayer_mem, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
 #define LISTS 15                        // of sprites, for 16 lines each
 static vspr_t *many;                    // 80 for each list
 static u32 vparams[2][VPARAMS / 4] __attribute__((aligned(16))), plans[2][PPARAMS / 4] __attribute__((aligned(16)));     // for the picture, or its upper and its lower part
-static u8 *lcopy, *kept_rows;           // for rsp_plan.S: the lines, and what it knows of the rows
+static u8 *lcopy, *ccopy, *kept_rows;   // for rsp_plan.S: the lines and the colour changes, and what it knows of the rows
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
 #define ASKS __attribute__((noinline, section(".text.asks")))     // what few pictures need stays out of the way of the busy code
@@ -105,19 +106,19 @@ ASKS static void rows_build(u64 old) {          // lists what is missing. old: K
                 r->dep[e] = d; all |= d;
             }
             if (nstrip >= MAXSTRIP) return;
-            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
+            vstrip_t *s = &strips[nstrip++]; s->dst = r->at + c * 32; s->nt = at; s->mask = r->mask * 8 + 7; s->first = c * 8 & s->mask, s->from = 0; s->count = (e - c) * 4; s->len = (e - c) * 32; s->skip = r->pitch - s->len; s->again = c < 12 ? r->cells : 0;
             c = e - 1;
         }
         uses[want[k]] |= all;
     }
 }
 void draw_init(u32 bytes) {
-    slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
+    slayer_mem = memalign(16, SLAYER_LINES * SPITCH); slayer = slayer_mem + 8 * SPITCH + 24; copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
-    lcopy = memalign(16, 4096); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
+    lcopy = memalign(16, 4096); ccopy = memalign(16, CCOPY); data_cache_hit_writeback_invalidate(ccopy, CCOPY); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && ccopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
     data_cache_hit_writeback_invalidate(strips, MAXSTRIP * sizeof *strips); data_cache_hit_writeback_invalidate(segs, 3 * MAXH * sizeof *segs);      // (the RSP writes them; nothing old may come out of the cache over it)
-    arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
-    data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer, SLAYER_LINES * ROWLEN); data_cache_hit_writeback_invalidate(copy, 65536);
+    arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer_mem && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
+    data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer_mem, SLAYER_LINES * SPITCH); data_cache_hit_writeback_invalidate(copy, 65536);
 }
 typedef vseg_t where_t;                 // RDRAM address of each line's first pixel in the word a (or b, if the pointer is one word on)
 // Scrolling by columns: each pair of cells has its own height. The lines from l on whose columns are the
@@ -142,7 +143,7 @@ ASKS static int columns(const frame_t *f, int b, int l, where_t *w) {
         int vs = height[c]; u32 first = (c0 + c - 1) * 4 & mask;
         for (int r = (l0 + vs) >> 3; r <= (e - 1 + vs) >> 3 && nstrip < MAXSTRIP; r++) {
             vstrip_t *s = &strips[nstrip++]; u32 nt = names((((b ? p->nt_b : p->nt_a) + ((r & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs), mask);
-            s->dst = at + (8 + r * 8 - vs - l0) * PITCH + c * 16; s->count = n * 2; s->again = 0; s->len = n * 16; s->skip = PITCH - n * 16;
+            s->dst = at + (8 + r * 8 - vs - l0) * PITCH + c * 16; s->count = n * 2; s->again = 0; s->from = 0; s->len = n * 16; s->skip = PITCH - n * 16;
             if (n == 1) { s->nt = nt + (first & ~7); s->mask = 7; s->first = first & 7; } else { s->nt = nt; s->mask = mask; s->first = first; }
         }
     }
@@ -282,11 +283,11 @@ restart:
     vseg_t *g = list; u32 spr = PhysicalAddr(slayer); const line_t *t = f->line;
     if (!any && f->all_on == f->any_on && f->all_on & LF_ON) {         // all lines alike: their places are there already (list is base)
         int fl = SEG_ANY | SEG_LAST | (f->all_on & LF_SH ? SEG_SH : 0) | (f->all_on & LF_LEFT ? SEG_LEFT : 0); nseg = cut;
-        for (int l = 0; l < H; l += 8, spr += 8 * ROWLEN) {
+        for (int l = 0; l < H; l += 8, spr += 8 * SPITCH) {
             u32 what = (u32)(fl | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0)) << 8 | l, s = spr;
-            for (vseg_t *e = g + 8; g < e; g++, what++, s += ROWLEN) ((u32 *)g)[2] = what, g->spr = s;
+            for (vseg_t *e = g + 8; g < e; g++, what++, s += SPITCH) ((u32 *)g)[2] = what, g->spr = s;
         }
-    } else for (int l = 0, same = 0; l < H; l++, spr += ROWLEN) {
+    } else for (int l = 0, same = 0; l < H; l++, spr += SPITCH) {
         if (l == cut) nseg = g - list;
         if (same) same--; else t = &f->line[l], same = f->more[l];       // (one line of the data cache for all that are alike)
         int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
@@ -350,10 +351,12 @@ ASKS static u32 plan_news(u32 nt, int c, int n, int mask) {
 // The rows of cells that the picture shows, for mid_show(): as rows_seen() in render_ref.c, but whole stretches of lines at a time
 ASKS static void rows_seen(const frame_t *f) {
     int n = 0, H = f->height;
-    for (int b = 0; b < 2; b++) for (int l = 0, end = 0, last = -1; l < H;) {
+    for (int b = 0; b < 2; b++) for (int l = 0, end = 0, last = -1, cols = 0; l < H;) {
         while (end <= l) end += f->more[end] + 1;
         const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int W = t->flags & LF_H40 ? 40 : 32, vs = b ? t->vs_b : t->vs_a;
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 >= W)) { l = end; continue; }
+        if (t->flags & LF_COLS) { if (!cols) cols = 1, seen[n++] = (seen_t){ l, 0, b, 0, 0 }; l = end; continue; }
+        cols = 0;
         int x = (b ? t->hs_b : t->hs_a) >> 3 & p->wmask, nt = ((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff;
         if (last != (nt << 8 | x)) last = nt << 8 | x, seen[n++] = (seen_t){ l, p->wmask, x, W + 1, nt };
         l += 8 - (vs & 7); if (l > end) l = end;
@@ -366,7 +369,8 @@ ASKS static void rows_seen(const frame_t *f) {
 }
 void draw_frame(const frame_t *f, u8 *out) {
     static u8 sh, wide, theirs; static job_t j; int H = f->height, W = f->h40 ? 320 : 256;      // theirs: the arena has rows of rsp_plan.S
-    int here = f->interlace || f->any_on & LF_COLS, drop = 0, w = 0; for (int i = 0; i < f->nsets; i++) w |= f->set[i].wsh == 7;
+    int cols = f->any_on & LF_COLS, drop = 0, w = 0; for (int i = 0; i < f->nsets; i++) w |= f->set[i].wsh == 7;
+    int here = f->interlace; if (here) cols = 0;
     if (sh != f->any_sh) { sh = f->any_sh; drop = 1; }     // they look different then: see VP_ATTR
     j.dirty = mid_all(); j.show = 0; j.cut = 0;
     sprite_lists(f, &j);
@@ -380,7 +384,7 @@ void draw_frame(const frame_t *f, u8 *out) {
             int know = theirs && !drop && w == wide; if (know) data_cache_hit_invalidate(kept_rows, PL_ROWS);
             rows_seen(f); j.show = mid_show(f, seen, nseen, copy, &j.cut, know ? plan_news : 0);
             if (j.show) {
-                u32 at = (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1;
+                u32 at = cols ? arena_size - __builtin_popcountll(j.show) * 1024 : (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1, cols = 0;
                 else j.news = arena + at, j.dirty &= ~j.show, two_parts(j.show, j.news);
             }
         }
@@ -397,30 +401,33 @@ void draw_frame(const frame_t *f, u8 *out) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
     }
+    u32 colors = rcp_colors_job(lcopy, ccopy); P(VP_COLORS) = show ? 0 : colors;
     // for what comes before it
     u32 *q = UncachedAddr(plans[0]);
     #define Q(x) q[((x) - PDATA) / 4]
     if (!tall) for (int k = 0; k < 64; k++) if (dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
     if (tall) halves(dirty), dirty = 0;
-    if (!here) data_cache_hit_writeback(f->line, H * sizeof(line_t));
-    Q(P_LINES) = here ? 0 : PhysicalAddr(f->line); Q(P_LCOPY) = PhysicalAddr(lcopy); Q(P_VRAM) = PhysicalAddr(vram); Q(P_COPY) = PhysicalAddr(copy);
+    data_cache_hit_writeback(f->line, H * sizeof(line_t)); if (f->nchanges) data_cache_hit_writeback(f->change, f->nchanges * 2);
+    Q(P_LINES) = PhysicalAddr(f->line); Q(P_CHANGES) = PhysicalAddr(f->change); Q(P_CCOPY) = PhysicalAddr(ccopy); Q(P_NCOPY) = colors ? (f->nchanges * 2 + 959) / 960 : 0; Q(P_LCOPY) = PhysicalAddr(lcopy); Q(P_VRAM) = PhysicalAddr(vram); Q(P_COPY) = PhysicalAddr(copy);
     Q(P_DIRTY) = dirty >> 32; Q(P_DIRTY + 4) = dirty; Q(P_MARK) = show >> 32; Q(P_MARK + 4) = show; Q(P_CLEAN) = 1024;
     Q(P_WHAT) = here ? 0 : PLAN_LISTS | (drop ? PLAN_DROP : 0) | (w ? PLAN_WIDE : 0); Q(P_ROWS) = PhysicalAddr(kept_rows); Q(P_ARENA) = PhysicalAddr(arena);
     Q(P_FROM) = 0; Q(P_TO) = show ? cut : H; Q(P_W) = W; Q(P_SLAYER) = PhysicalAddr(slayer); Q(P_SMASK) = j.mask; Q(P_OPS) = j.ops; Q(P_SEGS) = PhysicalAddr(segs); Q(P_STRIPS) = PhysicalAddr(strips);
-    Q(P_VDATA) = PhysicalAddr(rsp_vdp.data + VDATA); Q(P_VPARAMS) = PhysicalAddr(vparams[0]); Q(P_VCODE) = PhysicalAddr(rsp_vdp.code); Q(P_MOST) = most;
+    Q(P_VDATA) = PhysicalAddr(rsp_vdp.data + VDATA); Q(P_VPARAMS) = PhysicalAddr(vparams[0]); P(VP_VDP) = PhysicalAddr(rsp_vdp.code); P(VP_SPRITES) = PhysicalAddr(rsp_sprites.code); Q(P_MOST) = most;
+    Q(P_NCOLS) = 0; Q(P_COLS) = PhysicalAddr(f->cols); Q(P_STRIPEND) = PhysicalAddr(strips + MAXSTRIP - 128 * 4); Q(P_LAYEND) = PhysicalAddr(show ? j.news : arena + arena_size) & ~15; Q(P_HEIGHT) = H; Q(P_PCODE) = PhysicalAddr(rsp_plan.code);
+    if (cols) data_cache_hit_writeback(f->cols, f->ncols * sizeof f->cols[0]);
     for (int i = 0; i < f->nsets * 3; i++) Q(P_SETS + i * 4) = ((const u32 *)f->set)[i];
     mid_drawn();
     if (show) {                         // the lower part: from cut on, with sprites from the 8 lines that it is in
         u32 upper = j.mask & ((2u << ((cut - 1) >> 3)) - 1), lower = j.mask & ~0u << (cut >> 3), *a = p, *b = q;
         P(VP_SMASK) = upper; P(VP_NSEG) = j.nseg;
         p = UncachedAddr(vparams[1]); q = UncachedAddr(plans[1]); for (int i = 0; i < VPARAMS / 4; i++) p[i] = a[i]; for (int i = 0; i < PPARAMS / 4; i++) q[i] = b[i];
-        P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower;
+        P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower; P(VP_COLORS) = colors;
         P(VP_SEGS) = PhysicalAddr(here ? j.list + j.nseg : segs); P(VP_NSEG) = j.all - j.nseg; if (!here) P(VP_STRIPS) = PhysicalAddr(strips);
-        Q(P_LINES) = 0; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
+        Q(P_LINES) = 0; Q(P_NCOPY) = 0; Q(P_NCOLS) = -1; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
         Q(P_WHAT) &= ~PLAN_DROP; Q(P_FROM) = cut; Q(P_TO) = H; Q(P_VPARAMS) = PhysicalAddr(vparams[1]);
     }
     *SP_STATUS = SP_WSTATUS_CLEAR_SIG0;
-    copying = 1; rcp_draw_start(plans[0], show ? plans[1] : 0);
+    copying = 1; rcp_draw_start(plans[0], show ? plans[1] : 0, cols);
 }
 void draw_sync(void) { while (!(*SP_STATUS & SP_STATUS_SIG0)) ; copying = 0; }
 void draw_strips(int *n, u32 *bytes) { *n = nstrip; *bytes = kept + arena_size - top; }

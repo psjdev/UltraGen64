@@ -44,7 +44,7 @@ typedef struct {
     u8 interlace, one_bg;       // one_bg: the backdrop is the same colour number on all lines
     int field;          // which half of an interlaced picture: 0 not interlaced, 1 the upper lines, 2 the lower
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
-    u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
+    u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE] __attribute__((aligned(16)));
     u16 cols[MAXH][40];
     spr_t spr[MAXSPR + 80];
     // the sprite list changes in the middle of some pictures: from which line to which each of them holds
