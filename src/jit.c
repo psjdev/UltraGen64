@@ -1586,13 +1586,18 @@ static struct stop *in_middle(u32 pc) {
     if ((pc & 0xffffff) >= 0xe00000) return 0;
     struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; if (q->pc == pc && q->gen == jit_flushes && !q->of->gone) return jit_wary && q->regs != address_regs() ? 0 : q; if (jit_wary) return 0;
     place_t p; if (!middle(pc, &p)) return 0;
-    q->pc = pc; q->gen = jit_flushes; q->of = p.of; q->nth = p.nth; q->at = p.at; q->sum = p.cyc; return q;
+    q->pc = pc; q->gen = jit_flushes; q->of = p.of; q->nth = p.nth; q->at = p.at; q->sum = p.cyc; q->regs = 1; return q;
 }
 static int warm(u32 pc) {           // one more visit; 1: it's worth making
     u8 *w = warm_at(pc); if (*w == 255) return 1;
     if (*w == jit_warm && !in_middle(pc)) { *w = 255; return 1; }
     if (*w >= jit_warm + jit_warm_mid) { *w = 255; return 1; }
     return 0;
+}
+// Behind an interrupt the 68000 is where the clocks ran out, as a rule, and that is still known: nobody has to look for it. Such
+// places are anywhere, and hardly one comes twice, so they don't count as visits. (Jumps into the middle of a stretch do: q->regs.)
+static inline struct stop *resume(u32 pc) {
+    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return q->pc != pc || q->regs || q->gen != jit_flushes || q->of->gone || jit_wary ? 0 : q;
 }
 static void *get(u32 pc) {
     block_t *b = find(pc);
@@ -1695,6 +1700,9 @@ void *jit_do_link(u32 *site) {
     return code;
 }
 void *jit_lookup(u32 pc) {
+    struct stop *q = resume(pc);
+    if (q && cpu68k.cycles >= q->of->first - q->sum) { cpu68k.cycles += q->sum; return code_of(q->of, q->nth, q->at); }
+    if (q) { cpu68k.pc = pc; return jit_leave_nopc; }
     pc &= ~1;
     void *c = get(pc);
     if (c != jit_leave_nopc) { struct jit_ent *e = &JIT_ENT(pc); e->pc = pc; e->code = c; }
@@ -1895,7 +1903,7 @@ static int run_part(block_t *o, int nth, int at, int sum, u32 pc) {        // fr
         if (sum >= left) break;
     }
     if (best < 0) return 0;
-    q = &stops[jit_stop_pc >> 1 & (STOPS - 1)]; q->pc = jit_stop_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = stop_cyc;
+    q = &stops[jit_stop_pc >> 1 & (STOPS - 1)]; q->pc = jit_stop_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = stop_cyc; q->regs = 0;
     if (jit_is_late) { s32 c = cpu68k.cycles; jit_unlate(); cpu68k.cycles = c; }
     u32 *to = code_of(o, best, best_at), *save = cp, fl = jit_flushes; stop_at = to; late_gen = fl; stop_was[0] = to[0]; stop_was[1] = to[1];
     cp = to; jmp(stop_to = jit_stop); addiu(CYC, CYC, -stop_cyc); cp = save; flush_icache(to, 8);
@@ -1939,7 +1947,7 @@ void jit_late(u32 ra) {
     }
     if (best < 0 || (best_sum < left && !over)) return;       // over with the stretch, or nowhere to stop
     if (stop_at) { s32 c = cpu68k.cycles; jit_unlate(); cpu68k.cycles = c; }
-    jit_stop_pc = best_pc; stop_cyc = best_sum; struct stop *q = &stops[best_pc >> 1 & (STOPS - 1)]; q->pc = jit_wary ? 1 : best_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = best_sum;
+    jit_stop_pc = best_pc; stop_cyc = best_sum; struct stop *q = &stops[best_pc >> 1 & (STOPS - 1)]; q->pc = jit_wary ? 1 : best_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = best_sum; q->regs = 0;
     u32 *t = code_of(o, best, best_at), *save = cp; stop_at = t; stop_was[0] = t[0]; stop_was[1] = t[1];
     cp = t; jmp(stop_to = over ? jit_stop_early : jit_stop_late); addiu(CYC, CYC, -stop_cyc); cp = save; flush_icache(t, 8); jit_is_late = 1; late_gen = jit_flushes;
 }
@@ -2001,10 +2009,13 @@ void jit_next(void) {
     if (around) clear_part(p);
     enter_part(p);
 }
-static int go_on(u32 pc) {
-    struct stop *q = in_middle(pc); if (!q) return 0;
+static int go_on_at(struct stop *q, u32 pc) {
     int need = q->of->first - q->sum; if (cpu68k.cycles < need) return run_part(q->of, q->nth, q->at, q->sum, pc);
     cpu68k.cycles += q->sum; jit_enter(code_of(q->of, q->nth, q->at)); return 1;
+}
+static int go_on(u32 pc) {
+    struct stop *q = in_middle(pc); if (!q) return 0;
+    return go_on_at(q, pc);
 }
 // whoever comes next has the block made again (what runs now has to stay)
 static void again_later(block_t *b) {
@@ -2253,6 +2264,7 @@ void jit_go(void) {
             continue;
         }
         struct jit_ent *e = &JIT_ENT(cpu68k.pc);
+        struct stop *q; if (e->pc != cpu68k.pc && (q = resume(cpu68k.pc))) { if (go_on_at(q, cpu68k.pc)) continue; q->pc = 1; }      // (else no place to stop before the clocks run out)
         if (e->pc != cpu68k.pc && cold(cpu68k.pc)) { if (!go_on(cpu68k.pc)) run_cold(); continue; }
         jit_enter(e->pc == cpu68k.pc ? e->code : jit_lookup(cpu68k.pc));
     }
