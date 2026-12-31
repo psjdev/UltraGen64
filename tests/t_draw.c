@@ -94,6 +94,23 @@ int main(void) {
         int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("changes %d: %d dots differ\n", t, n);
     }
     debugf("MANY CHANGES: %d of 200 differ, %d were drawn in two parts\n", wrong, two);
+    // planes that scroll by columns, in bands with and without, heights of their own or all the same, any layout, with a window; for every other one graphics change on the way
+    wrong = two = 0; fr.any_on |= LF_COLS; for (int t = 0; t < 120; t++) {
+        int wide = t % 4 == 1, n = wide ? 1 + RND(3) : 1 + RND(10); u8 h40 = fr.h40 ? LF_H40 : 0; fr.nsets = 8; fr.ncols = n;
+        for (int k = 0; k < 8; k++) { int sh = wide ? 7 - RND(2) : 5 + RND(2); fr.set[k] = (planes_t){ RND(8) << 13, RND(8) << 13, RND(32) << 11, sh, 0, (1 << sh) - 1, sh == 7 ? 31 : RND(2) ? 63 : 31 }; }
+        for (int k = 0; k < n; k++) for (int c = 0; c < 40; c++) fr.cols[k][c] = c > 1 && RND(3) ? fr.cols[k][c - 2] : k && !RND(3) ? fr.cols[k - 1][c] : RND(1024);
+        for (int k = 0; k < n; k++) if (!RND(4)) for (int c = 2; c < 40; c++) fr.cols[k][c] = fr.cols[k][c & 1];
+        for (int l = 0, k = 0, ha = 0, hb = 0, win = 0, end = 0, set = 0, on = 0; l < fr.height; l++) {
+            if (l == end) { end = k == n - 1 ? fr.height : l + RND(2 * fr.height / n) + 1; if (wide) end = (end + 7) & ~7; if (k < n - 1) k++; ha = RND(64) * 16; hb = RND(64) * 16; set = RND(8); win = RND(3) ? 0 : RND(21) << 8 | RND(21); on = (RND(8) ? LF_ON : 0) | (RND(5) ? LF_COLS : 0); }
+            line_t *q = &fr.line[l]; q->hs_a = ha + 1 + RND(16); q->hs_b = hb + (l & 32 ? 16 : 1 + RND(16)); q->vs_a = on & LF_COLS ? RND(1024) : ha + l; q->vs_b = on & LF_COLS ? RND(1024) : hb + l; q->flags = on | h40; q->win0 = (win >> 8) * 2; q->win1 = (win & 255) * 2; q->set = set; q->cols = k;
+            fr.more[l] = 0;
+        }
+        mid_begin(); in_display = 1; int line = 0; if (t % 4 == 2) for (int i = 6; i--;) { line += RND(40); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; SCRIBBLE(RND(64)); }
+        mid_t = 0; in_display = 0; draw_sync(); memset(img, 0, sizeof img); two += render_mid(&fr, img[0], 320) > 0;
+        draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
+        int d = 0, fx = 0, fy = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) if (got[y][x] != img[y][x] && !d++) fx = x, fy = y; if (d && wrong++ < 8) debugf("columns %d: %d dots differ, first at %d,%d, %d bands\n", t, d, fx, fy, n);
+    }
+    debugf("MANY COLUMNS: %d of 120 differ, %d were drawn in two parts\n", wrong, two);
     for (int i = 0; i < 20; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
     debugf("SCREEN: %d of %d differ, %d were drawn in two parts\n", bad_screens, FRAMES, parts); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
     while (1) {}

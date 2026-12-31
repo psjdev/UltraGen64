@@ -24,14 +24,16 @@ static void fm_start(void) {
     rsp_load_data(rsp_fm.data, (u8 *)rsp_fm.data_end - rsp_fm.data, 0);
     fm_waits = 0; running = 2; rcp_t0 = TICKS_READ(); rsp_run_async();
 }
+DEFINE_RSP_UCODE(rsp_cols); static int cols;
 static const u32 *volatile first, *volatile second;       // what the drawing gets, and its second part if there is one
 // (rsp_plan.S, which brings in rsp_vdp.S itself. All its data are these numbers.)
-static void draw_go(const u32 *plan) {
-    rsp_load_code(rsp_plan.code, (u8 *)rsp_plan.code_end - rsp_plan.code, 0); rsp_load_data((void *)plan, PPARAMS, PDATA);
+static void draw_go(const u32 *plan, int with_cols) {
+    if (with_cols) rsp_load_code(rsp_cols.code, 4096, 0); else rsp_load_code(rsp_plan.code, 4096, 0);
+    rsp_load_data((void *)plan, PPARAMS, PDATA);
     running = 1; rsp_run_async();
 }
-static void draw_start(void) { draw_waits = 0; rcp_t0 = TICKS_READ(); draw_go(first); }
-static void draw_on(void) { const u32 *p = second; second = 0; draw_go(p); }
+static void draw_start(void) { draw_waits = 0; rcp_t0 = TICKS_READ(); draw_go(first, cols); }
+static void draw_on(void) { const u32 *p = second; second = 0; draw_go(p, 0); }
 static void rdp_start(void) {
     u32 a = PhysicalAddr(rdp_list), b = *(volatile u32 *)UncachedAddr(&rdp_list[END]); rdp_busy = 1; rdp_t0 = TICKS_READ(); MEMORY_BARRIER();
     DP(3) = 0x15;                       // from RDRAM, not frozen, not flushing
@@ -75,7 +77,7 @@ void rcp_fm_queue(s16 *out, int n) {
     disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = n; lists_job(); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
-void rcp_draw_start(const u32 *plan, const u32 *more) { disable_interrupts(); first = plan; second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
+void rcp_draw_start(const u32 *plan, const u32 *more, int with_cols) { disable_interrupts(); cols = with_cols; first = plan; second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
 
 // ---- the picture ----
 // rsp_colors.S makes the RDP's commands and the palettes, once the drawing is done.

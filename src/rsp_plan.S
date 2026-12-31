@@ -83,10 +83,10 @@ _start:
 # ---- lines ----
     lw s0, P_LINES(zero)
     li t9, 960-1                # (240 lines in 4 steps: what lies behind them is being written)
-    beqz s0, copy
     lw s1, P_LCOPY(zero)
-    li t1, 4
     lw t3, P_NCOPY(zero)
+    li t1, 4
+    beqz s0, 2f
     li t2, PL_BUFA
 1:  WAIT_FULL t0
     COPY_IN t2, s0, t9
@@ -97,7 +97,7 @@ _start:
     addiu t1, -1
     bnez t1, 1b
     xori t2, PL_BUFA^PL_BUFB
-    move t1, t3                 # the same with the changes
+2:  move t1, t3                 # the same with the changes
     li t3, 0
     lw s0, P_CHANGES(zero)
     bnez t1, 1b
@@ -222,6 +222,20 @@ drop:
     bnez t0, 1b
     nop
 rows_here:
+    WAIT_IDLE t0
+    lw t0, P_NCOLS(zero)
+    bltz t0, 1f
+    lw t1, P_MOST(zero)
+    sw t0, PL_NCOLS(zero)
+    sw t1, PL_MOST(zero)
+1:  lw t1, PL_MOST(zero)
+    sw t1, P_MOST(zero)         # there may be less room for rows than in the last picture
+    li t0, 0xffff
+2:  sll t2, t1, 1
+    sh t0, PL_NT(t2)
+    slti t2, t1, 127
+    bnez t2, 2b
+    addiu t1, 1
     li t2, PL_NEED
 1:  sqv vz, 0x00, t2
     sqv vz, 0x10, t2
@@ -321,18 +335,31 @@ line:
 2:  # plane B
     lhu t1, 6(linep)
     lhu t0, 2(linep)
+    andi t2, t6, LINE_AT_B
+    beqz t2, 1f
+    sll t0, 16
+    or atb, t0, t1
+    b 8f
+    li nextb, -1
+1:  srl t0, 16
     bne t1, nextb, slow_b
     andi t2, t1, 7
     beqz t2, slow_b
     nop
     beq t0, hsb, 3f
     addu atb, pitchb
-    subu t3, t0, hsb            # only moved sideways
-    addu atb, t3
-    xor t3, t0, hsb
-    srl t3, 3
-    beqz t3, 3f
+    lhu t4, 8(setp)             # only moved sideways, maybe around the plane's end
+    sll t4, 3
+    ori t4, 7
+    and t3, t0, t4
+    and t4, hsb
+    subu t4, t3, t4
+    addu atb, t4
+    xor t4, t0, hsb
+    srl t4, 3
+    beqz t4, 3f
     move hsb, t0
+    move t0, t3
     jal needs
     li t2, 2
     b 3f
@@ -349,7 +376,7 @@ slow_b:
     move pitchb, t5
     lhu t1, 6(linep)
 3:  addiu nextb, t1, 1
-    # does the window cover all of the line? Then there is nothing of plane A
+8:  # does the window cover all of the line? Then there is nothing of plane A
     lbu t4, 10(linep)
     lbu t5, 11(linep)
     bnez t4, 4f
@@ -366,18 +393,32 @@ slow_b:
     li nexta, -1
 4:  lhu t1, 4(linep)
     lhu t0, 0(linep)
+    lbu t2, 8(linep)
+    andi t2, LINE_AT_A
+    beqz t2, 1f
+    sll t0, 16
+    or ata, t0, t1
+    b 6f
+    li nexta, -1
+1:  srl t0, 16
     bne t1, nexta, slow_a
     andi t2, t1, 7
     beqz t2, slow_a
     nop
     beq t0, hsa, 7f
     addu ata, pitcha
-    subu t3, t0, hsa            # only moved sideways
-    addu ata, t3
-    xor t3, t0, hsa
-    srl t3, 3
-    beqz t3, 7f
+    lhu t4, 8(setp)             # only moved sideways, maybe around the plane's end
+    sll t4, 3
+    ori t4, 7
+    and t3, t0, t4
+    and t4, hsa
+    subu t4, t3, t4
+    addu ata, t4
+    xor t4, t0, hsa
+    srl t4, 3
+    beqz t4, 7f
     move hsa, t0
+    move t0, t3
     jal needs
     li t2, 0
     b 7f
@@ -754,6 +795,9 @@ segs_done:
 #define rowaddr fp
 #define fetched k0
     lw outr, P_STRIPS(zero)
+    lw t0, PL_NCOLS(zero)       # (those of rsp_cols.S are there)
+    sll t0, 4
+    addu outr, t0
     li rowno, 0
     li top, 1
     sll top, 31

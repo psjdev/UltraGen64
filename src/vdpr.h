@@ -40,6 +40,8 @@
 #define PL_OUTB   0xA00     /* 2 x 8 entries of the list that is being written */
 #define PL_LAST   0xB00     /* a byte for each row: the last picture showed it */
 #define PL_TURN   0xB80     /* the row that was made last */
+#define PL_NCOLS  0xB84     /* P_NCOLS and P_MOST of the last picture */
+#define PL_MOST   0xB88
 #define PL_BUFA   0x000     /* 1 KB each, before the rows are here */
 #define PL_BUFB   0x800
 #define PL_ROWS   0x500     /* bytes that are kept of these from picture to picture, and PL_LAST with PL_TURN */
@@ -71,7 +73,25 @@
 #define P_CHANGES 0xDC0     /* frame_t's colour changes, their copy, and how many pieces of 960 bytes */
 #define P_CCOPY   0xDC4
 #define P_NCOPY   0xDC8
-#define PPARAMS   0xD0
+#define P_NCOLS   0xDCC     /* strips that rsp_cols.S has put at the front of the list; -1: as many as in the part of the picture before this one */
+/* and for rsp_cols.S, which gets the same: */
+#define P_COLS    0xDD0     /* frame_t's column scrolls */
+#define P_LAYERS  0xDD4     /* room for layers, and its end; P_MOST is made less by what they take */
+#define P_LAYEND  0xDD8
+#define P_HEIGHT  0xDDC
+#define P_PCODE   0xDE0     /* rsp_plan.S */
+#define PPARAMS   0xF0
+#define LINE_AT_A 32        /* flag of a line in the copy: hs_a and vs_a are the upper and the lower half of where its first pixel lies */
+#define LINE_AT_B 128
+/* the memory of rsp_cols.S */
+#define CL_LINES  0x000     /* 8 lines */
+#define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
+#define CL_NEW    0x100     /* those of one plane, 21; and those of the layer in work */
+#define CL_HAVE   0x140
+#define CL_SAVE   0x180
+#define CL_NEXT   0x190
+#define CL_RA     0x194
+#define CL_OUT    0x200     /* 2 x 8 strips (at a multiple of 512) */
 #define PLAN_LISTS 1        /* make the lists; else draw.c has */
 #define PLAN_DROP  2        /* no row is good any more */
 #define PLAN_WIDE  4        /* rows have room for 128 cells */

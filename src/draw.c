@@ -1,12 +1,12 @@
 // Hands a noted frame to the RSP. rsp_plan.S finds out which rows of which name tables are needed, and where each line of the
-// picture finds its layers; rsp_vdp.S draws. What few pictures have, planes that scroll by columns and double height, that
-// program doesn't know: for those the same lists are made here (lists_here()).
+// picture finds its layers; rsp_vdp.S draws. rsp_cols.S comes first if planes scroll
+// by columns. Double height, which few games have, those programs don't know: for that the same lists are made here (lists_here()).
 #include <libdragon.h>
 #include <malloc.h>
 #include <string.h>
 #include "rcp.h"
 #include "vdpr.h"
-extern rsp_ucode_t rsp_vdp;
+extern rsp_ucode_t rsp_vdp, rsp_plan;
 static u32 arena_size;                  // for the strips
 #define MAXSTRIP 4096
 #define CCOPY ((MAXCHANGE * 2 + 959) / 960 * 960)
@@ -351,10 +351,12 @@ ASKS static u32 plan_news(u32 nt, int c, int n, int mask) {
 // The rows of cells that the picture shows, for mid_show(): as rows_seen() in render_ref.c, but whole stretches of lines at a time
 ASKS static void rows_seen(const frame_t *f) {
     int n = 0, H = f->height;
-    for (int b = 0; b < 2; b++) for (int l = 0, end = 0, last = -1; l < H;) {
+    for (int b = 0; b < 2; b++) for (int l = 0, end = 0, last = -1, cols = 0; l < H;) {
         while (end <= l) end += f->more[end] + 1;
         const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int W = t->flags & LF_H40 ? 40 : 32, vs = b ? t->vs_b : t->vs_a;
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 >= W)) { l = end; continue; }
+        if (t->flags & LF_COLS) { if (!cols) cols = 1, seen[n++] = (seen_t){ l, 0, b, 0, 0 }; l = end; continue; }
+        cols = 0;
         int x = (b ? t->hs_b : t->hs_a) >> 3 & p->wmask, nt = ((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff;
         if (last != (nt << 8 | x)) last = nt << 8 | x, seen[n++] = (seen_t){ l, p->wmask, x, W + 1, nt };
         l += 8 - (vs & 7); if (l > end) l = end;
@@ -367,7 +369,8 @@ ASKS static void rows_seen(const frame_t *f) {
 }
 void draw_frame(const frame_t *f, u8 *out) {
     static u8 sh, wide, theirs; static job_t j; int H = f->height, W = f->h40 ? 320 : 256;      // theirs: the arena has rows of rsp_plan.S
-    int here = f->interlace || f->any_on & LF_COLS, drop = 0, w = 0; for (int i = 0; i < f->nsets; i++) w |= f->set[i].wsh == 7;
+    int cols = f->any_on & LF_COLS, drop = 0, w = 0; for (int i = 0; i < f->nsets; i++) w |= f->set[i].wsh == 7;
+    int here = f->interlace; if (here) cols = 0;
     if (sh != f->any_sh) { sh = f->any_sh; drop = 1; }     // they look different then: see VP_ATTR
     j.dirty = mid_all(); j.show = 0; j.cut = 0;
     sprite_lists(f, &j);
@@ -381,7 +384,7 @@ void draw_frame(const frame_t *f, u8 *out) {
             int know = theirs && !drop && w == wide; if (know) data_cache_hit_invalidate(kept_rows, PL_ROWS);
             rows_seen(f); j.show = mid_show(f, seen, nseen, copy, &j.cut, know ? plan_news : 0);
             if (j.show) {
-                u32 at = (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1;
+                u32 at = cols ? arena_size - __builtin_popcountll(j.show) * 1024 : (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1, cols = 0;
                 else j.news = arena + at, j.dirty &= ~j.show, two_parts(j.show, j.news);
             }
         }
@@ -410,6 +413,8 @@ void draw_frame(const frame_t *f, u8 *out) {
     Q(P_WHAT) = here ? 0 : PLAN_LISTS | (drop ? PLAN_DROP : 0) | (w ? PLAN_WIDE : 0); Q(P_ROWS) = PhysicalAddr(kept_rows); Q(P_ARENA) = PhysicalAddr(arena);
     Q(P_FROM) = 0; Q(P_TO) = show ? cut : H; Q(P_W) = W; Q(P_SLAYER) = PhysicalAddr(slayer); Q(P_SMASK) = j.mask; Q(P_OPS) = j.ops; Q(P_SEGS) = PhysicalAddr(segs); Q(P_STRIPS) = PhysicalAddr(strips);
     Q(P_VDATA) = PhysicalAddr(rsp_vdp.data + VDATA); Q(P_VPARAMS) = PhysicalAddr(vparams[0]); Q(P_VCODE) = PhysicalAddr(rsp_vdp.code); Q(P_MOST) = most;
+    Q(P_NCOLS) = 0; Q(P_COLS) = PhysicalAddr(f->cols); Q(P_LAYERS) = PhysicalAddr(arena) + 32 * slot; Q(P_LAYEND) = PhysicalAddr(show ? j.news : arena + arena_size) & ~15; Q(P_HEIGHT) = H; Q(P_PCODE) = PhysicalAddr(rsp_plan.code);       // (behind the rows of the name tables, of which there are at least 31)
+    if (cols) data_cache_hit_writeback(f->cols, f->ncols * sizeof f->cols[0]);
     for (int i = 0; i < f->nsets * 3; i++) Q(P_SETS + i * 4) = ((const u32 *)f->set)[i];
     mid_drawn();
     if (show) {                         // the lower part: from cut on, with sprites from the 8 lines that it is in
@@ -418,11 +423,11 @@ void draw_frame(const frame_t *f, u8 *out) {
         p = UncachedAddr(vparams[1]); q = UncachedAddr(plans[1]); for (int i = 0; i < VPARAMS / 4; i++) p[i] = a[i]; for (int i = 0; i < PPARAMS / 4; i++) q[i] = b[i];
         P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower; P(VP_COLORS) = colors;
         P(VP_SEGS) = PhysicalAddr(here ? j.list + j.nseg : segs); P(VP_NSEG) = j.all - j.nseg; if (!here) P(VP_STRIPS) = PhysicalAddr(strips);
-        Q(P_LINES) = 0; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
+        Q(P_LINES) = 0; Q(P_NCOPY) = 0; Q(P_NCOLS) = -1; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
         Q(P_WHAT) &= ~PLAN_DROP; Q(P_FROM) = cut; Q(P_TO) = H; Q(P_VPARAMS) = PhysicalAddr(vparams[1]);
     }
     *SP_STATUS = SP_WSTATUS_CLEAR_SIG0;
-    copying = 1; rcp_draw_start(plans[0], show ? plans[1] : 0);
+    copying = 1; rcp_draw_start(plans[0], show ? plans[1] : 0, cols);
 }
 void draw_sync(void) { while (!(*SP_STATUS & SP_STATUS_SIG0)) ; copying = 0; }
 void draw_strips(int *n, u32 *bytes) { *n = nstrip; *bytes = kept + arena_size - top; }
