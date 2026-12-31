@@ -9,15 +9,17 @@
 #define LISTB   0xE00       /* 8 entries of a list */
 #define VDATA   0xE80       /* constants from here on */
 /* parameters at the start of VDATA, 32-bit words */
-#define VP_VRAM   0xE80     /* the console's video memory, and the copy that is drawn from */
-#define VP_COPY   0xE84
-#define VP_DIRTY  0xE88     /* 64 bits, one per KB that changed */
+#define VP_VDP    0xE80     /* rsp_vdp.S, and rsp_sprites.S, which comes before it if there are sprites */
+#define VP_COPY   0xE84     /* the copy of the video memory that is drawn from */
+#define VP_SPRITES 0xE88
+                            /* 0xE8C: 4 bytes unused */
 #define VP_STRIPS 0xE90     /* list and count */
 #define VP_NSTRIP 0xE94
-#define VP_CLEAN  0xE98     /* how far a KB that didn't change is passed over in the video memory: 1024, or 0 if it has only the others */
-                            /* 0xE9C: 4 bytes unused */
+                            /* 0xE98: 4 bytes unused */
+#define VP_COLORS 0xE9C     /* what rsp_colors.S gets that comes next, 0 if nothing does */
 #define VP_SMASK  0xEA0     /* which strips of 8 lines have sprites, bit 0 on top */
-#define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of 336 */
+#define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of SPITCH, from 8 pixels left of the picture on */
+#define SPITCH    384       /* (room for a sprite left and right of them, and for 8 lines above and below) */
 #define VP_SEGS   0xEA8
 #define VP_NSEG   0xEAC
 #define VP_OUT    0xEB0     /* lines of 320 */
@@ -40,6 +42,8 @@
 #define PL_OUTB   0xA00     /* 2 x 8 entries of the list that is being written */
 #define PL_LAST   0xB00     /* a byte for each row: the last picture showed it */
 #define PL_TURN   0xB80     /* the row that was made last */
+#define PL_NCOLS  0xB84     /* P_NCOLS and P_MOST of the last picture */
+#define PL_MOST   0xB88
 #define PL_BUFA   0x000     /* 1 KB each, before the rows are here */
 #define PL_BUFB   0x800
 #define PL_ROWS   0x500     /* bytes that are kept of these from picture to picture, and PL_LAST with PL_TURN */
@@ -51,7 +55,7 @@
 #define P_COPY    0xD0C
 #define P_DIRTY   0xD10     /* 64 bits, one for each KB to be brought up to date */
 #define P_MARK    0xD18     /* the same for those that count as all new */
-#define P_CLEAN   0xD20     /* as VP_CLEAN was: how far a KB is passed over in P_VRAM, 1024 or 0 */
+#define P_CLEAN   0xD20     /* how far a KB is passed over in P_VRAM, 1024 or 0 */
 #define P_WHAT    0xD24     /* PLAN_* */
 #define P_ROWS    0xD28     /* where the rows' lists are kept, PL_ROWS + PL_ROWS2 bytes */
 #define P_ARENA   0xD2C     /* the rows themselves */
@@ -63,18 +67,79 @@
 #define P_OPS     0xD44
 #define P_SEGS    0xD48
 #define P_STRIPS  0xD4C
-#define P_VDATA   0xD50     /* the drawing program: data from VDATA on, its parameters, code */
+#define P_VDATA   0xD50     /* the drawing program: data from VDATA on, its parameters */
 #define P_VPARAMS 0xD54
-#define P_VCODE   0xD58
 #define P_MOST    0xD5C     /* rows there is room for */
 #define P_SETS    0xD60     /* 8 planes_t */
-#define PPARAMS   0xC0
+#define P_CHANGES 0xDC0     /* frame_t's colour changes, their copy, and how many pieces of 960 bytes */
+#define P_CCOPY   0xDC4
+#define P_NCOPY   0xDC8
+#define P_NCOLS   0xDCC     /* strips that rsp_cols.S has put at the front of the list; -1: as many as in the part of the picture before this one */
+/* and for rsp_cols.S, which gets the same: */
+#define P_COLS    0xDD0     /* frame_t's column scrolls */
+#define P_STRIPEND 0xDD4    /* the last 8 strips there is room for */
+#define P_LAYEND  0xDD8     /* the layer ends here; P_MOST is made less by what it takes */
+#define P_HEIGHT  0xDDC
+#define P_PCODE   0xDE0     /* rsp_plan.S */
+#define PPARAMS   0xF0
+#define LINE_AT_A 32        /* flag of a line in the copy: hs_a and vs_a are the upper and the lower half of where its first pixel lies */
+#define LINE_AT_B 128
+/* the memory of rsp_sprites.S */
+#define SP_RECT   0x000     /* 8 lines of 40 pixels, twice */
+#define SP_PATS   0x140     /* 4 patterns */
+#define SP_RECT2  0x200
+#define SP_CNT    0x340     /* sprites that each line has had, cells of them, and if it had any; 8 more before and behind */
+#define SP_DOTS   0x440
+#define SP_SEEN   0x540
+#define SP_LIST   0x640     /* up to 80 sprites */
+#define SP_WAYS   0x8D0
+#define SP_SAVE   0x8E0
+#define SP_FIRST  0x8E4
+#define SP_LAST   0x8E8
+#define SP_NEXT   0x8EC
+#define VK1       0xFA0     /* constants of rsp_vdp.S */
+/* the memory of rsp_cols.S */
+#define CL_LINES  0x000     /* 8 lines */
+#define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
+#define CL_NEW    0x100     /* those of one plane, 21 */
+#define CL_HAVE   0x140     /* those of the layer in work, */
+#define CL_FROM   0x180     /* the last line that each column has that height on, */
+#define CL_HAVE2  0x340     /* and the same for the other one */
+#define CL_OTHER  0x3C0     /* and its registers */
+#define CL_SAVE   0x1C0
+#define CL_RA     0x1D4
+#define CL_OUT    0x200     /* 2 x 8 strips (at a multiple of 512) */
 #define PLAN_LISTS 1        /* make the lists; else draw.c has */
 #define PLAN_DROP  2        /* no row is good any more */
 #define PLAN_WIDE  4        /* rows have room for 128 cells */
+// And for rsp_colors.S, which comes last. Its memory:
+#define PC_CODE    0x000    /* that program */
+#define PC_LINES   0x004    /* the copies of the lines and of the colour changes, and how many changes */
+#define PC_CHANGES 0x008
+#define PC_N       0x00C
+#define PC_HEIGHT  0x010
+#define PC_WIDE    0x014    /* (width - 1) * 4 */
+#define PC_Y0      0x018    /* lines of the border above */
+#define PC_SHADES  0x01C    /* 3 with shadow and highlight, or 1 */
+#define PC_LIST    0x020    /* where the commands go (at a multiple of 8), and the palettes */
+#define PC_TLUT    0x024
+#define PC_END     0x028    /* where the address of the commands' end goes: 8 bytes */
+#define PC_PIX     0x02C    /* the colour numbers */
+#define PC_HEAD    0x030    /* the first 5 commands */
+#define PC_TOP     0x058    /* the upper border's colour */
+#define PC_PAL0    0x060    /* the first palette */
+#define PC_K       0x0E0    /* constants */
+#define PCOLORS    0x110
+#define PC_CRAM    0x180    /* the palette now, 9 bits a colour, and the same as it is shown */
+#define PC_SHOWN   0x200
+#define PC_RGB     0x280    /* 3 x 64 colours for the RDP */
+#define PC_CHB     0x400    /* 2 x 64 changes (at a multiple of 512) */
+#define PC_TAB     0x500    /* palette << 8 | backdrop of each line */
+#define PC_CMD     0x800    /* 2 x 32 commands (at a multiple of 1024) */
+#define PC_LINEB   0xA00
 #ifndef __ASSEMBLER__
 #include "m68k.h"
-typedef struct { u32 dst; u16 nt, mask, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on
+typedef struct { u32 dst; u16 nt, mask; u8 from, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on. Not all of its lines: from where on / 16 bytes, and how many fewer in dst's upper 8 bits
 typedef struct { u32 a, b; u16 x; u8 flags, line; u32 spr; } vseg_t;            // from x on, to the right edge or the next segment; spr: the sprites' line
 typedef struct { s16 y, x; u16 attr; u8 w, h; } vspr_t;      // w: cells, + 8 x the number of its range of lines from 1, or 0 if it holds in all; h: lines
 #endif
