@@ -46,7 +46,7 @@ Bank switching is almost free this way: changing a bank only changes one TLB ent
 | recompiled Z80 code | 192 KB |
 | recompiled 68000 code and its tables | everything else |
 
-The size of the last entry matters for speed. When the memory for recompiled code is full, all of it is discarded and recompiled as needed, which causes a visible stutter.
+The size of the last entry matters for speed. This memory is used in up to nine parts. When all of them are full, the oldest part is cleared. The code in it that has run is recompiled in the time that is left over in the next frames, so the game rarely has to wait for it.
 
 ## Large cartridges
 
