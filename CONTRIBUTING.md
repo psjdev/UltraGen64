@@ -29,8 +29,8 @@ Name your branch after what it does, in a few words with hyphens, starting with 
 | Command | What it tests | Requires |
 |---|---|---|
 | `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour, 9,500 of its tools and 4,240 of its slowdown scenes, with sound, in the PC build, against `tests/golden` | gcc, Python 3 |
-| `tests/n64.sh` | the N64 build against the PC build, and 120,000 random blocks of 68000 code, recompiled against interpreted | libdragon, ares, Xvfb |
-| `tests/crash.sh` | the crash screen and its log, for 16 types of crash | libdragon, ares, Xvfb |
+| `tests/n64.sh` | the N64 build against the PC build, and 120,000 random blocks of 68000 code, recompiled against interpreted | the RDK, ares, Xvfb |
+| `tests/crash.sh` | the crash screen and its log, for 16 types of crash | the RDK, ares, Xvfb |
 | `tests/sound.sh GAME.bin` | a game's sound against simulations of the Genesis' sound chips, by loudness and frequency. Run it for every change to sound | gcc, Python 3 with numpy; ares for the N64 build |
 | `tests/no_games.sh` | that the repository contains no cartridge images | |
 | `tests/release.sh` | that `tools/release.py` rejects incomplete releases | Python 3 |
@@ -64,7 +64,7 @@ release that only fixes things (`v0.3.0` to `v0.3.1`).
 A release is a pull request with two files. Merging it publishes the release. For version `v0.2.5`:
 
 1. **Build the ROMs.** On a new branch `release/v0.2.5` from `main`, run `tools/release.py rom v0.2.5`. It builds the ROMs with that version
-   number into `build/v0.2.5/` and writes their SHA-256 hashes to `releases/v0.2.5.json`. libdragon has to be in `/opt/libdragon`, because its
+   number into `build/v0.2.5/` and writes their SHA-256 hashes to `releases/v0.2.5.json`. The RDK has to be in `/opt/rdk`, because its
    path ends up in the ROM. Open the pull request with this file. GitHub then rebuilds the ROMs and reports whether they are identical, before
    you spend hours on testing. The check stays red until the remaining steps are done.
 2. **Test.** Run `tests/n64.sh` and `tests/crash.sh`, and test the games with the ROMs from `build/v0.2.5/`. Always include the games marked as

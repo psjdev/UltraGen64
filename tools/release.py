@@ -30,7 +30,7 @@ def git(*a, **k): return subprocess.run(['git', *a], cwd=TOP, capture_output=Tru
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def compiler():
     """with its place, because that is in the ROM too"""
-    at = os.environ.get('N64_INST', '/opt/libdragon')
+    at = os.environ.get('N64_INST', '/opt/rdk')
     try: return subprocess.run([f'{at}/bin/mips64-elf-gcc', '--version'], capture_output=True, text=True).stdout.split('\n')[0] + f' in {at}'
     except OSError: refuse(f'no compiler in {at}, see N64_INST in README.md')
 

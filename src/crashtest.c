@@ -1,5 +1,5 @@
 // The emulator, but it crashes in picture 10 of the test game's first test: a number in front of the game says how (tests/crash.sh).
-#include <libdragon.h>
+#include <rdk.h>
 #include "jit.h"
 #include "z80.h"
 #include "md.h"
@@ -7,7 +7,7 @@ extern const zblock_t z_blk[]; extern int z_nblk;
 void jit_c_sb(u32 a, u32 v), jit_c_sh(u32 a, u32 v), jit_c_sw(u32 a, u32 v); u32 jit_c_lh(u32 a); void jit_do_fault(u32 *epc, u32 va);
 extern void *interrupt_exception_frame; extern u8 *vram;
 static volatile float half = .5f; static u32 nowhere[1];
-static void in_vblank(void *arg) { interrupt_exception_frame = 0; C0_WRITE_STATUS(C0_STATUS() & ~C0_STATUS_CU1); half = half * .5f; }      // as if libdragon didn't know that it is an interrupt
+static void in_vblank(void *arg) { interrupt_exception_frame = 0; C0_WRITE_STATUS(C0_STATUS() & ~C0_STATUS_CU1); half = half * .5f; }      // as if the RDK didn't know that it is an interrupt
 static __attribute__((noinline)) void inner(volatile u32 *p) { half = *p; }
 static __attribute__((noinline)) void inner_write(volatile u32 *p) { *p = 1; }        // (reading there works: it's where the cartridge is)
 static __attribute__((noinline)) void odd_stack(void) { asm volatile("addiu $29, $29, -12\n sd $31, 0($29)"); }      // a multiple of 4, not of 8

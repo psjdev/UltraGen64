@@ -1,4 +1,4 @@
-# Where jit_vec_tlb (jit_entry.S) sends what isn't its own: a memory access of the emulator that goes nowhere, so a crash. libdragon's
+# Where jit_vec_tlb (jit_entry.S) sends what isn't its own: a memory access of the emulator that goes nowhere, so a crash. The RDK's
 # handler keeps the registers on the stack; if the stack pointer itself is broken that fails again, for ever, and the
 # picture just stands still. So it gets another stack first, at the lower end of the 64 KB that belong to the stack.
 #define k0 $26

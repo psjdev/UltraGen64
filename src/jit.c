@@ -7,7 +7,7 @@
 // - Flags are only worked out where something can read them.
 #include <string.h>
 #include <malloc.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include "jit.h"
 #include "md.h"
 #include "wait.h"
@@ -2186,7 +2186,7 @@ void jit_drop(u32 pc) {
 // other out of memory again and again (OutRunners' line interrupt: a sixth of a picture). So a timer looks now and then where
 // the processor is, and the few KB of code where it is most move to one piece of the buffer, with a KB behind for their thunks.
 u32 *jit_sample_at, jit_sample_step = ~0u; static u32 *samples, sample_gen; u32 jit_packs; int jit_share = 16;       // 8 KB, see jit_sampler in jit_entry.S
-static void look_on(void) { C0_WRITE_COMPARE(TICKS_READ() + jit_sample_step); }     // (libdragon's handler gets one that comes right behind another interrupt)
+static void look_on(void) { C0_WRITE_COMPARE(TICKS_READ() + jit_sample_step); }     // (the RDK's handler gets one that comes right behind another interrupt)
 void jit_look_around(int us) {              // every so many microseconds from now on; 0: no more
     disable_interrupts(); jit_sample_step = us ? TICKS_FROM_US(us) : ~0u;
     static u8 set; if (!set) set = 1, register_TI_handler(look_on);

@@ -4,7 +4,7 @@
 //
 // Without a recording nothing of this runs. The linker leads the calls for the controller through here (--wrap in the Makefile),
 // and this file lies behind the libraries, so that nothing of the emulator is in another place because of it.
-#include <libdragon.h>
+#include <rdk.h>
 #include "md.h"
 #include "replay.h"
 #include "version.h"        // made by the Makefile

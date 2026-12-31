@@ -1,6 +1,6 @@
 // The whole machine on the N64 with the plain C renderer and FM: prints a hash of every frame's
 // picture and sound, to compare with the PC build (tests/host.c with HASH set).
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "../src/jit.h"

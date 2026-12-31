@@ -1549,7 +1549,7 @@ jit_vec_tlb:
 jit_vec_tlb_end:
 
 # copied to 0x80000180: a write to a page that is read-only (ROM), a page marked as empty (nothing at that place of the
-# cartridge), a word at an odd address, an interrupt for libdragon's handler, or a crash
+# cartridge), a word at an odd address, an interrupt for the RDK's handler, or a crash
     .globl jit_vec_gen, jit_vec_gen_end
 jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     mfc0 k0, C0_CAUSE
@@ -1625,7 +1625,7 @@ jit_trap:
     eret
 3:  j crash_entry
     nop
-# The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
+# The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without the RDK's handler, which
 # would take 30 times as long.
     .globl jit_sampler
 jit_sampler:
@@ -1824,7 +1824,7 @@ jit_page_fault:
 1:  la k0, jit_vec_tlb
     jr k0
     nop
-    lui gp, 0                       # never runs: libdragon's backtrace goes up from here to the first of these, and stops
+    lui gp, 0                       # never runs: the RDK's backtrace goes up from here to the first of these, and stops
 jit_fault:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp); sw a0, X_A0(sp); sw ra, X_RA(sp)
     jal save_t

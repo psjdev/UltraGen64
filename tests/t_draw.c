@@ -1,6 +1,6 @@
 // The RSP drawing code against the plain C renderer, on every frame of a game. The game behind this ROM (tools/pack.py)
 // plays by itself; SKIP frames pass before the comparison starts.
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "../src/jit.h"
