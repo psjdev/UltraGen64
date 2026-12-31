@@ -49,7 +49,7 @@ __attribute__((noinline)) int note_lines(int upto) {
     }
     return 1;
 }
-static inline __attribute__((always_inline)) int line_at(s32 t) { int l = vdp.line_done; while (t >= l * MCLK_LINE) l++; return l; }      // (the first line behind it; most often the next)
+static inline __attribute__((always_inline)) int line_at(s32 t) { int l = vdp.line_done; if (t >= (l + 1) * MCLK_LINE) return t / MCLK_LINE + 1; return l + (t >= l * MCLK_LINE); }      // (the first line behind it; most often the next)
 // Colours, n of them, as long as they are for a line that has been noted up to the one before (color() in vdp.c)
 // With queue_put() of vdp_queue.h in it, so that nothing is worked out twice.
 static __attribute__((noinline)) int colors(u32 v, int n) {
@@ -61,7 +61,8 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
     frame_t *f = frame; int at = queue_at, on = R(1) & 0x40; s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, t = TO_MCLK(base - cycles);
     if (f->nchanges > MAXCHANGE - 10) return 0;
     u32 late = t; if (on) { u32 q = queue[(at + n - 1) & 3]; if (late < q) late = q; late += 30; if (late >= queue_end) return 0; }
-    if (!noted(late, S_NOW)) { u32 q = queue[at]; if (!on || q < t) q = t; int l = line_at(late + S_NOW); if (noted(q, S_NOW) || line_at(q + S_NOW) != l || !note_lines(l)) return 0; }      // (all of them in one line)
+    int same = vdp.cram[a >> 1 & 63] == (v >> 16 & 0xeee) && (n == 1 || vdp.cram[(a + inc) >> 1 & 63] == (v & 0xeee));     // (then nothing has to be noted for it)
+    if (!same && !noted(late, S_NOW)) { u32 q = queue[at]; if (!on || q < t) q = t; int l = line_at(late + S_NOW); if (noted(q, S_NOW) || line_at(q + S_NOW) != l || !note_lines(l)) return 0; }      // (all of them in one line)
     u16 *note = &f->change[f->nchanges], *first = note; u32 fresh = vdp.pal_dirty ? 0 : CHANGE_NEW, last = queue[(at + 3) & 3], line = queue_line; int k = queue_slot, wide = R(12) & 1;
     if (on && wide != queue_wide) k = -1, queue_wide = wide;
     for (;;) {
@@ -88,7 +89,8 @@ static __attribute__((noinline)) int scroll(u32 v, int n) {
     if (in_display) {
         s32 cycles = cpu68k.cycles; u32 base = md.slice_end - md.held, t = TO_MCLK(base - cycles); int on = R(1) & 0x40, at = queue_at; if (t >= queue_end) return 0;
         u32 first = t, late = t; if (on) { u32 q = queue[at]; if (q > t) first = q; q = queue[(at + n - 1) & 3]; if (q > t) late = q; late += 30; if (late >= queue_end) return 0; }
-        if (!noted(late, S_VS)) { int l = line_at(late + S_VS); if ((s32)(first + S_VS) < (l - 1) * MCLK_LINE || !note_lines(l)) return 0; }       // (all of them for one line)
+        #define IS(a, x) (((a) >> 1 & 63) >= 40 || vdp.vsram[(a) >> 1 & 63] == ((x) & 0x7ff))
+        if (!(IS(a, v >> 16) && (n == 1 || IS(a + inc, v))) && !noted(late, S_VS)) { int l = line_at(late + S_VS); if ((s32)(first + S_VS) < (l - 1) * MCLK_LINE || !note_lines(l)) return 0; }       // (all of them for one line)
         if (on) {
             u32 last = queue[(at + 3) & 3], line = queue_line; int k = queue_slot, wide = R(12) & 1; const u16 *row = slots[wide]; if (wide != queue_wide) k = -1, queue_wide = wide;
             for (int i = n; ; ) {
