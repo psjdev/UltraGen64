@@ -3,8 +3,8 @@
 # screen after a crash (src/crash.c) must say in the log what and where. SHOTS=folder keeps the pictures. Needs what n64.sh needs.
 cd "$(dirname "$0")/.." && T=$(mktemp -d) && trap 'rm -r "$T"' EXIT || exit 1; bad=0; export REST=4
 says=("" "READ FROM NOWHERE: 30000010.* inner+.* main+" "FLOATING POINT WHILE IT IS OFF.* in_vblank+.* INTERRUPT OF: " "FAILED: crash test 3 of the screen after a crash.* crash_now+.* main+"
-    "JUMP TO NOWHERE: 12345678.* CALLED BY .* 68000 CODE AT 0" "BREAKPOINT.* 68000 CODE AT 0.*, TRANSLATED" "BROKEN STACK POINTER: 12345670.* crash_now+" "BROKEN STACK POINTER: 12345670.* crash_now+"
-    "WRITE THROUGH A NULL POINTER: 00000010.* inner_write+4" "JUMP TO NOWHERE: 000000.* CALLED BY .* main+" "READ FROM NOWHERE: 4000.* md_frame+.* main+" "BREAKPOINT.* Z80 CODE AT 00.*, TRANSLATED"
+    "JUMP TO NOWHERE: 12345678.* CALLED BY .* 68000 CODE AT 0" "BREAKPOINT.* 68000 CODE AT 0.*, RECOMPILED" "BROKEN STACK POINTER: 12345670.* crash_now+" "BROKEN STACK POINTER: 12345670.* crash_now+"
+    "WRITE THROUGH A NULL POINTER: 00000010.* inner_write+4" "JUMP TO NOWHERE: 000000.* CALLED BY .* main+" "READ FROM NOWHERE: 4000.* md_frame+.* main+" "BREAKPOINT.* Z80 CODE AT 00.*, RECOMPILED"
     "BREAKPOINT.* jit_c_.* LAST ACCESS BY 68000 CODE AT 0" "WRITE THROUGH A NULL POINTER: 00000010.* crash_early+"
     "BROKEN STACK POINTER: .* odd_stack+" "READ AT AN ODD ADDRESS: 80.* inner+.* main+" "BREAKPOINT.* jit_do_fault+0 .* LAST ACCESS BY 68000 CODE AT 0")
 tools/mk.sh crashtest.z64 || exit 1; [ $# -gt 0 ] || set -- {1..16}

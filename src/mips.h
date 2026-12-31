@@ -52,5 +52,6 @@ static void li(int r, u32 v) {
 static u32 inv(u32 b) {
     switch (b >> 26) { case 4: case 5: case 6: case 7: return b ^ 1u << 26; default: return b ^ 1 << 16; }
 }
-static void patch(u32 *at, u32 *to) { *at = (*at & 0xffff0000) | ((to - at - 1) & 0xffff); }
+static u32 *last_label;        // the last place in the code that a branch leads to
+static void patch(u32 *at, u32 *to) { last_label = to; *at = (*at & 0xffff0000) | ((to - at - 1) & 0xffff); }
 

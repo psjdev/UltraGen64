@@ -131,7 +131,7 @@ static u32 z80_area_r(u32 a) {
 void z80_area_w(u32 a, u32 v) {
     if (!md.z80_bus) return; if (!(a & 0x4000)) { cpu68k.cycles--; a &= 0x1fff; POKE(a, v); return; }      // it stands still: programs and samples are put there
     cpu68k.cycles--; z80_sync(now_mclk()); a &= 0x7fff;
-    if (a < 0x6000) fm_write(now_mclk(), a & 3, v);
+    if (a < 0x6000) fm_write(now_mclk(), a & 3, v & 0xff);
     else if (a < 0x6100) set_bank(v);
     else if (a >= 0x7f00) { if (a & 0x10) psg_write(now_mclk(), v); else vdp_write(a & 0x1f, v * 0x101); }
 }
@@ -206,7 +206,7 @@ void bus_w8(u32 a, u32 v) {
     if ((a & 0xffff00) == 0xa11100) { if (!(a & 1)) { z80_sync(now_mclk()); md.z80_bus = v & 1; } return; }
     if ((a & 0xffff00) == 0xa11200) {
         if (a & 1) return;
-        z80_sync(now_mclk()); int r = !(v & 1); if (r && !md.z80_reset) { z80_reset(); fm_write(now_mclk(), -1, 0); } md.z80_reset = r; return;
+        z80_sync(now_mclk()); int r = !(v & 1); if (r && !md.z80_reset) { z80_reset(); fm_reset(now_mclk()); } md.z80_reset = r; return;
     }
     if (a == 0xa130f1) { if (md.sram) sram_show(v & 1); } else if (a > 0xa130f1 && a < 0xa13100 && a & 1) { mdcart_banks(a, v); bank_point(); if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; } }
     else copy_w8(a, v);
@@ -227,7 +227,7 @@ void bus_irq_ack(int l) { if (vdp.vint && vdp.reg[1] & 0x20) vdp.vint = 0; else 
 
 // ---- the Z80's side ----
 #ifdef N64
-_Static_assert(__builtin_offsetof(md_t, z80_bank) == 100, "MD_BANK in z80_entry.S");
+_Static_assert(__builtin_offsetof(md_t, z80_bank) == 100 && __builtin_offsetof(md_t, z80_t) == 88, "MD_BANK and MD_ZT in z80_entry.S");
 #endif
 u32 z80_read_ext(u32 a) {
     if (a >= 0x8000) { z80_bus_wait(); bank_point(); u32 p = md.z80_bank | (a & 0x7fff); return p < 0xe00000 ? bus_r8(p) : 0xff; }

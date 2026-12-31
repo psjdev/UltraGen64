@@ -84,6 +84,9 @@ static __attribute__((noinline)) int colors(u32 v, int n) {
     vdp.addr = a; vdp.pending = 0; return 1;
 }
 // Words for the scroll memory, n of them, in the same way
+// (from vsram_put in jit_entry.S: a change at `first` that the chip gets to by `late`, for a line that isn't noted yet)
+int note_vs(u32 first, u32 late) { int l = line_at(late + S_VS); return (s32)(first + S_VS) >= (l - 1) * MCLK_LINE && note_lines(l); }
+_Static_assert(__builtin_offsetof(vdp_t, vsram) == 160 && __builtin_offsetof(vdp_t, line_done) == 264 && S_VS == 894, "vsram_put in jit_entry.S has these");
 static __attribute__((noinline)) int scroll(u32 v, int n) {
     u32 a = vdp.addr, inc = R(15); if (n == 1) v <<= 16;
     if (in_display) {
@@ -185,11 +188,18 @@ __attribute__((noinline)) int fast_bus(u32 *x, int bit) {
     if ((md.z80_bus || md.z80_reset) && (s32)(t - md.z80_t) > 0) md.z80_t = t;
     md.z80_bus = x[1] >> bit & 1; return 1;
 }
+// The place of the beam (C00008 to C0000F): some games ask on every line, in a wait or for an effect
+static inline __attribute__((always_inline)) int beam_read(u32 *x, int sign) {
+    if ((x[0] & 0xf8) != 8 || R(0) & 2) return 0;      // (or it stands still)
+    u32 v = hv_at(clocks_now()); v = x[0] & 1 ? v & 0xff : v >> 8; x[1] = sign ? (u32)(s8)v : v; return 1;
+}
+int fast_vlb(u32 *x) { return beam_read(x, 1); }
+int fast_vlbu(u32 *x) { return beam_read(x, 0); }
 // The controllers, as pad_r() and io_w() in md.c have them, but for four on an adapter: some games ask for them all the time.
 static inline __attribute__((always_inline)) u32 pad_time(void) { return md.frames * (u32)(LINES * MCLK_LINE) + TO_MCLK(md.slice_end - md.held - cpu68k.cycles); }
 #define PAD_PORT(a) (((a) >> 1 & 0x7fff) - 1)       // 0, 1: a pad's lines
 static inline __attribute__((always_inline)) int pad_read(u32 *x, int sign) {
-    u32 p = PAD_PORT(x[0]), ctrl, data, v = 0x7f; if (p > 1) return bus_asked(x, sign); if (md.tap || md.pad_low[p]) return 0;
+    u32 p = PAD_PORT(x[0]), ctrl, data, v = 0x7f; if (p > 1) return bus_asked(x, sign); if (TAP_ON || md.pad_low[p]) return 0;
     ctrl = md.pad_ctrl[p]; data = md.pad_data[p];
     if (p < md.npads) {
         u32 b = ~md.pad[p]; int n = md.pad_th[p] >> 1; if (n && (md.three || pad_time() - md.pad_t[p] > 90000)) n = 0;
@@ -201,7 +211,7 @@ static inline __attribute__((always_inline)) int pad_read(u32 *x, int sign) {
 int fast_plb(u32 *x) { return pad_read(x, 1); }
 int fast_plbu(u32 *x) { return pad_read(x, 0); }
 int fast_psb(u32 *x) {
-    u32 p = PAD_PORT(x[0]), v = x[1] & 0xff, ctrl, n, th; if (p > 1) return fast_bus(x, 0); if (md.tap) return 0;
+    u32 p = PAD_PORT(x[0]), v = x[1] & 0xff, ctrl, n, th; if (p > 1) return fast_bus(x, 0); if (md.tap && (TAP_ON || v & 0x20)) return 0;
     md.pad_data[p] = v; ctrl = md.pad_ctrl[p]; th = ((v & ctrl) | ~ctrl) >> 6 & 1; n = md.pad_th[p];
     if ((n ^ th) & 1 || n > 1) {
         u32 t = pad_time(); if (t - md.pad_t[p] > 90000) n &= 1;

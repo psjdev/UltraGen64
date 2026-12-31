@@ -465,20 +465,9 @@ int jit_row_c(u32 d) {
     cpu68k.cycles += all; *from += words * 2; return 1;
 }
 #endif
-// The line counter has eight bits and goes back once on the way down, so that it ends with 255: in America behind line 234 by
-// 6, in Europe behind 258 (266 in the high picture) by 57.
-#define HV_LAST (LINES == 262 ? 234 : R(1) & 8 ? 266 : 258)
-#define HV_BACK (LINES == 262 ? 6 : 57)
-static inline __attribute__((always_inline)) u32 hv_now(void) {
-    u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
-    u32 h = H40 ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
-    if (H40) { if (h > 0xb6) h += 0xe4 - 0xb7; } else if (h > 0x93) h += 0xe9 - 0x94;
-    if (l > HV_LAST) l -= HV_BACK;
-    return (l & 0xff) << 8 | (h & 0xff);
-}
 static u32 hv_held;
-static __attribute__((noinline, section(".text.asks"))) void reg0_changed(u32 old, u32 v) { if (v & ~old & 2) hv_held = hv_now(); if ((old ^ v) & 0x10) irq_changed(); }      // bit 1: the counters stand still
-static u32 hv(void) { return R(0) & 2 ? hv_held : hv_now(); }
+static __attribute__((noinline, section(".text.asks"))) void reg0_changed(u32 old, u32 v) { if (v & ~old & 2) hv_held = hv_at(now_mclk()); if ((old ^ v) & 0x10) irq_changed(); }      // bit 1: the counters stand still
+static u32 hv(void) { return R(0) & 2 ? hv_held : hv_at(now_mclk()); }
 static __attribute__((cold, noinline)) u32 ask_marks(u32 want) {
     V->marks_asked |= want; if (in_display) { sprites_before(); marks(V->spr_done, want); }
     return V->marks & want;
@@ -488,7 +477,7 @@ static __attribute__((noinline, section(".text.asks"))) u32 ask(void) { u32 want
 // by itself, and Mortal Kombat II asks after each of thousands. (In translated code compile() sees to that.)
 static __attribute__((noinline, section(".text.asks"))) int full_loop(u32 pc) {
     u32 n = 0, op = md_code(pc); if ((op & 0xfff8) == 0x800 && (md_code(pc + 2) & 31) == 8) n = 4;             // move status,Dn; btst #8,Dn
-    else if (((md_code(pc - 6) & 0xfff8) != 0x828 || md_code(pc - 4) & 7) && (md_code(pc - 8) != 0x839 || md_code(pc - 6) & 7)) return 0;       // btst #0,status
+    else if (((md_code(pc - 6) & 0xfff8) != 0x828 || md_code(pc - 4) & 7) && (md_code(pc - 8) != 0x839 || md_code(pc - 6) & 7) && ((md_code(pc - 4) & 0xfff8) != 0x810 || md_code(pc - 2) & 7)) return 0;       // btst #0,status
     op = md_code(pc + n); s32 to = (s32)n + 2 + (s8)op; return op >> 8 == 0x66 && to < 0 && to >= -8;          // bne back
 }
 static __attribute__((noinline, section(".text.asks"))) u32 queue_full(u32 s) { return s ^ (full_loop(cpu68k.pc & 0xffffff) ? 0x200 : 0x300); }

@@ -116,6 +116,7 @@ typedef struct {
 extern md_t md;
 
 enum { TAP_NONE, TAP_SEGA, TAP_EA, TAP_ASK };     // TAP_ASK: more than two pads, and the game hasn't said yet which adapter it knows
+#define TAP_ON ((u8)(md.tap - 1) < 2)     // one is there
 #define TAP_SURE 3         // md.tap_try: a pad has been read through it, or the cartridge has sockets of its own
 void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
 void md_reset(void);
@@ -164,7 +165,7 @@ typedef struct { u32 *edge, *word; int nedge, nword; u32 start; } snd_lists_t; e
 #define SND_END 0x7fff0000u
 void snd_expand(int n);
 void snd_reset(void);
-void fm_write(u32 t, int port, u32 v);
+void fm_write(u32 t, int port, u32 v), fm_reset(u32 t);    // (v: a byte)
 u32  fm_status(u32 t), fm_status_68k(u32 t), fm_echo(void);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples

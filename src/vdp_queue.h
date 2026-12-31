@@ -37,3 +37,14 @@ static inline __attribute__((always_inline)) void queue_put(int wide, int vram) 
     while (x >= s[k]) k++;
     k += vram; queue[queue_at] = queue_line + s[k]; queue_slot = k; queue_at = (queue_at + 1) & 3;
 }
+// The line counter has eight bits and goes back once on the way down, so that it ends with 255: in America behind line 234 by
+// 6, in Europe behind 258 (266 in the high picture) by 57.
+#define HV_LAST (LINES == 262 ? 234 : vdp.reg[1] & 8 ? 266 : 258)
+#define HV_BACK (LINES == 262 ? 6 : 57)
+static inline __attribute__((always_inline)) u32 hv_at(u32 t) {
+    u32 l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
+    int wide = vdp.reg[12] & 1; u32 h = wide ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
+    if (wide) { if (h > 0xb6) h += 0xe4 - 0xb7; } else if (h > 0x93) h += 0xe9 - 0x94;
+    if (l > HV_LAST) l -= HV_BACK;
+    return (l & 0xff) << 8 | (h & 0xff);
+}

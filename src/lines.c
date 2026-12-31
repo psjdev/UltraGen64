@@ -5,6 +5,8 @@
 #define C (&cpu68k)
 _Static_assert(__builtin_offsetof(vdp_t, vint) == 245 && __builtin_offsetof(vdp_t, hint) == 246 && __builtin_offsetof(vdp_t, hc) == 248 && __builtin_offsetof(vdp_t, hc_line) == 252
     && __builtin_offsetof(md_t, slice_end) == 72 && __builtin_offsetof(md_t, held) == 76 && __builtin_offsetof(md_t, per_clk) == 80 && __builtin_offsetof(md_t, irq_late) == 120, "jit_line has these");
+_Static_assert(__builtin_offsetof(vdp_t, odd) == 244 && __builtin_offsetof(vdp_t, dma_end) == 256 && __builtin_offsetof(vdp_t, marked) == 596 && __builtin_offsetof(vdp_t, marks) == 600
+    && __builtin_offsetof(md_t, lines) == 68 && __builtin_offsetof(md_t, pal_tv) == 168 && __builtin_offsetof(frame_t, height) == 3940 && X_COUNT == 2690 && X_BLANK == 2905 && X_BLANK_END == 100, "vdp_stat has these");
 extern void jit_lines(void *code, int last, u32 blank);
 #define IRQ() (vdp.vint && vdp.reg[1] & 0x20 ? 6 : vdp.hint && vdp.reg[0] & 0x10 ? 4 : 0)
 void md_lines(int h, u32 vb) {

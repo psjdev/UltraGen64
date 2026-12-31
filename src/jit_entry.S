@@ -78,6 +78,13 @@
 #define VDP_ADDR  240
 #define VDP_FILL  260
 #define VDP_VINT  245
+#define VDP_ODD   244
+#define VDP_DMA_END 256
+#define VDP_MARKED 596
+#define VDP_MARKS 600
+#define FRAME_HEIGHT 3940
+#define MD_LINES  68
+#define MD_PAL    168
 #define VDP_HINT  246
 #define VDP_HC    248
 #define VDP_LINE  252
@@ -101,26 +108,27 @@ jit_x:
     .space 64
 
     .section .text.jit_entry, "ax", @progbits
-    .macro SAVE68
+# The 68000's registers into the frame and back: one copy for everything that goes to C. save_all and save_t return to ra, load_all and
+# load_t too, with which they also go on elsewhere. Only ra and what is loaded change. (D0 to D7 are in registers that C keeps: _t is
+# all but those.)
+save_all:
     sw s0, R(0)(sp);  sw s1, R(1)(sp);  sw s2, R(2)(sp);  sw s3, R(3)(sp)
     sw s4, R(4)(sp);  sw s5, R(5)(sp);  sw s6, R(6)(sp);  sw s7, R(7)(sp)
-    .endm
-    .macro SAVET
+save_t:
     sw t0, R(8)(sp);  sw t1, R(9)(sp);  sw t2, R(10)(sp); sw t3, R(11)(sp)
     sw t4, R(12)(sp); sw t5, R(13)(sp); sw t6, R(14)(sp); sw t7, R(15)(sp)
     sw t8, FN(sp); sw t9, FZ(sp); sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp)
+    jr ra
     sw fp, CYC(sp)
-    .endm
-    .macro LOAD68
+load_all:
     lw s0, R(0)(sp);  lw s1, R(1)(sp);  lw s2, R(2)(sp);  lw s3, R(3)(sp)
     lw s4, R(4)(sp);  lw s5, R(5)(sp);  lw s6, R(6)(sp);  lw s7, R(7)(sp)
-    .endm
-    .macro LOADT
+load_t:
     lw t0, R(8)(sp);  lw t1, R(9)(sp);  lw t2, R(10)(sp); lw t3, R(11)(sp)
     lw t4, R(12)(sp); lw t5, R(13)(sp); lw t6, R(14)(sp); lw t7, R(15)(sp)
     lw t8, FN(sp); lw t9, FZ(sp); lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp)
+    jr ra
     lw fp, CYC(sp)
-    .endm
 
 # void jit_enter(void *code), void jit_lines(void *code, int last, u32 blank): with jit_line for line interrupts
     .globl jit_enter, jit_lines
@@ -135,55 +143,76 @@ jit_lines:
     sw sp, X_CSP(v1)
     sw a1, X_LINES(v1)
     sw a2, X_BLANK(v1)
+    move ra, a0
+    b load_all
     move sp, v1
-    move v0, a0
-    LOAD68
-    LOADT
-    jr v0
-    nop
 
 # leave with the 68000 pc in at
     .globl jit_leave
 jit_leave:
     lw v0, X_LINES(sp)
-    beqz v0, jit_leave_nopc
+    bnez v0, 8f
     sw AT, PC(sp)
-    j jit_line
-    nop
     .globl jit_leave_nopc
 jit_leave_nopc:
-    SAVE68
-    SAVET
+    jal save_all
+    nop
+left:                           # all of it is in the frame
     lw sp, X_CSP(sp)
     ld s0, 0(sp);  ld s1, 8(sp);  ld s2, 16(sp); ld s3, 24(sp)
     ld s4, 32(sp); ld s5, 40(sp); ld s6, 48(sp); ld s7, 56(sp)
     ld fp, 64(sp); ld ra, 72(sp); ld gp, 80(sp)
     jr ra
     addiu sp, sp, 96
+8:  j jit_line                      # (too far for a branch, in some orders of src/hot.txt)
+    nop
 
 # too few clocks for a whole stretch: its first instruction alone, or if there are none left at all, out
     .globl jit_short
-jit_short:
-    bgtz fp, jit_link
+jit_short:                          # from jit_trap: too few clocks for what begins at ra. at: the word in front of it
+    srl v0, AT, 26
+    addiu v0, v0, -10
+    sltiu v1, v0, 5             # an instruction that holds the 68000's address?
+    beqz v1, 2f
+    srl v1, AT, 21
+    andi v1, v1, 31
+    sll v1, v1, 17
+    andi AT, AT, 0xffff
+    sll AT, AT, 1
+    or AT, AT, v1
+    xori v1, v0, 4
+    beqz v1, 3f
+    sll v0, v0, 22
+    or AT, AT, v0
+    b 2f
+    ori AT, AT, 1
+3:  lui v0, 0xffc0              # (work RAM as FFxxxx, with FF on top)
+    or AT, AT, v0
+    ori AT, AT, 1
+2:  bgtz fp, 1f
     nop
-    lw AT, 0(ra)
     b jit_leave
     xori AT, AT, 1
+1:  move v0, ra
+    jal save_t
+    move a0, AT
+    jal jit_do_short
+    move a1, v0
+    b load_t
+    move ra, v0
 
 # an exit that isn't linked yet; ra tells which
     .globl jit_link
 jit_link:
-    SAVET
     addiu a0, ra, -8
+    jal save_t
+    nop
     jal jit_do_link
     nop
-    beqz v0, 1f
-    nop
-    LOADT
-    jr v0
-    nop
-1:  LOADT
-    j jit_leave_nopc
+    bnez v0, load_t
+    move ra, v0
+    la ra, jit_leave_nopc
+    b load_t
     nop
 
 # jump to the 68000 address in at
@@ -203,48 +232,54 @@ jit_jump:
     lw v0, %lo(jit_table+4)(v1)
     jr v0
     nop
-1:  sw AT, PC(sp)
-    SAVET
+1:  jal save_t
+    sw AT, PC(sp)
     jal jit_lookup
     move a0, AT
-    LOADT
-    jr v0
-    nop
+    b load_t
+    move ra, v0
 
 # one instruction by the interpreter; pc is already stored. Goes on in the block.
     .globl jit_interp
 jit_interp:
+    la v1, jit_interp_c
+with_all:                       # the C function v1, with at for it. Out: at = what it returns
     sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal jit_interp_c
+    jal save_all
+    move a0, AT
+    jalr v1
     nop
     lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    jr ra
-    nop
+    b load_all
+    move AT, v0
 
 # in front of a place that a waiting loop comes back to (wait.c), at = the place
     .globl jit_wait
-jit_wait:
-    sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal jit_wait_c
-    move a0, AT
-    lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    bnez v0, jit_leave_nopc
-    nop
+jit_wait:                           # at: the 68000's pc
+    srl v1, AT, 1
+    andi v1, v1, 31
+    lui v0, %hi(jit_quiet)
+    addu v1, v1, v0
+    lbu v0, %lo(jit_quiet)(v1)
+    beqz v0, 1f
+    addiu v0, v0, -1
     jr ra
+    sb v0, %lo(jit_quiet)(v1)
+1:  sw ra, X_RET(sp)
+    jal save_all
+    move a0, AT
+    jal jit_wait_c
+    nop
+    beqz v0, load_all
+    lw ra, X_RET(sp)
+    b left
     nop
 
 # As the clocks run out, or an interrupt may come in again: the next line interrupt, without leaving, as md_lines() in
 # lines.c would do it. Whatever is not just that goes there. at = the 68000's pc, also stored; v0 = X_LINES
     .section .text.jit_line, "ax", @progbits
     .weak vdp                # (the tests of the translator alone have none)
+    .weak z_trap
     .globl jit_line
 jit_line:
     lui v1, %hi(md)
@@ -435,26 +470,22 @@ jit_setsr_c:
     lbu v0, SUPER(sp)
     beqz v0, jit_user
     sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal m68k_set_sr
+    jal save_all
     move a0, AT
+    jal m68k_set_sr
+    nop
     lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    jr ra
+    j load_all
     li v1, 1
 # not allowed in user mode: ra = where it was called from
     .globl jit_user
 jit_user:
-    SAVE68
-    SAVET
-    move a0, ra
-    jal jit_user_c
+    move v0, ra
+    jal save_all
     nop
-    LOAD68
-    LOADT
-    j jit_leave_nopc
+    jal jit_user_c
+    move a0, v0
+    j left
     nop
     .globl jit_setccr
 jit_setccr:
@@ -589,14 +620,11 @@ jit_divs:
     jr ra
     li v0, 0
 jit_div0:                           # at = the next instruction
+    jal save_all
     sw AT, PC(sp)
-    SAVE68
-    SAVET
     jal jit_div0_c
     nop
-    LOAD68
-    LOADT
-    j jit_leave_nopc
+    j left
     nop
     .section .text.jit_sr, "ax", @progbits
 # RTE, at = its address
@@ -642,119 +670,256 @@ jit_rte:
     .globl jit_bulk
     .weak jit_bulk_c
 jit_bulk:
-    sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal jit_bulk_c
-    move a0, AT
-    lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    jr ra
-    nop
+    lui v1, %hi(jit_bulk_c)
+    j with_all
+    addiu v1, v1, %lo(jit_bulk_c)
 
 # a row of moves to the video chip: at = which (jit.c, row_of). Out: at = 1 if they are done
     .globl jit_row
     .weak jit_row_c
 jit_row:
-    sw ra, X_RET(sp)
-    SAVE68
-    SAVET
-    jal jit_row_c
-    move a0, AT
-    lw ra, X_RET(sp)
-    LOAD68
-    LOADT
-    jr ra
-    move AT, v0
+    lui v1, %hi(jit_row_c)
+    j with_all
+    addiu v1, v1, %lo(jit_row_c)
 
 # the end of a turn of a loop that waits for a chip: at = the chip's address, v0 = clocks a turn, v1 = bits it looks at
     .section .text.jit_idle, "ax", @progbits
     .globl jit_idle
 jit_idle:
     sw ra, X_RET(sp)
-    SAVET
+    jal save_t
     move a0, v0
     move a1, AT
     jal jit_idle_c
     move a2, v1
+    j load_t
     lw ra, X_RET(sp)
-    LOADT
-    jr ra
-    nop
 
     .section .text.jit_slow, "ax", @progbits
-# A place that once met a chip may later work on the 68000's memory (an unpacker used for both): that goes first.
-# In: at, v0, v1 are saved, at = the address. \odd: bits that must be 0, \last: the most the low half may be.
-    .macro TRY_RAM odd, last, ld, st
-    srl v0, AT, 21
-    andi v0, v0, 7
-    li v1, 7
-    bne v0, v1, 1f
-    andi v1, AT, \odd
-    bnez v1, 1f
-    andi AT, AT, 0xffff
-    .if \last != 0xffff
-    li v1, \last
-    sltu v1, v1, AT
-    bnez v1, 1f
-    .endif
-    lui v0, %hi(jit_ram)
-    lw v0, %lo(jit_ram)(v0)
-    addu v0, v0, AT
-    .ifnc \ld,
-    \ld
-    sw v1, X_VAL(sp)
-    .else
-    lw v1, X_VAL(sp)
-    \st
-    .endif
-    lw AT, X_AT(sp); lw v0, X_V0(sp)
-    jr ra
-    lw v1, X_V1(sp)
-1:
-    .endm
-
-# slow reads and writes: address in X_ADDR, value in X_VAL. All registers live on.
-    .macro SLOW name, fn, odd, last, ld, st
-    .globl \name
-\name:
-    sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
-    lw AT, X_ADDR(sp)
-    TRY_RAM \odd, \last, "\ld", "\st"
-    lui AT, %hi(\fn)
-    b slow
-    addiu AT, AT, %lo(\fn)
-    .endm
-slow:
+# Slow reads and writes: address in X_ADDR, value in X_VAL. All registers live on.
+# A place that once met a chip may later work on the 68000's memory (an unpacker used for both): that is looked at first, but for words and
+# long words written, where it's the video chip most of the time.
+    .macro IN                       # what the ways through C need free: a0 and ra too
     sw ra, X_RET(sp)
     sw a0, X_A0(sp)
+    .endm
+# The usual case, a byte (ram_b) or a word (ram_h) in the 68000's memory, needs no more than AT, v0, v1 and ra. Out: v0 = the place, or 0
+# with at = the address and v1 = bits 16 to 23 of it.
+    .macro RAM fn                   # goes on at 1 if it is something else, ready for the ways through C
+    sw ra, X_RET(sp)
+    jal \fn
+    sw AT, X_AT(sp)
+    beqz v0, 1f
+    sw a0, X_A0(sp)
+    .endm
+ram_h:
+    sw v1, X_V1(sp)
+    lw AT, X_ADDR(sp)
+    andi v1, AT, 1
+    beqz v1, 1f
+    sw v0, X_V0(sp)
+    jr ra
+    move v0, zero
+ram_b:
+    sw v1, X_V1(sp)
+    lw AT, X_ADDR(sp)
+    sw v0, X_V0(sp)
+1:  srl v1, AT, 16
+    andi v1, v1, 0xff
+    sltiu v0, v1, 0xe0
+    bnez v0, 2f
+    lui v0, %hi(jit_ram)
+    lw v0, %lo(jit_ram)(v0)
+    andi AT, AT, 0xffff
+    jr ra
+    addu v0, v0, AT
+2:  jr ra
+    move v0, zero
+ram_in:                             # a0: how many bytes less one. Out: v0 = the place in memory, or 0; at = the address
+    sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
+    lw AT, X_ADDR(sp)
+ram_at:
+    srl v0, AT, 21
+    andi v0, v0, 7
+    xori v0, v0, 7
+    andi v1, a0, 1                  # even for all but bytes, ...
+    and v1, v1, AT
+    or v0, v0, v1
+    andi AT, AT, 0xffff
+    addu v1, AT, a0                 # ... and not over the end
+    srl v1, v1, 16
+    or v0, v0, v1
+    bnez v0, 1f
+    lui v0, %hi(jit_ram)
+    lw v0, %lo(jit_ram)(v0)
+    jr ra
+    addu v0, v0, AT
+1:  lw AT, X_ADDR(sp)
+    jr ra
+    move v0, zero
 slow_in:
-    SAVET
+    jal save_t
     lw a0, X_ADDR(sp)
     jalr AT
     lw a1, X_VAL(sp)
     sw v0, X_VAL(sp)
+back_t:                             # to where it came from
     lw ra, X_RET(sp)
-    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp); lw a0, X_A0(sp)
-    LOADT
+    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
+    j load_t
+    lw a0, X_A0(sp)
+fast_out:                           # done by fast.c
+    b fast_done
+    lw fp, CYC(sp)
+fast_val:
+    sw v1, X_VAL(sp)
+fast_done:
+    lw ra, X_RET(sp)
+fast_ra:
+    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
+    lw a0, X_A0(sp)
+    .macro SLOW name, fn, ld
+    .globl \name
+\name:
+    RAM ram_h
+    b fast_val
+    \ld
+1:  jal vdp_stat
     nop
-    SLOW jit_s_lh,  jit_c_lh, 1, 0xffff, "lh $3, 0($2)"
-    SLOW jit_s_lhu, bus_r16, 1, 0xffff, "lhu $3, 0($2)"
-    SLOW jit_s_lw,  jit_c_lw, 1, 0xfffc, "ulw $3, 0($2)"
+    bgtz v0, fast_done
+    sw v0, X_VAL(sp)
+    lui AT, %hi(\fn)
+    b slow_in
+    addiu AT, AT, %lo(\fn)
+    .endm
+    SLOW jit_s_lh,  jit_c_lh, "lh $3, 0($2)"
+    SLOW jit_s_lhu, bus_r16,  "lhu $3, 0($2)"
+    .globl jit_s_lw
+jit_s_lw:
+    IN
+    jal ram_in
+    li a0, 3
+    bnez v0, 1f
+    lui AT, %hi(jit_c_lw)
+    b slow_in
+    addiu AT, AT, %lo(jit_c_lw)
+1:  ulw v1, 0(v0)
+    b fast_done
+    sw v1, X_VAL(sp)
 
+# The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes v0, v1, a0, ra. Games
+# that write to the chip word by word ask whether its queue is full before each of them.
+    .section .text.vdp_stat, "ax", @progbits
+    .weak frame, vdp_stat       # (tests/t_jit.c has other things at that address)
+vdp_stat:
+    lui v0, 0xff
+    ori v0, v0, 0x1c
+    and v0, v0, AT
+    lui v1, 0xc0
+    ori v1, v1, 4
+    bne v0, v1, 9f
+    lui v1, %hi(md)
+    addiu v1, v1, %lo(md)
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp)
+    lw v0, MD_END(v1)
+    lw a0, MD_HELD(v1)
+    lw t8, MD_CLKS(v1)
+    subu v0, v0, a0
+    subu v0, v0, fp
+    multu v0, t8
+    lui a0, %hi(vdp)
+    addiu a0, a0, %lo(vdp)
+    li a3, 3420
+    mflo v0
+    srl v0, v0, 10                  # now, in master clocks
+    sll a1, t8, 1                   # (the time of 12 clocks: 12 * clk >> 10)
+    divu zero, v0, a3
+    addu a1, a1, t8
+    srl a1, a1, 8
+    lw a2, %gp_rel(queue_end)(gp)   # the interrupt of the first line below the picture has come, or does before this instruction ends
+    subu a2, a2, v0
+    addiu a2, a2, -1
+    sltu a2, a2, a1
+    lbu a1, VDP_VINT(a0)
+    lbu t8, MD_PAL(v1)
+    sltu a1, zero, a1
+    or a2, a2, a1
+    sll a2, a2, 7
+    or a2, a2, t8
+    ori a2, a2, 0x3600
+    lw t8, VDP_DMA_END(a0)
+    lbu a1, VDP_ODD(a0)
+    sltu t8, v0, t8
+    sll t8, t8, 1
+    or a2, a2, t8
+    sltu a1, zero, a1
+    sll a1, a1, 4
+    or a2, a2, a1
+    mfhi a1
+    mflo t8
+    slti a3, a1, 2690
+    xori a3, a3, 1
+    addu t8, t8, a3                 # the line
+    addiu a1, a1, -100              # the horizontal blank
+    sltiu a1, a1, 2905 - 100
+    xori a1, a1, 1
+    sll a1, a1, 2
+    or a2, a2, a1
+    lbu a1, VDP_REG1(a0)
+    andi a1, a1, 0x40
+    beqz a1, 1f                     # off, or below the picture
+    lw a3, %gp_rel(frame)(gp)
+    lw a3, FRAME_HEIGHT(a3)
+    slt a3, t8, a3
+    bnez a3, 2f
+    lw a1, MD_LINES(v1)
+    addiu a1, a1, -1
+    slt a1, t8, a1
+    beqz a1, 2f
+    nop
+1:  ori a2, a2, 8
+2:  sb zero, VDP_MARKS(a0)
+    lw a1, %gp_rel(in_display)(gp)
+    beqz a1, 4f
+    sb zero, VDP_ADDR+3(a0)
+    sw t8, VDP_MARKED(a0)
+    lui a1, %hi(queue)              # does a word wait, are there four?
+    addiu a1, a1, %lo(queue)
+    lw t8, %gp_rel(queue_at)(gp)
+    addiu a3, t8, 3
+    andi a3, a3, 3
+    sll a3, a3, 2
+    addu a3, a3, a1
+    lw a3, 0(a3)
+    sltu a3, v0, a3
+    beqz a3, 4f
+    sll t8, t8, 2
+    addu a1, a1, t8
+    lw a1, 0(a1)
+    sltu a1, v0, a1
+    sll a1, a1, 8
+    ori a1, a1, 0x200
+    xor a2, a2, a1
+4:  move v0, a2
+    lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp)
+    jr ra
+    lw t8, FN(sp)
+9:  jr ra
+    li v0, -1
+
+    .section .text.jit_slow, "ax", @progbits
 # writes to the video chip's data port, and the long ones to its command port, first try fast.c, which leaves the
 # 68000's registers alone
-    .macro FAST_IN last, st
+    .macro VDP_IN no
+    IN
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
     lw AT, X_ADDR(sp)
-    TRY_RAM 1, \last, "", "\st"
-    sw a0, X_A0(sp)
+    lui v1, 0x30
     sll v0, AT, 8
     srl v0, v0, 10
-    lui v1, 0x30
-    sw ra, X_RET(sp)
+    bne v0, v1, \no
+    sw fp, CYC(sp)
     .endm
     .macro FOR_VRAM no              # (colours and the like don't push anything out of the cache for vram_put)
     lui AT, %hi(vdp+VDP_ADDR)
@@ -762,75 +927,280 @@ slow_in:
     andi v1, v1, 0x0f00
     xori v1, v1, 0x0100
     bnez v1, \no
-    nop
     .endm
     .globl jit_s_sh, jit_s_sw
 jit_s_sh:
-    FAST_IN 0xffff, "sh $3, 0($2)"
+    VDP_IN 9f
+    FOR_VRAM 1f
     lhu a0, X_VAL+2(sp)
-    bne v0, v1, 9f
-    sw fp, CYC(sp)
-    FOR_VRAM last_half
     jal vram_put
     nop
-    bnez v0, fast_done
+    bnez v0, fast_ra
     lw ra, X_RET(sp)
 last_half:
     lhu a0, X_VAL+2(sp)
     jal fast_w
     sw fp, CYC(sp)
-fast_out:
-    beqz v0, 8f
-    lw fp, CYC(sp)
-    lw ra, X_RET(sp)
-fast_done:
-    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
-    jr ra
-    lw a0, X_A0(sp)
-8:  j jit_sh_cart
-    nop
-9:  addiu v0, v0, -1                # the command port
-    bne v0, v1, 8b
-    nop
-    jal fast_ctl
-    nop
-    bnez v0, fast_out
+7:  bnez v0, fast_out
     lui AT, %hi(jit_c_sh)
     b slow_in
     addiu AT, AT, %lo(jit_c_sh)
+1:  xori v1, v1, 0x0400             # the vertical scrolling?
+    bnez v1, last_half
+    sll a0, a0, 16
+    jal vsram_put
+    move v1, zero
+    bnez v0, fast_ra
+    lw ra, X_RET(sp)
+    b last_half
+    nop
+9:  addiu v0, v0, -1                # the command port
+    bne v0, v1, 1f
+    nop
+    jal fast_ctl
+    lhu a0, X_VAL+2(sp)
+    b 7b
+    nop
+1:  jal ram_at
+    li a0, 1
+    bnez v0, 2f
+    lw v1, X_VAL(sp)
+    j jit_sh_cart                   # (a branch only gets 128 KB far)
+    nop
+2:  b fast_done
+    sh v1, 0(v0)
 jit_s_sw:
-    FAST_IN 0xfffc, "usw $3, 0($2)"
+    VDP_IN 8f
     lw a0, X_VAL(sp)
-    bne v0, v1, 8f
-    sw fp, CYC(sp)
-    FOR_VRAM 7f
+    FOR_VRAM 6f
+    nop
     jal vram_put
     srl a0, a0, 16
     beqz v0, 7f
     nop
     jal vram_put                    # (the other half is as a write of its own)
     lhu a0, X_VAL+2(sp)
-    bnez v0, fast_done
+    bnez v0, fast_ra
     lw ra, X_RET(sp)
     b last_half
     nop
+6:  xori v1, v1, 0x0400
+    bnez v1, 7f
+    nop
+    jal vsram_put
+    li v1, 1
+    bnez v0, fast_ra
+    lw ra, X_RET(sp)
 7:  lw a0, X_VAL(sp)
     jal fast_l
     sw fp, CYC(sp)
-    beqz v0, 9f
-    lw fp, CYC(sp)
-    b fast_out
-    nop
-8:  addiu v0, v0, -1
-    bne v0, v1, 9f
-    nop
-    jal fast_cmd
-    nop
-    bnez v0, fast_out
+5:  bnez v0, fast_out
     nop
 9:  lui AT, %hi(jit_c_sw)
     b slow_in
     addiu AT, AT, %lo(jit_c_sw)
+8:  addiu v0, v0, -1
+    bne v0, v1, 1f
+    nop
+    jal fast_cmd
+    lw a0, X_VAL(sp)
+    b 5b
+    nop
+1:  jal ram_at
+    li a0, 3
+    beqz v0, 9b
+    lw v1, X_VAL(sp)
+    usw v1, 0(v0)
+    b fast_done
+    nop
+
+    .section .text.vsram_put, "ax", @progbits
+# into the vertical scrolling, as scroll() in fast.c does it: games that bend the picture come here on every line. a0: the word in the
+# upper half, and with v1 = 1 a second one below. Only where the 68000 needn't wait. v0 = 0: nothing is done. Changes AT v0 v1 a0 ra.
+    .weak note_vs, cols_new
+    .globl vsram_put
+vsram_put:
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lw v0, VDP_ADDR(AT)
+    sw v1, 20(sp)
+    sw ra, 24(sp)
+    lbu v1, VDP_FILL(AT)
+    srl ra, v0, 8
+    andi ra, ra, 15
+    xori ra, ra, 5
+    or ra, ra, v1
+    bnez ra, 9f
+    srl v0, v0, 16
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp); sw t9, FZ(sp)
+    lw v1, %gp_rel(in_display)(gp)
+    beqz v1, 20f
+    move t9, zero
+    lui a1, %hi(md)
+    addiu a1, a1, %lo(md)
+    lw a2, MD_END(a1)
+    lw a3, MD_HELD(a1)
+    lw t8, MD_CLKS(a1)
+    subu a2, a2, a3
+    subu a2, a2, fp
+    multu a2, t8
+    lw t8, %gp_rel(queue_at)(gp)
+    lbu ra, VDP_REG1(AT)
+    lw v1, 20(sp)
+    andi ra, ra, 0x40
+    mflo a2
+    srl a2, a2, 10                  # now, in master clocks
+    beqz ra, 1f                     # (switched off: at once)
+    move a1, a2
+    lui t9, %hi(queue)
+    addiu t9, t9, %lo(queue)
+    addu ra, t8, v1                 # the place of the last word: free?
+    andi ra, ra, 3
+    sll ra, ra, 2
+    addu ra, t9, ra
+    lw ra, 0(ra)
+    addiu a1, a2, 30                # when the chip has it at the latest
+    sltu ra, a2, ra
+    bnez ra, 8f
+1:  lw ra, %gp_rel(queue_end)(gp)
+    sltu ra, a1, ra
+    beqz ra, 8f
+    srl a3, a0, 16
+2:  andi ra, v0, 0x7e               # does it change anything?
+    sltiu ra, ra, 80
+    beqz ra, 3f
+    andi ra, v0, 0x7e
+    addu ra, AT, ra
+    lhu ra, 160(ra)
+    xor ra, ra, a3
+    andi ra, ra, 0x7ff
+    bnez ra, 5f
+3:  lbu ra, 15(AT)
+    beqz v1, 6f
+    addu v0, v0, ra
+    move v1, zero
+    b 2b
+    andi a3, a0, 0xffff
+5:  lw ra, 264(AT)                  # yes: for a line that is noted up to the one before?
+    li v1, 3420
+    multu ra, v1
+    addiu v1, a1, 894
+    mflo ra
+    slt v1, v1, ra
+    bnez v1, 6f
+    nop
+    sw a0, 28(sp)
+    jal note_vs
+    move a0, a2
+    beqz v0, 8f
+    lui AT, %hi(vdp)
+    addiu AT, AT, %lo(vdp)
+    lw a0, 28(sp)
+6:  beqz t9, 20f
+    lhu v0, VDP_ADDR(AT)
+    addiu ra, t8, 3                 # queue_put() in vdp_queue.h
+    andi ra, ra, 3
+    sll ra, ra, 2
+    addu ra, t9, ra
+    lw a3, 0(ra)                    # behind the last one that waits, or now
+    lbu ra, 12(AT)
+    sltu v1, a3, a2
+    bnezl v1, 1f
+    move a3, a2
+1:  lw v1, %gp_rel(queue_wide)(gp)
+    andi ra, ra, 1
+    bne ra, v1, 7f
+    lw a1, %gp_rel(queue_slot)(gp)
+10: addiu a1, a1, 1                 # each word
+    lw v1, %gp_rel(queue_line)(gp)
+    subu a2, a3, v1
+    sltiu v1, a2, 3420
+    beqz v1, 13f
+    sll ra, ra, 6
+11: lui v1, %hi(queue_slots)
+    addiu v1, v1, %lo(queue_slots)
+    addu ra, ra, v1
+    sll v1, a1, 1
+    addu ra, ra, v1
+    lhu v1, 0(ra)
+    sltu a3, a2, v1
+    bnez a3, 12f
+    sll a3, t8, 2
+1:  lhu v1, 2(ra)
+    addiu a1, a1, 1
+    sltu a3, a2, v1
+    beqz a3, 1b
+    addiu ra, ra, 2
+    sll a3, t8, 2
+12: lw a2, %gp_rel(queue_line)(gp)
+    addu ra, t9, a3
+    addu a3, v1, a2
+    sw a3, 0(ra)
+    addiu t8, t8, 1
+    andi t8, t8, 3
+15: andi v1, v0, 0x7e               # and into the chip
+    sltiu ra, v1, 80
+    beqz ra, 4f
+    addu v1, AT, v1
+    srl ra, a0, 16
+    andi ra, ra, 0x7ff
+    lhu a2, 160(v1)
+    beq a2, ra, 4f
+    li a2, 1
+    sh ra, 160(v1)
+    sb a2, %gp_rel(cols_new)(gp)
+4:  lbu v1, 15(AT)
+    lw a2, 20(sp)
+    addu v0, v0, v1
+    beqz a2, 16f
+    sll a0, a0, 16
+    sw zero, 20(sp)
+    beqz t9, 15b
+    lbu ra, 12(AT)
+    b 10b
+    andi ra, ra, 1
+16: beqz t9, 17f
+    sh v0, VDP_ADDR(AT)
+    sw a1, %gp_rel(queue_slot)(gp)
+    sw t8, %gp_rel(queue_at)(gp)
+17: sb zero, VDP_ADDR+3(AT)
+    b 14f
+    li v0, 1
+20: b 15b
+    lhu v0, VDP_ADDR(AT)
+8:  move v0, zero
+14: lw ra, 24(sp)
+    lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp); lw t8, FN(sp)
+    jr ra
+    lw t9, FZ(sp)
+9:  lw ra, 24(sp)
+    jr ra
+    move v0, zero
+7:  sw ra, %gp_rel(queue_wide)(gp)
+    b 10b
+    li a1, -1
+13: srl v1, ra, 5                   # some lines later
+    addiu v1, v1, 16
+    lw a3, %gp_rel(queue_line)(gp)
+    addiu a2, a2, -2 * 3420
+1:  addiu a3, a3, 3420
+    subu a1, a1, v1
+    bgez a2, 1b
+    addiu a2, a2, -3420
+    sw a3, %gp_rel(queue_line)(gp)
+    addiu a2, a2, 2 * 3420
+    sll v1, a2, 6                   # SLOT_NEAR: x * 75 >> 14
+    sll a3, a2, 3
+    addu v1, v1, a3
+    addu v1, v1, a2
+    addu v1, v1, a2
+    addu v1, v1, a2
+    srl v1, v1, 14
+    slt a3, a1, v1
+    bnezl a3, 11b
+    move a1, v1
+    b 11b
+    nop
 
     .section .text.vram_put, "ax", @progbits        # (a place of its own: at the one of word(), which it does the work of)
 # the word a0 into the video memory, as word() and queue_put() do it (fast.c, vdp_queue.h), if nothing special is with it: the
@@ -988,45 +1358,73 @@ vram_go_on:
     nop
 
     .section .text.jit_slow, "ax", @progbits
-# bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
-    .macro FAST_Z name, fn, pad, slow, ld, st, cart
+# bytes of the Z80's memory, which games fill and unpack in by the thousand, the controllers, and the video chip's place of the beam
+    .macro FAST_LB name, z, pad, beam, slow, ld, ext
     .globl \name
 \name:
-    sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
-    lw AT, X_ADDR(sp)
-    TRY_RAM 0, 0xffff, "\ld", "\st"
-    sw a0, X_A0(sp)
-    li v1, 0xa0
-    srl v0, AT, 16
-    andi v0, v0, 0xff
-    sw ra, X_RET(sp)
-    bne v0, v1, 8f
+    RAM ram_b
+    b fast_val
+    \ld
+1:  addiu a0, sp, X_ADDR
+    xori v0, v1, 0xa0
+    beqz v0, 2f
     sw fp, CYC(sp)
-    jal \fn
+    xori v0, v1, 0xa1               # at A10002 to A10005
+    beqz v0, 3f
+    xori v0, v1, 0xc0
+    bnez v0, 9f
+    nop
+    jal vdp_stat
+    nop
+    bltz v0, 5f                     # (the status, a byte of it?)
+    lw AT, X_ADDR(sp)
+    andi AT, AT, 1
+    beqzl AT, 1f
+    srl v0, v0, 8
+1:  \ext
+    b fast_done
+    sw v0, X_VAL(sp)
+5:  jal \beam
     addiu a0, sp, X_ADDR
-    bnez v0, fast_out
+    b 4f
     nop
-    b 9f
-8:  addiu v0, v0, -1
-    bne v0, v1, 9f              # the controllers, at A10002 to A10005
+2:  jal \z
     nop
-    jal \pad
-    addiu a0, sp, X_ADDR
-    bnez v0, fast_out
+    b 4f
     nop
-    .ifnb \cart
-9:  j \cart
+3:  jal \pad
     nop
-    nop                         # (as long as the other two)
-    .else
+4:  bnez v0, fast_out
+    nop
 9:  lui AT, %hi(\slow)
     b slow_in
     addiu AT, AT, %lo(\slow)
-    .endif
     .endm
-    FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
-    FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
-    FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
+    FAST_LB jit_s_lb,  fast_zlb,  fast_plb,  fast_vlb,  jit_c_lb, "lb $3, 0($2)", "sll $2, $2, 24; sra $2, $2, 24"
+    FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, fast_vlbu, bus_r8,   "lbu $3, 0($2)", "andi $2, $2, 255"
+    .globl jit_s_sb
+jit_s_sb:
+    RAM ram_b
+    lw v1, X_VAL(sp)
+    b fast_done
+    sb v1, 0(v0)
+1:  addiu a0, sp, X_ADDR
+    xori v0, v1, 0xa0
+    beqz v0, 2f
+    sw fp, CYC(sp)
+    xori v0, v1, 0xa1
+    bnez v0, 9f
+    nop
+    jal fast_psb
+    nop
+    b 4f
+    nop
+2:  jal fast_zsb
+    nop
+4:  bnez v0, fast_out
+    nop
+9:  j jit_sb_cart
+    nop
 
     .macro QUIET                    # a write to the cartridge's ROM: nothing happens (cart_quiet in cart.c)
     lw v0, X_ADDR(sp)
@@ -1044,9 +1442,8 @@ vram_go_on:
     sltu AT, v1, AT
     beqz AT, 1f
     nop
-2:  li v0, 1
-    j fast_out
-    lw fp, CYC(sp)
+2:  j fast_out
+    nop
 1:  srl v1, v1, 20
     .endm
     .section .text.jit_cold, "ax", @progbits
@@ -1064,22 +1461,21 @@ vram_late:                          # few clocks are left: waited() in fast.c, w
     .globl fast_late
 fast_late:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp); sw a0, X_A0(sp)
+    jal save_t
     lw a0, X_LATE(sp)
-    SAVET
     jal jit_late
     sw a0, X_RET(sp)
-    LOADT
-    lw ra, X_RET(sp)
-    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
-    jr ra
-    lw a0, X_A0(sp)
+    j back_t
+    nop
 # the stop that jit_late() or plan() put there; it was for another turn if there are clocks left
     .globl jit_stop_late
 jit_stop_late:
-    SAVET
+    jal save_t
+    nop
     jal jit_unlate
     nop
-    LOADT
+    jal load_t
+    nop
     lui AT, %hi(jit_stop_pc)
     lw AT, %lo(jit_stop_pc)(AT)
     lui v1, %hi(jit_late_cyc)
@@ -1112,8 +1508,10 @@ jit_sh_cart:
     addiu v1, v1, -10               # A10000 to AFFFFF: the Z80's bus?
     bnez v1, 1f
     addiu a0, sp, X_ADDR
+    sw a1, FC(sp)
     jal fast_bus
     li a1, 8
+    lw a1, FC(sp)
     beqz v0, 1f
     nop
     j fast_out
@@ -1159,7 +1557,26 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     xori k1, k1, 0x8000
     beqz k1, 3f
     andi k0, k0, 0x7c
-    beqz k0, 2f             # an interrupt
+    xori k1, k0, 13 << 2        # a stretch hasn't enough clocks left (its first instruction, see HEAD in jit.c): on at the code
+    bnez k1, 5f                 # that the word in front of it names. That happens hundreds of times a picture in some games
+    mfc0 k1, C0_EPC
+    lw k0, 0(k1)                # TLTI? (z80jit.c has others)
+    srl k0, k0, 16
+    andi k0, k0, 31
+    xori k0, k0, 10
+    bnez k0, 4f
+    lw AT, -4(k1)
+    lui k0, %hi(__bss_end)
+    sltu k0, k1, k0             # a division by zero in C?
+    bnez k0, 4f
+    andi k0, AT, 1
+    bnez k0, 4f
+    mtc0 AT, C0_EPC
+    bgez AT, 4f
+    nop
+    nop
+    eret
+5:  beqz k0, 2f             # an interrupt
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
@@ -1175,7 +1592,36 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     move k1, zero           # wakes SLEEP()
 3:  j jit_sampler
     nop
+4:  j jit_trap
+    move k0, k1
 jit_vec_gen_end:
+# k0: where a stretch hasn't enough clocks left, and nothing is linked yet, or a division by zero in C
+    .globl jit_trap
+jit_trap:
+    lui k1, %hi(__bss_end)
+    sltu k1, k0, k1
+    bnez k1, 3f
+    move ra, k0
+    lui k1, %hi(z_base)         # the Z80's code
+    lw k1, %lo(z_base)(k1)
+    sltu k1, k0, k1
+    bnez k1, 1f
+    lui k1, %hi(z_end)
+    lw k1, %lo(z_end)(k1)
+    sltu k1, k0, k1
+    beqz k1, 1f
+    lui k1, %hi(z_trap)
+    b 2f
+    addiu k1, k1, %lo(z_trap)
+1:  lui k1, %hi(jit_short)
+    addiu k1, k1, %lo(jit_short)
+2:  mtc0 k1, C0_EPC
+    nop
+    nop
+    nop
+    eret
+3:  j crash_entry
+    nop
 # The timer has run out: where the processor is goes into the list (jit_pack() in jit.c). Without libdragon's handler, which
 # would take 30 times as long.
     .globl jit_sampler
@@ -1260,7 +1706,26 @@ jit_vec_gen_page:
     xori k1, k1, 0x8000
     beqz k1, 4f
     andi k0, k0, 0x7c
-    beqz k0, 2f             # an interrupt
+    xori k1, k0, 13 << 2        # (as in jit_vec_gen)
+    bnez k1, 7f                
+    mfc0 k1, C0_EPC
+    lw k0, 0(k1)                # TLTI? (z80jit.c has others)
+    srl k0, k0, 16
+    andi k0, k0, 31
+    xori k0, k0, 10
+    bnez k0, 5f
+    lw AT, -4(k1)
+    lui k0, %hi(__bss_end)
+    sltu k0, k1, k0
+    bnez k0, 5f
+    andi k0, AT, 1
+    bnez k0, 5f
+    mtc0 AT, C0_EPC
+    bgez AT, 5f
+    nop
+    nop
+    eret
+7:  beqz k0, 2f             # an interrupt
     addiu k0, k0, -48
     beqz k0, 3f
     addiu k0, k0, 44
@@ -1277,6 +1742,8 @@ jit_vec_gen_page:
     nop
 4:  j jit_sampler
     nop
+5:  j jit_trap
+    move k0, k1
 jit_vec_gen_page_end:
 jit_page_fault:
     mfc0 k0, C0_BADVADDR
@@ -1354,15 +1821,16 @@ jit_page_fault:
 1:  la k0, jit_vec_tlb
     jr k0
     nop
-
+    lui gp, 0                       # never runs: libdragon's backtrace goes up from here to the first of these, and stops
 jit_fault:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp); sw a0, X_A0(sp); sw ra, X_RA(sp)
-    SAVET
+    jal save_t
     lw a0, X_EPC(sp)
     jal jit_do_fault
     lw a1, X_ADDR(sp)
-    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp); lw a0, X_A0(sp)
-    LOADT
+    lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
+    jal load_t
+    lw a0, X_A0(sp)
     # back to the (now patched) place without a free register: through EPC. (Not with k0: an interrupt between these
     # three lines leaves something else in it, and with that as the status none ever comes again.)
     mfc0 ra, C0_STATUS
@@ -1384,12 +1852,11 @@ jit_fault:
 jit_stale:                          # (odd: the one-instruction kind)
     srl a0, AT, 1
     sll a0, a0, 1
+    jal save_all
     sw a0, PC(sp)
-    SAVET
     jal jit_drop
     move a0, AT
-    LOADT
-    j jit_leave_nopc
+    j left
     nop
 
 # u32 queue_wait(u32 q, u32 t): the 68000 waits until the master clock q, and t goes on with it. Keeps what fast.c has to keep.
@@ -1434,10 +1901,12 @@ queue_wait_late:
 # the same where a branch may have left something out: with clocks left too it goes on from there
     .globl jit_stop_early
 jit_stop_early:
-    SAVET
+    jal save_t
+    nop
     jal jit_unlate
     nop
-    LOADT
+    jal load_t
+    nop
     lui AT, %hi(jit_stop_pc)
     lw AT, %lo(jit_stop_pc)(AT)
     lui v1, %hi(jit_late_cyc)

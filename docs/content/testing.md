@@ -101,7 +101,7 @@ After a crash, the emulator shows a screen that is designed to be photographed (
 | On screen | Meaning |
 |---|---|
 | `CRASH AT 80055A04` | the address in the emulator. `FAILED AT` means that one of the emulator's own checks failed |
-| `TEST 3 FRAME 12` | the scene and frame in GENBENCH60. Other games show `PICTURE` and the number of frames since the start |
+| `TEST 3 FRAME 12` | the scene and frame in GENBENCH60. Other games show `FRAME` and the number of frames since the start |
 | two white lines | the game's name from its header, and the emulator's version from `git describe`. `-dirty` means that it was built with uncommitted changes |
 | yellow | what went wrong, with the address or instruction involved |
 | green, then white | the function that crashed and its callers, with file and line. For recompiled code, the original 68000 or Z80 address |

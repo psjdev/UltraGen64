@@ -136,7 +136,7 @@ static void meters(int k) {             // one line a picture, all of them every
     case 3: times(&live.slow, YELLOW); show_line(2); break;
     case 4: if (counts(&mean, WHITE) < 32) { u32 l = jit_code_left() >> 10; if (mark) put(31, mark < 0 ? "PACK" : "FLUSH", mark < 0 ? CYAN : MAGENTA); else num(35, l, l < 128 ? RED : WHITE), put(36, "K", LABEL); } show_line(3); break;
     case 5: if (counts(&live.slow, YELLOW) < 32 && (live.slow.flushed || live.slow.packed)) put(31, live.slow.flushed ? "FLUSH" : "PACK", live.slow.flushed ? MAGENTA : CYAN); show_line(4); break;
-    case 6: { int x = field(0, "REP", live.repeated, live.repeated ? RED : WHITE); x = field(x, "LATE", live.late, live.late ? YELLOW : WHITE); x = field(x, "OUT", live.out, live.out ? RED : WHITE); x = field(x, "GAP", live.gaps, live.gaps ? RED : WHITE); field(x, "STORE", live.store < 0 ? 0 : live.store, live.store < 1 ? RED : WHITE); show_line(5); }
+    case 6: { int x = field(0, "DROP", live.repeated, live.repeated ? RED : WHITE); x = field(x, "LATE", live.late, live.late ? YELLOW : WHITE); x = field(x, "SKIP", live.out, live.out ? RED : WHITE); x = field(x, "AUDIO", live.gaps, live.gaps ? RED : WHITE); field(x, "BUF", live.store < 0 ? 0 : live.store, live.store < 1 ? RED : WHITE); show_line(5); }
     }
 }
 static void graph(const pic_t *p, int repeated) {       // a column for each picture, over the oldest: the processor's time; a blue dot: the RSP's
@@ -151,7 +151,7 @@ static void graph(const pic_t *p, int repeated) {       // a column for each pic
 }
 static void table_line(int k) {
     if (!k) put(0, md.pal_tv ? "SLOWEST FRAMES - PERCENT OF 1/50 S" : "SLOWEST FRAMES - PERCENT OF 1/60 S", WHITE);
-    else if (k == 1) put(0, "NR", LABEL2), put(6, "PIC", LABEL), heads(tight, "CPU68KZ80DRWSNDNEWRSPREP");
+    else if (k == 1) put(0, "NR", LABEL2), put(6, "FRAME", LABEL), heads(tight, "CPU68KZ80DRWSNDNEWRSPDRP");
     else {
         static span_t whole; const span_t *s = k < ROWS + 2 ? k - 2 == at ? &span : &row[k - 2] : &whole; if (k == ROWS + 2) whole = all, join(&whole, &span); const pic_t *p = &s->slow; if (k == ROWS + 2) put(0, "ALL", LABEL2); else if (s->nr >= 0 && s->n) num(1, s->nr % 100, k - 2 == at ? GREEN : LABEL2);
         if (s->n) {

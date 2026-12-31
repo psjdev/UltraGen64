@@ -4,7 +4,8 @@
 #include <string.h>
 #include "../src/md.h"
 #include "../src/z80.h"
-extern int z_exact, z_cold, z_few; extern s32 z80_stop; extern void z80_interp(void); void z80_flush(void); extern u32 z_blocks, z_flushes, z_changes, z_twins;
+#include "z_vector.h"
+extern int z_keep_r, z_exact, z_cold, z_few; extern s32 z80_stop; extern void z80_interp(void); void z80_flush(void); extern u32 z_blocks, z_flushes, z_changes, z_twins;
 extern const u8 *z_bankp; md_t md;
 #define SEED 15434
 #ifndef SEED
@@ -23,13 +24,13 @@ static u8 op(void) {
     return rnd();
 }
 int main(void) {
-    debug_init_isviewer(); u32 bad = 0, runs = 0, end = TICKS_READ() + TICKS_PER_SECOND * 25; z80_reset();
+    debug_init_isviewer(); z_vector(); u32 bad = 0, runs = 0, end = TICKS_READ() + TICKS_PER_SECOND * 25; z80_reset();
     for (int prog = 0; (s32)(end - TICKS_READ()) > 0 && bad < 6; prog++) {
         // programs live in a small area, so that they get at each other's code now and then
         for (int i = 0; i < 0x2000; i++) z80_ram[i] = op();
         for (int i = 1; i < 0x2000; i++) if (z80_ram[i - 1] == 0xed && rnd() & 1) { static const u8 b[4] = { 0xa0, 0xa0, 0xa8, 0xb0 }; z80_ram[i] = b[rnd() & 3]; }
         for (int i = 2; i < 0x2000; i++) if (z80_ram[i - 2] == 0x32 || z80_ram[i - 2] == 0x3a || z80_ram[i - 2] == 0xcd || z80_ram[i - 2] == 0xc3) if (rnd() & 7) z80_ram[i] = (rnd() & 3) ? rnd() & 0x1f : 0x40;
-        z_cold = prog % 5 ? 0 : 128; z_few = prog % 3 ? 1 : 8; z80_flush(); z_exact = prog & 1 || prog < 40; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
+        z_cold = prog % 5 ? 0 : 128; z_few = prog % 3 ? 1 : 8; z80_flush(); z_exact = prog & 1 || prog < 40; z_keep_r = 1; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
         z80.hl.w &= 0x1fff; z80.de.w &= 0x3fff; z80.sp.w = 0x1a00 + (rnd() & 0x5ff); z80.ix.w &= 0x1fff; z80.iy.w = 0x1f80 + (rnd() & 0xff); z80.pc.w = rnd() & 0x1fff; z80.im = 1;
         for (int k = 0; k < 60 && bad < 6; k++) {
             // the same place over and over, with bytes that go back and forth between two or three values

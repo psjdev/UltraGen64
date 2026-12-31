@@ -34,7 +34,7 @@ z_enter:
     IN
     jr $4
     nop
-    .globl z_short, z_leave, z_leave_pc
+    .globl z_short, z_leave
 z_short:                        # pc in v0
     b 1f
     li $4, 1
@@ -57,18 +57,14 @@ z_stop:                         # the clocks ran out in a twin: at v0; ra is whe
     sw $2, %lo(z_resume_pc)($1)
     .comm z_resume, 4, 4
     .comm z_resume_pc, 4, 4
-z_leave_pc:                     # z80.pc is right already
-    OUT
-    b z_out
-    li $4, 0
     .section .text.jit_cold, "ax", @progbits
-# an exit that isn't linked yet: target in v0
+# an exit that isn't linked yet (z_do_link)
     .globl z_link
 z_link:
     OUT
     addiu $4, $31, -8
     jal z_do_link
-    move $5, $2
+    nop
     move $4, $2
     IN
     jr $4
@@ -87,6 +83,32 @@ z_jump:
     jr $3
     nop
     .section .text.jit_cold, "ax", @progbits
+# from the exception vector (jit_trap): a trap was sprung in translated code, at ra
+    .globl z_trap
+z_trap:
+    lui $1, %hi(z_trap_regs)
+    addiu $1, $1, %lo(z_trap_regs)
+    sw $2, 8($1); sw $3, 12($1); sw $4, 16($1); sw $5, 20($1); sw $6, 24($1); sw $8, 32($1); sw $9, 36($1); sw $10, 40($1); sw $11, 44($1); sw $12, 48($1); sw $13, 52($1)
+    sw $16, 64($1); sw $17, 68($1); sw $18, 72($1); sw $19, 76($1); sw $20, 80($1); sw $21, 84($1); sw $22, 88($1); sw $23, 92($1); sw $24, 96($1); sw $31, 124($1)
+    move $4, $31
+    jal zc_trap
+    nop
+    lui $1, %hi(z_trap_regs)
+    addiu $1, $1, %lo(z_trap_regs)
+    move $7, $2
+    lw $2, 8($1); lw $3, 12($1); lw $4, 16($1); lw $5, 20($1); lw $6, 24($1); lw $8, 32($1); lw $9, 36($1); lw $10, 40($1); lw $11, 44($1); lw $12, 48($1); lw $13, 52($1)
+    lw $24, 96($1); lw $31, 124($1)
+    la $25, z80_ram
+    bnez $7, 1f
+    nop
+    jr $31
+    nop
+1:  lh $1, 4($7)
+    lbu $2, 10($7)
+    addu $30, $30, $1
+    addu $24, $24, $2
+    j z_smc
+    lhu $2, 6($7)
 # not translated: entered with the address in v0
     .globl z_new
 z_new:
@@ -107,7 +129,16 @@ z_smc:
     li $4, 0
     .section .text.z80_entry, "ax", @progbits
 # memory that isn't the Z80's own: a0 = address (kept), a1 = value (kept), a2 = cycles to add for the time; result v0
-    .globl z_rd
+#define MD_ZT 88             // md.z80_t
+    .macro NOW                  # a2: the time in master clocks (z80_now() in md.c)
+    addu $2, $30, $6
+    lui $3, %hi(md + MD_ZT)
+    lw $3, %lo(md + MD_ZT)($3)
+    sll $6, $2, 4
+    subu $2, $2, $6
+    addu $6, $3, $2
+    .endm
+    .globl z_rd, z_rd_c, z_wr_c
 z_rd:
     srl $1, $4, 15
     beqz $1, 1f
@@ -128,7 +159,15 @@ z_rd:
     sw $2, %lo(z80_rom_reads)($1)
     jr $31
     lbu $2, 0($3)
-1:  la $3, zc_rd
+1:  srl $1, $4, 13
+    li $2, 2
+    bne $1, $2, z_rd_c
+    nop
+    NOW
+    j fm_get
+    nop
+z_rd_c:
+    la $3, zc_rd
 9:  sw $31, 16($29); sw $4, 20($29); sw $5, 24($29); sw $24, 28($29)
     la $1, z80
     addu $2, $30, $6
@@ -152,8 +191,14 @@ z_rd16:
 z_wr:
     srl $1, $4, 14
     beqz $1, 4f                 # the RAM's mirror: as if at home
+    srl $1, $4, 13
+    li $3, 2
+    bne $1, $3, 1f
     srl $1, $4, 8
-    li $3, 0x60
+    NOW
+    j fm_put
+    nop
+1:    li $3, 0x60
     bne $1, $3, 1f
     # the bank for reading the cartridge, a bit at a time: some games set it before every sample. Where it points is
     # looked up at the next read (z80_read_ext).
@@ -168,7 +213,9 @@ z_wr:
     lui $1, %hi(z_bankp)
     jr $31
     sw $0, %lo(z_bankp)($1)
-1:  la $3, zc_wr
+1:
+z_wr_c:
+    la $3, zc_wr
     b 9b
     nop
 z_wr16:

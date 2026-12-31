@@ -21,7 +21,7 @@ $(BUILD_DIR)/t_jit.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
 RCP = $(BUILD_DIR)/src/rcp.o $(BUILD_DIR)/src/rsp_fm.o $(BUILD_DIR)/src/draw.o $(BUILD_DIR)/src/rsp_vdp.o
 KEEP = 5 6 7 8 9 10 11 12 13 14 15 24 25
 $(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) $(patsubst %,'-ffixed-$$%',13 14 15 16 17 18 19 20 21 22 23 24 25) -fno-shrink-wrap-separate -fno-optimize-sibling-calls
-MACHINE = src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/mid.c src/md.c src/wait.c src/cart.c src/copies.c src/svp.c src/svpjit.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
+MACHINE = src/ports.S src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/mid.c src/md.c src/wait.c src/cart.c src/copies.c src/svp.c src/svpjit.c src/sound.c src/fmref.c src/render_ref.c $(CORE)
 $(BUILD_DIR)/t_md.elf: $(BUILD_DIR)/tests/t_md.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdp.elf: $(BUILD_DIR)/tests/t_mdp.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 $(BUILD_DIR)/t_mdl.elf: $(BUILD_DIR)/tests/t_mdl.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
@@ -56,6 +56,8 @@ $(BUILD_DIR)/t_draw.elf: $(BUILD_DIR)/tests/t_draw.o $(patsubst %,$(BUILD_DIR)/%
 t_draw.z64: N64_ROM_TITLE = "Draw test"
 $(BUILD_DIR)/t_rspfm.elf: $(BUILD_DIR)/tests/t_rspfm.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 t_rspfm.z64: N64_ROM_TITLE = "FM test"
+$(BUILD_DIR)/t_ports.elf: $(BUILD_DIR)/tests/t_ports.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
+t_ports.z64: N64_ROM_TITLE = "Sound ports"
 $(BUILD_DIR)/t_zjit.elf: $(BUILD_DIR)/tests/t_zjit.o $(BUILD_DIR)/src/z80.o $(BUILD_DIR)/src/z80jit.o $(BUILD_DIR)/src/z80_entry.o
 t_zjit.z64: N64_ROM_TITLE = "Z80 JIT"
 $(BUILD_DIR)/t_tr.elf: $(BUILD_DIR)/tests/t_tr.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)

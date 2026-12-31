@@ -6,7 +6,9 @@
 #include "../src/md.h"
 void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_ctl(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
 #include "../src/wait.h"
-u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
+asm(".set push\n.set noreorder\n.globl vdp_stat\nvdp_stat: jr $31\n li $2, -1\n.set pop");
+int fast_vlb(u32 *x) { return 0; } int fast_vlbu(u32 *x) { return 0; }
+u32 *z_base, *z_end; u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
 md_t md = { .clk = 7280 };
 static u8 *rom, *ram, io[4096], shadow[65536], ioshadow[4096];
 #define ROMSZ 0x100000
@@ -192,7 +194,12 @@ int main(void) {
             if (nl == 12) {
                 static int k; nl = 0; if (k++ % 12) continue;
                 jit_look_around(1000000); jit_look_around(0); jit_old(last[k & 3].pc); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); }
-                packs += jit_pack(1) > 0;
+                // (and other code is busy too, somewhere in the places they could go to; that changes, so they move again)
+                for (int again = 0; again < 1 + (k & 1); again++) {
+                    if (again) { jit_look_around(1000000); jit_look_around(0); for (int i = 0; i < 12; i++) { jit_busy(last[i].pc, 9); jit_busy(last[i].pc | 1, 5); } }
+                    extern u32 *jit_sample_at; for (int i = 0; i < 60; i++) *jit_sample_at++ = 0x80003000 + ((k * 7 + again * 23 + i % 9) * 32 & 0xfff);
+                    packs += jit_pack(1) > 0;
+                }
                 for (int again = 0; again < 4; again++) for (int i = 0; i < 12; i++) { if (again > 1 && i % (k % 7 + 3) == 2) if (k % 5) jit_next(); else jit_forget(1); behind = last[i].behind; one(last[i].pc, last[i].n, last[i].end); total++; }
             }
         }
