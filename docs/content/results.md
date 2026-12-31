@@ -99,7 +99,7 @@ Before any game is called ready, these tests are still needed:
 - the same games in gopher64
 - a real console
 
-The [compatibility](/compatibility) page shows the results of each game for each release.
+The [compatibility](/compatibility) page shows how each game does and the newest release it was tested with.
 
 ## Accuracy
 

@@ -6,31 +6,26 @@ import data from '../data/games.json';
 import styles from './compatibility.module.css';
 
 type Status = 'clean' | 'small' | 'starts' | 'problems' | 'fails' | 'no' | 'untested';
-type Run = {version: string; seconds: number; lost: number; gaps: number; status: Status};
-type Change = {kind: 'slower' | 'faster' | 'broken'; than: string; note: string};
-type Finish = {version: string; minutes: number; lost: number; gaps: number};
 type Game = {
   title: string;
   region: string;
   status: Status;
-  tested: string;
+  release: string; // the newest one whose test it got through
   note: string;
-  runs: Run[]; // one for each release that played it, newest first
-  change?: Change; // of the newest run
-  finish?: Finish; // the newest release that played it to its end
+  finished: string; // the newest one that it was played to its end with
+  worseThan: string; // the one it ran better with
   key: string;
 };
-type Row = [string, string, string, string, string, [string, number, number, number][], [string, string, string] | null, [string, number, number, number][]];
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
-  clean: {label: 'No issues found', means: 'no dropped frames and no audio dropouts in a 33-second test'},
-  small: {label: 'Minor issues', means: 'fewer than 1% of the frames dropped (up to 19 of about 2,000), or audio dropouts, in that test'},
-  problems: {label: 'Major issues', means: '1% of the frames or more dropped, or crackling audio, lag or a crash when played by hand'},
-  starts: {label: 'Boots', means: 'ran for 15 seconds in an older version; audio, speed and longer play have not been checked yet'},
-  fails: {label: "Doesn't run", means: 'freezes or stays on a blank screen'},
-  no: {label: 'Not supported', means: 'needs the 32X add-on, which UltraGen64 does not emulate'},
-  untested: {label: 'Untested', means: 'not tried yet, or only with a bad or modified dump'},
+  clean: {label: 'No issues found', means: 'no dropped frames or audio dropouts'},
+  small: {label: 'Minor issues', means: 'audio dropouts, or less than 1% of the frames dropped'},
+  problems: {label: 'Major issues', means: '1% of the frames or more dropped, or trouble when played by hand'},
+  starts: {label: 'Boots', means: 'ran for 15 seconds before 0.2.5, not tested further yet'},
+  fails: {label: "Doesn't run", means: 'freezes or stays blank'},
+  no: {label: 'Not supported', means: 'needs the 32X add-on'},
+  untested: {label: 'Untested', means: 'not tried yet, or only with a bad dump'},
 };
 
 const plain = (s: string) =>
@@ -39,56 +34,22 @@ const plain = (s: string) =>
     .normalize('NFD')
     .replace(/[^a-z0-9]+/g, '');
 
-// the same limits as in the list itself: 1% of 60 frames per second
-const judge = (seconds: number, lost: number, gaps: number): Status =>
-  !seconds ? 'fails' : lost >= seconds * 0.6 ? 'problems' : lost + gaps ? 'small' : 'clean';
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-const tell = (r: Run) =>
-  r.seconds ? `${count(r.lost, 'dropped frame', 'dropped frames')}, ${count(r.gaps, 'audio dropout', 'audio dropouts')} in ${r.seconds} seconds` : "didn't run";
-
-const GAMES: Game[] = (data as unknown as Row[]).map(([title, region, status, tested, note, runs, change, finished]) => ({
+const GAMES: Game[] = (data as string[][]).map(([title, region, status, release, note, finished, worseThan]) => ({
   title,
   region,
   status: status as Status,
-  tested,
+  release,
   note,
-  runs: runs
-    .map(([version, seconds, lost, gaps]) => ({version, seconds, lost, gaps, status: judge(seconds, lost, gaps)}))
-    .reverse(),
-  change: change ? {kind: change[0] as Change['kind'], than: change[1], note: change[2]} : undefined,
-  finish: finished.map(([version, minutes, lost, gaps]) => ({version, minutes, lost, gaps})).at(-1),
+  finished,
+  worseThan,
   key: plain(title),
 }));
-
-const CHANGE: Record<Change['kind'], (than: string) => string> = {
-  broken: (than) => `Ran with ${than}`,
-  slower: (than) => `Slower than ${than}`,
-  faster: (than) => `Faster than ${than}`,
-};
-const isWorse = (g: Game) => !!g.change && g.change.kind !== 'faster';
-const isFaster = (g: Game) => g.change?.kind === 'faster';
-
-const STATUSES = Object.keys(STATUS) as Status[];
+const COUNT = GAMES.reduce<Partial<Record<Status, number>>>((n, g) => ({...n, [g.status]: (n[g.status] ?? 0) + 1}), {});
+const USED = (Object.keys(STATUS) as Status[]).filter((s) => COUNT[s]);
+const FINISHED = GAMES.filter((g) => g.finished).length;
+const WORSE = GAMES.filter((g) => g.worseThan).length;
 const REGIONS = ['US', 'Europe', 'Japan'];
 const PAGE = 50;
-
-const byNumber = (a: string, b: string) => b.localeCompare(a, 'en', {numeric: true});
-const full = (v: string) => !v.includes(' '); // "0.2.5 preview" was no release
-const RELEASES = [...new Set(GAMES.flatMap((g) => g.runs.map((r) => r.version)))].sort(
-  (a, b) => byNumber(a.split(' ')[0], b.split(' ')[0]) || Number(full(b)) - Number(full(a)),
-);
-const VERSION = RELEASES[0];
-
-// the list as one release left it: only the games that were played with it, with what they did then
-const asOf = (version: string): Game[] =>
-  GAMES.flatMap((g) => {
-    const run = g.runs.find((r) => r.version === version);
-    if (!run) return [];
-    const finish = g.finish?.version === version ? g.finish : undefined;
-    return [run === g.runs[0] ? {...g, finish} : {...g, status: run.status, note: tell(run), change: undefined, finish}];
-  });
 
 const soldIn = (g: Game, region: string) => g.region === 'World' || g.region.includes(region);
 
@@ -96,48 +57,23 @@ function Badge({status}: {status: Status}): ReactNode {
   return <span className={clsx(styles.badge, styles[status])}>{STATUS[status].label}</span>;
 }
 
-function ChangeTag({change}: {change: Change}): ReactNode {
-  return <span className={clsx(styles.change, styles[change.kind])}>{CHANGE[change.kind](change.than)}</span>;
-}
-
-function Releases({game}: {game: Game}): ReactNode {
-  if (!game.runs.length) return game.tested;
-  return (
-    <ul className={styles.releases}>
-      {game.runs.map((r) => (
-        <li key={r.version} className={styles[r.status]} title={`${r.version}: ${tell(r)}`}>
-          {r.version}
-          <span className={styles.spoken}>: {tell(r)}</span>
-        </li>
-      ))}
-    </ul>
-  );
+// one tag for each game: played to its end says more than having passed a short test
+function Release({game}: {game: Game}): ReactNode {
+  if (game.finished) return <span className={clsx(styles.tag, styles.finished)}>Finished {game.finished}</span>;
+  return game.release && <span className={styles.tag}>{game.release}</span>;
 }
 
 export default function Compatibility(): ReactNode {
   const [words, setWords] = useState('');
-  const [status, setStatus] = useState<Status | 'finished' | 'worse' | 'faster' | ''>('');
-  const [release, setRelease] = useState('');
+  const [status, setStatus] = useState<Status | 'finished' | 'worse' | ''>('');
   const [region, setRegion] = useState('');
   const [page, setPage] = useState(0);
 
-  const games = useMemo(() => (release ? asOf(release) : GAMES), [release]);
-  const counts = useMemo(() => {
-    const n: Partial<Record<Status, number>> = {};
-    for (const g of games) n[g.status] = (n[g.status] ?? 0) + 1;
-    return n;
-  }, [games]);
-  const finished = games.filter((g) => g.finish).length;
-  const worse = games.filter(isWorse).length;
-  const faster = games.filter(isFaster).length;
-  const used = STATUSES.filter((s) => counts[s]);
-
   const found = useMemo(() => {
     const key = plain(words);
-    const fits = (g: Game) => !status ||
-      (status === 'finished' ? !!g.finish : status === 'worse' ? isWorse(g) : status === 'faster' ? isFaster(g) : g.status === status);
-    return games.filter((g) => fits(g) && (!region || soldIn(g, region)) && g.key.includes(key));
-  }, [games, words, status, region]);
+    const fits = (g: Game) => !status || (status === 'finished' ? g.finished : status === 'worse' ? g.worseThan : g.status === status);
+    return GAMES.filter((g) => fits(g) && (!region || soldIn(g, region)) && g.key.includes(key));
+  }, [words, status, region]);
   const pages = Math.max(1, Math.ceil(found.length / PAGE));
   const shown = found.slice(page * PAGE, (page + 1) * PAGE);
 
@@ -146,73 +82,34 @@ export default function Compatibility(): ReactNode {
     document.getElementById('games')?.scrollIntoView();
   };
 
+  const filter = (to: typeof status, label: string, n?: number) => (
+    <button key={to} type="button" aria-pressed={status === to} onClick={() => (setStatus(status === to ? '' : to), setPage(0))}>
+      {to in STATUS && <i className={styles[to]} />}
+      {label} <b>{n}</b>
+    </button>
+  );
+
   return (
-    <Layout title="Compatibility" description="How each Genesis game does in UltraGen64 so far, and which ones have known problems.">
+    <Layout title="Compatibility" description="How each Genesis game runs in UltraGen64 so far.">
       <main className={styles.main}>
         <h1>Compatibility</h1>
         <p className={styles.intro}>
-          <strong>UltraGen64 is in development, and no game counts as ready yet.</strong> This list covers {GAMES.length}{' '}
-          Genesis and Mega Drive games. Even &ldquo;No issues found&rdquo; only means that a short automated test went well.
-        </p>
-        <p className={styles.intro}>
-          For each release, a script plays a selection of games for 33 seconds each (some for only 17 seconds with 0.2.5) in{' '}
-          <Link to="https://ares-emu.net/">ares</Link>, an N64 emulator, and counts dropped frames and audio dropouts. The
-          newest release, {VERSION}, was tested with {GAMES.filter((g) => g.runs[0]?.version === VERSION).length} of the games
-          in this list. A game&rsquo;s status comes from the last release it was tested with.
-        </p>
-        <p className={styles.intro}>
-          <strong>Slower</strong> means that the same test drops at least 1% more frames than with an earlier release, or has
-          that many more audio dropouts. Games marked slower are tested again with every release, and keep the mark until they
-          run as well as before. Slowdowns are fixed in the emulator itself, never with code for a single game.
-        </p>
-        <p className={styles.intro}>
-          <strong>Finished</strong> means that the game was played in ares from power-on to its last screen, using only button
-          input and no save states. The tag names the version that was used. These runs use a test build of that version that
-          plays back the input, and they cover one route through the game, not everything in it.
-        </p>
-        <p className={styles.intro}>
-          &ldquo;0.2.5 preview&rdquo; is a build from shortly before that release. &ldquo;Older version&rdquo; is a shorter test
-          from before 0.2.5 that did not count audio dropouts. The notes also say when more than 5% of the frames differ from
-          Genesis Plus GX, another Genesis emulator. That can be a bug in either emulator, or the game simply played out
-          differently.
-        </p>
-        <p className={styles.intro}>
-          Longer play of the other games and tests in gopher64, a second N64 emulator, are still to come. Nothing has been
-          tested on a real console. Problems that affect every game are listed under{' '}
-          <Link to="/docs/known-gaps">known issues</Link>.
+          No game counts as ready yet. The results come from short automated tests in{' '}
+          <Link to="https://ares-emu.net/">ares</Link>, an N64 emulator. Nothing has been tested on a real console. See also
+          the <Link to="/docs/known-gaps">known issues</Link>.
         </p>
 
         <div className={styles.filters} role="group" aria-label="Filter by status">
-          <button type="button" aria-pressed={!status} onClick={() => (setStatus(''), setPage(0))}>
-            All <b>{games.length}</b>
-          </button>
-          {used.map((s) => (
-            <button key={s} type="button" aria-pressed={status === s} onClick={() => (setStatus(status === s ? '' : s), setPage(0))}>
-              <i className={styles[s]} />
-              {STATUS[s].label} <b>{counts[s]}</b>
-            </button>
-          ))}
-          {finished > 0 && (
-            <button type="button" aria-pressed={status === 'finished'} onClick={() => (setStatus(status === 'finished' ? '' : 'finished'), setPage(0))}>
-              Played to the end <b>{finished}</b>
-            </button>
-          )}
-          {worse > 0 && (
-            <button type="button" aria-pressed={status === 'worse'} onClick={() => (setStatus(status === 'worse' ? '' : 'worse'), setPage(0))}>
-              Slower than before <b>{worse}</b>
-            </button>
-          )}
-          {faster > 0 && (
-            <button type="button" aria-pressed={status === 'faster'} onClick={() => (setStatus(status === 'faster' ? '' : 'faster'), setPage(0))}>
-              Faster than before <b>{faster}</b>
-            </button>
-          )}
+          {filter('', 'All', GAMES.length)}
+          {USED.map((s) => filter(s, STATUS[s].label, COUNT[s]))}
+          {FINISHED > 0 && filter('finished', 'Finished', FINISHED)}
+          {WORSE > 0 && filter('worse', 'Slower than before', WORSE)}
         </div>
 
         <details className={styles.legend}>
-          <summary>What the statuses mean</summary>
+          <summary>What this means</summary>
           <dl>
-            {used.map((s) => (
+            {USED.map((s) => (
               <div key={s}>
                 <dt>
                   <Badge status={s} />
@@ -220,6 +117,24 @@ export default function Compatibility(): ReactNode {
                 <dd>{STATUS[s].means}</dd>
               </div>
             ))}
+            <div>
+              <dt>Release</dt>
+              <dd>the newest one whose test the game got through, mostly 33 seconds of scripted play</dd>
+            </div>
+            <div>
+              <dt>Finished</dt>
+              <dd>played to its end with that release, from power-on and without save states</dd>
+            </div>
+            {WORSE > 0 && (
+              <div>
+                <dt>Slower</dt>
+                <dd>drops at least 1% more frames, or has that many more audio dropouts, than with an earlier release</dd>
+              </div>
+            )}
+            <div>
+              <dt>Frames differ</dt>
+              <dd>from Genesis Plus GX, another Genesis emulator: a bug in either one, or the game played out differently</dd>
+            </div>
           </dl>
         </details>
 
@@ -231,17 +146,6 @@ export default function Compatibility(): ReactNode {
             value={words}
             onChange={(e) => (setWords(e.target.value), setPage(0))}
           />
-          <select
-            aria-label="Release"
-            value={release}
-            onChange={(e) => (setRelease(e.target.value), setStatus(''), setPage(0))}>
-            <option value="">All releases</option>
-            {RELEASES.map((v) => (
-              <option key={v} value={v}>
-                Tested with {v}
-              </option>
-            ))}
-          </select>
           <select aria-label="Region" value={region} onChange={(e) => (setRegion(e.target.value), setPage(0))}>
             <option value="">All regions</option>
             {REGIONS.map((r) => (
@@ -260,7 +164,7 @@ export default function Compatibility(): ReactNode {
                 <th scope="col">Title</th>
                 <th scope="col">Region</th>
                 <th scope="col">Status</th>
-                <th scope="col">Releases</th>
+                <th scope="col">Release</th>
                 <th scope="col">Notes</th>
               </tr>
             </thead>
@@ -271,22 +175,16 @@ export default function Compatibility(): ReactNode {
                   <td>{g.region}</td>
                   <td>
                     <Badge status={g.status} />
-                    {g.finish && <span className={clsx(styles.change, styles.finished)}>Finished with {g.finish.version}</span>}
-                    {g.change && <ChangeTag change={g.change} />}
-                  </td>
-                  <td>
-                    <Releases game={g} />
-                  </td>
-                  <td>
-                    {g.note}
-                    {g.finish && (
-                      <span className={styles.why}>
-                        Played from power-on to the end in {g.finish.minutes} minutes: {count(g.finish.lost, 'dropped frame', 'dropped frames')},{' '}
-                        {count(g.finish.gaps, 'audio dropout', 'audio dropouts')}
+                    {g.worseThan && (
+                      <span className={clsx(styles.tag, styles.worse)}>
+                        {g.status === 'fails' ? 'Ran with' : 'Slower than'} {g.worseThan}
                       </span>
                     )}
-                    {g.change && <span className={styles.why}>Against {g.change.than}: {g.change.note}</span>}
                   </td>
+                  <td>
+                    <Release game={g} />
+                  </td>
+                  <td>{g.note}</td>
                 </tr>
               ))}
             </tbody>
@@ -294,7 +192,7 @@ export default function Compatibility(): ReactNode {
         ) : (
           <p className={styles.none}>
             No game matches.{' '}
-            <button type="button" onClick={() => (setWords(''), setStatus(''), setRelease(''), setRegion(''), setPage(0))}>
+            <button type="button" onClick={() => (setWords(''), setStatus(''), setRegion(''), setPage(0))}>
               Show all games
             </button>
           </p>

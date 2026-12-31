@@ -4,6 +4,7 @@ const sidebars: SidebarsConfig = {
   docs: [
     'intro',
     'getting-started',
+    {type: 'link', label: 'Compatibility', href: '/compatibility'}, // phones show this list before the site's own menu
     {
       type: 'category',
       label: 'Architecture',
