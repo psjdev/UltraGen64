@@ -364,6 +364,7 @@ static void dma_copy(void) {
 }
 int vdp_irq(void) { return V->vint && R(1) & 0x20 ? 6 : V->hint && R(0) & 0x10 ? 4 : 0; }
 static u8 both;            // two words in one instruction
+static void reg0_changed(u32 old, u32 v);
 static void irq_changed(void) {
     int l = vdp_irq(); if (l > (int)cpu68k.irq && !both) md.irq_late = l;
     cpu68k.irq = l;
@@ -377,7 +378,7 @@ static void reg_w(int r, u32 v) {
     if (r > 10 && !(R(1) & 4)) return;       // out of reach in the Master System's mode
     u8 old = R(r); R(r) = v; V->line_dirty = 1;
     switch (r) {
-    case 0: if ((old ^ v) & 0x10) irq_changed(); break;
+    case 0: if ((old ^ v) & 0x12) reg0_changed(old, v); break;
     case 1: if ((old ^ v) & 0x20) irq_changed(); break;
     case 12: V->set_dirty = 1; bases(); if (V->line_done == 0) frame->h40 = H40; break;
     case 2: case 3: case 4: case 16: V->set_dirty = 1; break;
@@ -452,13 +453,16 @@ int jit_row_c(u32 d) {
     cpu68k.cycles += all; *from += words * 2; return 1;
 }
 #endif
-static u32 hv(void) {
+static inline __attribute__((always_inline)) u32 hv_now(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
     u32 h = H40 ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
     if (H40) { if (h > 0xb6) h += 0xe4 - 0xb7; } else if (h > 0x93) h += 0xe9 - 0x94;
     if (l > 234) l -= 6;
     return (l & 0xff) << 8 | (h & 0xff);
 }
+static u32 hv_held;
+static __attribute__((noinline, section(".text.asks"))) void reg0_changed(u32 old, u32 v) { if (v & ~old & 2) hv_held = hv_now(); if ((old ^ v) & 0x10) irq_changed(); }      // bit 1: the counters stand still
+static u32 hv(void) { return R(0) & 2 ? hv_held : hv_now(); }
 static __attribute__((cold, noinline)) u32 ask_marks(u32 want) {
     V->marks_asked |= want; if (in_display) { sprites_before(); marks(V->spr_done, want); }
     return V->marks & want;

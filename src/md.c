@@ -98,7 +98,7 @@ static void io_w(u32 a, u32 v) {
 static u32 z80_area_r(u32 a) {
     cpu68k.cycles--; z80_sync(now_mclk()); a &= 0x7fff;
     if (a < 0x4000) return z80_ram[a & 0x1fff];
-    if (a < 0x6000) return fm_status(now_mclk());
+    if (a < 0x6000) return a & 3 ? fm_echo() : fm_status_68k(now_mclk());
     return 0xff;
 }
 #ifdef N64
@@ -210,7 +210,7 @@ _Static_assert(__builtin_offsetof(md_t, z80_bank) == 100, "MD_BANK in z80_entry.
 #endif
 u32 z80_read_ext(u32 a) {
     if (a >= 0x8000) { z80_bus_wait(); bank_point(); u32 p = md.z80_bank | (a & 0x7fff); return p < 0xe00000 ? bus_r8(p) : 0xff; }
-    if (a < 0x6000) return fm_status(z80_now());
+    if (a < 0x6000) return a & 3 ? fm_echo() : fm_status(z80_now());
     return 0xff;
 }
 void z80_write_ext(u32 a, u32 v) {

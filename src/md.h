@@ -160,7 +160,7 @@ extern u32 *fm_cmd; extern int fm_ncmd;     // see fm.h
 extern s16 *fm_stream;                      // for each sample: the DAC's value, the PSG's
 void snd_reset(void);
 void fm_write(u32 t, int port, u32 v);
-u32  fm_status(u32 t);
+u32  fm_status(u32 t), fm_status_68k(u32 t), fm_echo(void);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples
 void snd_frame_next(int n);

@@ -200,6 +200,8 @@ static inline int sample_at(u32 t) { int s = place_of(t) / MCLK_SAMPLE; return s
 static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3))) * MCLK_SAMPLE; }
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
 static u32 t_next;          // nothing happens to the timers before this time of the frame
+static u32 busy_end, told;  // when the chip has taken the last byte; its last answer, and << 8 for how many pictures it stays on the pins
+#define LINGERS 14
 static __attribute__((noinline)) void timers_step(u64 t) {
     if (t_run & 1 && t >= ta_start + ta_len()) { u32 l = ta_len(); ta_start += (t - ta_start) / l * l; if (reg[0][0x27] & 4) t_flag |= 1; }
     if (t_run & 2 && t >= tb_start + tb_len()) { u32 l = tb_len(); tb_start += (t - tb_start) / l * l; if (reg[0][0x27] & 8) t_flag |= 2; }
@@ -207,12 +209,17 @@ static __attribute__((noinline)) void timers_step(u64 t) {
     t_next = n > base_t ? n - base_t : 0;
 }
 static inline void timers(u32 t) { if (t >= t_next) timers_step(base_t + t); }
-u32 fm_status(u32 t) { timers(t); return t_flag; }
+#define MCLK_BUSY (32 * 6 * 7)     // after a byte of data the chip needs 32 of its steps
+static inline u32 answer(u32 t) { u32 v = t_flag | (t < busy_end) << 7; told = v | LINGERS << 8; return v; }
+static __attribute__((noinline, section(".text.asks"))) u32 fm_status_late(u32 t) { timers_step(base_t + t); return answer(t); }
+u32 fm_status(u32 t) { return __builtin_expect(t >= t_next, 0) ? fm_status_late(t) : answer(t); }       // (some programs ask a thousand times a picture)
+u32 fm_status_68k(u32 t) { u32 v = fm_status(t); told += 256; return v; }     // (the Z80 may have heard something else before: fm_wait() has to know)
+u32 fm_echo(void) { return told >> 8 ? told & 255 : 0; }      // the other three addresses: the last answer stays on the pins for a while
 
 // master clocks from t until the status can change by itself
 u32 fm_wait(u32 t) {
-    u8 f = t_flag; timers(t); if (t_flag != f) return 0;     // it changed after the last look
-    u64 at = base_t + t, n = at + 1000000;
+    u8 f = t_flag; timers(t); if (t_flag != f || (t >= busy_end && (told & 0x80 || (told >> 8 > LINGERS && t - busy_end < 4000)))) return 0;     // it changed after the last look, or may have
+    u64 at = base_t + t, n = at + (t < busy_end ? busy_end - t : 1000000);
     if (t_run & 1 && ta_start + ta_len() < n) n = ta_start + ta_len(); if (t_run & 2 && tb_start + tb_len() < n) n = tb_start + tb_len();
     return n - at;
 }
@@ -300,7 +307,7 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
 }
 void fm_write(u32 t, int port, u32 v) {
     if (port < 0) { dac_run_to(sample_at(t)); fm_init_state(); return; }
-    if (port & 1) wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
+    if (port & 1) busy_end = t + MCLK_BUSY, wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
 }
 
 // ---- PSG ----
@@ -398,11 +405,11 @@ void snd_reset(void) {
     if (!fm_cmd) fm_cmd = cmds[0], fm_stream = stream0;
     memset(&psg, 0, sizeof psg); for (int i = 0; i < 4; i++) { psg.vol[i] = 15; psg.left[i] = 1; } psg.lfsr = 0x8000;
     memset(psgbuf, 0, sizeof psgbuf); memset(psg_amp, 0, sizeof psg_amp); psg_t = 0; psg_sum = 0;
-    cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; full_on = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
+    cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; busy_end = told = 0; full_on = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
 }
 int snd_frame_end(void) {
     u32 t = LINES * MCLK_LINE; int n = most;
-    timers(t); base_t += t; t_next = 0;
+    timers(t); base_t += t; t_next = 0; busy_end = busy_end > t ? busy_end - t : 0; if (told >> 8) told -= 256;
     dac_run_to(n); fm_ran += n; if (full_on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE); psg_out(n); if (dac_at < n) dac_at = n;
     return n;
 }
