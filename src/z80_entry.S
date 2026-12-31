@@ -80,7 +80,7 @@ z80_run:
     lhu $2, Z_PC($3)
     sw $4, Z_CYC($3)
     bnez $5, 4f
-    sltiu $1, $2, 0x2000
+    sltiu $1, $2, 0x4000
     beqz $1, 4f
     lw $6, %gp_rel(z_resume)($28)
     sll $1, $2, 2
@@ -167,7 +167,7 @@ z_link:
     .globl z_jump
 z_jump:
     blez $30, z_leave
-    sltiu $1, $2, 0x2000
+    sltiu $1, $2, 0x4000
     beqz $1, z_leave
     sll $3, $2, 2
     lui $1, %hi(z_table)

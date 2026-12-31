@@ -121,24 +121,31 @@ static void set_pan(int ch) {
 
 // ---- SSG-EG: envelopes that start over, turn around or stay loud ----
 // Few games use them, so the RSP knows nothing of them: it holds such an operator's level still, and the program follows the
-// envelope here, sample by sample as the chip does, and orders each level that is heard.
+// envelope here, sample by sample as the chip does, and orders each level that is heard. An operator whose tone has died away
+// needs nothing until its next key-on (ssg_rests()): ssg.at has only the others.
 u32 fm_ran;                     // samples made before this frame: the RSP's envelope clock (its third part, FM_EGCNT) goes by them
-static int ssg_inc(int rate, int cnt) {         // what a tick of the envelope clock does at this rate: 0 nothing, else 1 to 4
-    if (rate < 48) { int s = (rate >> 2) + __builtin_ctz(cnt) + 1 & 15; return !rate ? 0 : s == 12 ? 1 : s == 13 ? rate >> 1 & 1 : s == 14 ? rate & 1 : 0; }
-    static const u8 more[4] = { 0, 1, 5, 7 }; int i = (rate >> 2) - 11 + (more[rate & 3] >> (cnt & 3) & 1); return i > 4 ? 4 : i;
+static inline int ssg_inc(int rate, u32 low) {        // what a tick of the envelope clock does at this rate: 0 nothing, else 1 to 4. low: the count, and here its lowest set bit
+    if (rate < 48) { u32 t = (low & -low) >> (11 - (rate >> 2)); return !rate ? 0 : t == 1 ? 1 : t == 2 ? rate >> 1 & 1 : t == 4 ? rate & 1 : 0; }
+    static const u8 more[4] = { 0, 1, 5, 7 }; int i = (rate >> 2) - 11 + (more[rate & 3] >> (low & 3) & 1); return i > 4 ? 4 : i;
 }
+// Ticks from count cnt on that surely do nothing at this rate: as many as this has bits set (the others only come up with the lowest bits clear)
+static inline u32 ssg_idle(int rate) { return !rate ? 0xfff : rate < 48 ? (1 << (11 - (rate >> 2))) - 1 : 0; }
+static inline int ssg_rests(int o) { return ssg.o[o].state == 3 && !ssg.o[o].key && ssg.o[o].level == 0x3ff && ssg.o[o].heard == 0x3ff; }
 static __attribute__((noinline)) void ssg_run(int n) {
-    int ran = fm_ran + cur, wait = 0, busy = 1;
+    int ran = fm_ran + cur, wait = 0, busy = 1; u32 idle = 0;
+    int third = ran % 3, cnt = ran / 3 % 4095 + 1;     // where the envelope clock is: its count goes on after each third sample
     while (n) {
-        int third = ran % 3, cnt = 0; if (!busy) { int k = 2 - third; if (k >= n) { wait += n; break; } wait += k; n -= k; ran += k; third = 2; }
-        if (third == 2) cnt = ran / 3 % 4095 + 1;
-        busy = 0;
+        if (!busy) {        // on to the next tick that may change something
+            int k = 2 - third, t = -cnt & idle; if (t > 4095 - cnt) t = 4095 - cnt;
+            k += t * 3; if (k >= n) { wait += n; break; } wait += k; n -= k; third = 2; cnt += t;
+        }
+        busy = 0; idle = 0xfff;
         for (int i = 0; i < ssg.n; i++) {
             int o = ssg.at[i], l = ssg.o[o].level, was = l, m = ssg.o[o].mode, st = ssg.o[o].state, next = st, key = ssg.o[o].key, up = ssg.o[o].up, again = 0, start = 0, at = (o >> 3) * 16 + (o & 7) * 2;
             if (l & 0x200) { start = !(m & 3); again = key && !(m & 1); if ((m & 3) == 2) up ^= 1; if ((m & 3) == 3) up = 1; }
             up &= key; int heard = (up ^ m >> 2) & key ? 512 - l & 0x3ff : l, stay = key && ((m & 7) == 5 || (m & 7) == 3);
             if (heard != ssg.o[o].heard) { if (wait) cmd(FMC_RUN | wait), wait = 0; poke(FM_LEVEL + at, heard); ssg.o[o].heard = full_on ? -1 : heard; }
-            int rate = ssg.o[o].rate[again ? 0 : st], inc = cnt ? ssg_inc(rate, cnt) : 0;
+            int rate = ssg.o[o].rate[again ? 0 : st], inc = third == 2 ? ssg_inc(rate, cnt) : 0;
             if (again) { next = 0; if (rate >= 62) l = 0; else if (!st && l && inc) l += (int)((u32)~l << inc) >> 5; }
             else if (!st) { if (!l) next = 1; else if (inc && rate < 62) l += (int)((u32)~l << inc) >> 5; }
             else {
@@ -148,13 +155,16 @@ static __attribute__((noinline)) void ssg_run(int n) {
             if (start) { if (wait) cmd(FMC_RUN | wait), wait = 0; poke(FM_PH_HI + at, 0); poke(FM_PH_LO + at, 0); }
             if (l != was || next != st || up != ssg.o[o].up || start) busy = 1;
             ssg.o[o].level = l; ssg.o[o].state = next; ssg.o[o].up = up;
+            if (st == 0 || l < 512) idle &= ssg_idle(rate);
+            if (ssg_rests(o)) { ssg.n--; for (int k = i--; k < ssg.n; k++) ssg.at[k] = ssg.at[k + 1]; }
         }
-        wait++; n--; ran++;
+        wait++; n--; if (++third == 3) { third = 0; if (++cnt > 4095) cnt = 1; }
+        if (!ssg.n) { wait += n; break; }
     }
     if (wait) cmd(FMC_RUN | wait);
 }
 static inline void run(int n) { if (ssg.n) ssg_run(n); else cmd(FMC_RUN | n); }
-static void ssg_list(void) { ssg.n = 0; for (int o = 0; o < 32; o++) if (SSG_ON(o)) ssg.at[ssg.n++] = o; }
+static void ssg_list(void) { ssg.n = 0; for (int o = 0; o < 32; o++) if (SSG_ON(o) && !ssg_rests(o)) ssg.at[ssg.n++] = o; }
 static inline void dac_run_to(int s);
 static void key(int ch, int bits) {     // bit per group
     int b = BANK(ch); if (fm_ncmd > FM_CMDS - 128) is_full(0);     // (all of it or nothing, with a step of the LFO on the way: see catch_up())
@@ -164,7 +174,7 @@ static void key(int ch, int bits) {     // bit per group
         if (SSG_ON(o)) {
             if (on) { poke(FM_PH_HI + g * 16 + ch * 2, 0); poke(FM_PH_LO + g * 16 + ch * 2, 0); ssg.o[o].state = 0; ssg.o[o].up = 0; if (ssg.o[o].rate[0] >= 62) ssg.o[o].level = 0; }
             else ssg.o[o].level = ssg.o[o].heard & 0x3ff, ssg.o[o].state = 3;
-            ssg.o[o].key = on; continue;
+            ssg.o[o].key = on; ssg_list(); continue;
         }
         if (on) {
             int kc; u32 fb; op_freq(ch, g, &fb, &kc); int r = IN_BANK(ch) + g * 4, ar = reg[b][0x50 + r] & 31;
@@ -348,7 +358,7 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
             set_inc(ch, g); set_tl(ch, g); set_rates(ch, g);
         }
     }
-    for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
+    ssg_list(); for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
 }
 __attribute__((noinline, section(".text.asks"))) void fm_reset(u32 t) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); }        // the reset line
 

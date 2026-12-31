@@ -1,5 +1,6 @@
 // Translates Z80 code into VR4300 code, a stretch at a time, and does exactly what z80.c does,
-// to the clock. Code in the Z80's RAM only; the rest, and rare instructions, go to z80.c.
+// to the clock. Code in the Z80's RAM only, also where it shows up again at 0x2000 (such a stretch has its own addresses, for calls
+// push them); the rest, and rare instructions, go to z80.c.
 //
 // Drivers change their own code. Every byte of RAM has a mark that says whether translated code
 // came from it; writing a marked byte throws those stretches away. Bytes that keep changing
@@ -22,7 +23,7 @@ extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
 #define MARK 0x3000
 #define SZT  0x2000
 #define SZPT 0x2100
-void *z_table[0x2000]; const u8 *z_bankp;
+void *z_table[0x4000]; const u8 *z_bankp;
 extern void z_leave(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_stop(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
 extern u32 *z_resume, z_resume_pc;       // see z_translate()
@@ -130,7 +131,7 @@ static int bytes_change(const zi_t *i, int from, int to) { for (int k = from; k 
 static int live_at(u32 pc, int depth) {
     int live = 0, dead = 0; if (z_exact) return fALL;
     for (int k = 0; k < 6; k++) {
-        if (pc >= 0x2000) break;
+        if (pc >= 0x4000) break;
         zi_t i; look(pc, &i); if (bytes_change(&i, 0, i.len)) break;
         live |= i.uses & ~dead; if (i.kind != K_COND) dead |= i.sets;
         if ((live | dead) == fALL || i.kind == K_STEPEND) break;
@@ -206,9 +207,9 @@ static void at_known(int k, int r, u32 a) {
 }
 // operands: constants, or read as the code runs where they keep changing
 static zi_t *cur;
-static void imm8(int d, int at) { if (bytes_change(cur, at, at + 1)) IT(LBU, d, BASE, cur->pc + at); else li(d, rb(cur->pc + at)); }
+static void imm8(int d, int at) { if (bytes_change(cur, at, at + 1)) IT(LBU, d, BASE, (cur->pc + at) & 0x1fff); else li(d, rb(cur->pc + at)); }
 static void imm16(int d, int at) {
-    if (bytes_change(cur, at, at + 2)) { IT(LBU, AT, BASE, cur->pc + at + 1); IT(LBU, d, BASE, cur->pc + at); sll(AT, AT, 8); or_(d, d, AT); } else li(d, rw(cur->pc + at));
+    if (bytes_change(cur, at, at + 2)) { IT(LBU, AT, BASE, (cur->pc + at + 1) & 0x1fff); IT(LBU, d, BASE, (cur->pc + at) & 0x1fff); sll(AT, AT, 8); or_(d, d, AT); } else li(d, rw(cur->pc + at));
 }
 // what LD A,(nn) and the like get at; k as in at_known()
 static void at_word(int k, int r, int at) {
@@ -216,7 +217,7 @@ static void at_word(int k, int r, int at) {
     imm16(A0, at); if (k & 2) { if (k & 1) wr16(r, A0, 1); else wr(r, A0); } else if (k & 1) rd16(r, A0, S_RD16); else rd(r, A0);
 }
 static int disp(void) {                 // IX + d, in the register that comes back
-    if (bytes_change(cur, 2, 3)) { IT(LB, AT, BASE, cur->pc + 2); addu(A0, cur->x, AT); return A0; }
+    if (bytes_change(cur, 2, 3)) { IT(LB, AT, BASE, (cur->pc + 2) & 0x1fff); addu(A0, cur->x, AT); return A0; }
     int d = (s8)rb(cur->pc + 2); if (!d) return cur->x; addiu(A0, cur->x, d); return A0;
 }
 
@@ -440,7 +441,7 @@ static void start_again(void) {
 void z80_flush(void) {
     for (int i = 0; i < 0x1fff; i++) if (z80_ram[i] == 0xed && (z80_ram[i + 1] & 0xef) == 0x4f) z_keep_r = 1;
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
-    if (!base) { for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; extern void jit_hot_end(void) __attribute__((weak)); void *room = memalign(0x4000, CODE_BYTES + 0x4000); assertf(room, "z80: no memory"); base = cp = room + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
+    if (!base) { for (int i = 0; i < 0x4000; i++) z_table[i] = z_new; extern void jit_hot_end(void) __attribute__((weak)); void *room = memalign(0x4000, CODE_BYTES + 0x4000); assertf(room, "z80: no memory"); base = cp = room + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
     start_again();
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
@@ -462,7 +463,7 @@ static void forget(u32 pc) {           // all stretches from here: their old cod
     }
     z_table[pc] = z_new; z_resume = 0;
 }
-static void compare(u32 pc, int b, int kind, int to, int cy, int r) { IT(LBU, AT, BASE, pc + b); xori(AT, AT, rb(pc + b)); defer(kind, to, cy, r); w(BNE(AT, ZR)); nop(); }
+static void compare(u32 pc, int b, int kind, int to, int cy, int r) { IT(LBU, AT, BASE, (pc + b) & 0x1fff); xori(AT, AT, rb(pc + b)); defer(kind, to, cy, r); w(BNE(AT, ZR)); nop(); }
 static void go(u32 pc) { li(V0, pc); jmp(z_jump); nop(); }
 static int exact;
 // An exit: the clocks that aren't taken off yet go in the slot. The address behind it is for z_do_link(); above it how far back the
@@ -470,7 +471,7 @@ static int exact;
 static void refresh(int r) { if (r && z_keep_r) addiu(R, R, r); }
 static void exit_to(u32 pc, int cy, int r, u32 *from) {
     u32 *at = cp; refresh(r);
-    if (pc < 0x2000) { int near = from && !cy && cp == at && cp - from < 0x10000 ? cp - from : 0; jal(z_link); if (cy) addiu(CYC, CYC, cy); else nop(); w(near << 16 | pc); }
+    if (pc < 0x4000) { int near = from && !cy && cp == at && cp - from < 0x10000 ? cp - from : 0; jal(z_link); if (cy) addiu(CYC, CYC, cy); else nop(); w(near << 16 | pc); }
     else { if (cy) addiu(CYC, CYC, cy); jmp(z_leave); ori(V0, ZR, pc); }
 }
 // a branch out of the stretch, after which that many clocks are gone
@@ -489,20 +490,22 @@ static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
     if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) start_again();
-    int n = 0; u32 p = pc; total = 0;
+    int n = 0; u32 p = pc, top = (pc | 0x1fff) + 1; total = 0;
     while (n < LONGEST) {
-        zi_t *i = &t[n]; look(p, i); if (p + i->len > 0x2000) break;
+        zi_t *i = &t[n]; look(p, i); if (p + i->len > top) break;
         if (!z_keep_r && i->op == 0xed && (i->op2 & 0xef) == 0x4f) z_keep_r = 1, start_again();       // (LD R,A and LD A,R)
         // code that keeps changing goes to the interpreter, unless it's only an operand
         int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
         i->check = 0; int lone = i->op == 0 && i->len == 1 && rb(p) != 0;      // a prefix that does nothing: because of what comes behind it
-        for (int b = 0; b < i->len + lone; b++) if (changed[i->pc + b] >= 3 && (b <= same + lone || (i->pre && i->op == 0xcb && b == 3) || i->kind == K_COND || (i->kind == K_END && i->op != 0xc3 && i->op != 0xcd))) i->check |= 1 << b;
-        if (i->check && toomany[i->pc] >= 32) { i->check = 0; i->kind = K_STEPEND; i->uses = fALL; }
+        for (int b = 0; b < i->len + lone; b++) if (changed[(i->pc + b) & 0x1fff] >= 3 && (b <= same + lone || (i->pre && i->op == 0xcb && b == 3) || i->kind == K_COND || (i->kind == K_END && i->op != 0xc3 && i->op != 0xcd))) i->check |= 1 << b;
+        if (i->check && toomany[i->pc & 0x1fff] >= 32) { i->check = 0; i->kind = K_STEPEND; i->uses = fALL; }
         n++; if (i->kind == K_STEPEND) { p += i->len; break; }
         total += i->cyc; p += i->len;
         if (i->kind == K_END || total > 170) break;
         if (i->kind == K_COND && (i->op & 0xc7) != 0xc0 && target(i) == pc) break;
     }
+    // Pushes don't look for marks: what lies right below the stack stays with the interpreter. (A program that has run away gets there.)
+    if (((p - 1 - z80.sp.w + 16) & 0x1fff) < p - 1 - pc + 16) n = 0;
     if (!n) { li(V0, pc); jmp(z_short); nop(); void *c = cp - 3; flush_icache(c, 16); return c; }
     zi_t *l = &t[n - 1]; int live = fALL;
     if (l->kind == K_OP || l->kind == K_STEP || l->kind == K_COND) live = live_at(p, 2); else if (l->kind == K_END && l->op != 0xc9 && l->op != 0xe9 && !bytes_change(l, 0, l->len)) live = live_at(target(l), 2);
@@ -520,7 +523,7 @@ void *z_translate(u32 pc) {
     u32 *last = 0, *miss = 0;
     if (t[0].check) {
         int have = 0; for (int k = 0; k < nblk; k++) if (blk[k].lo == pc && blk[k].other) { have++; if (blk[k].other > last) last = blk[k].other; }
-        if (have >= 6) { toomany[pc]++; forget(pc); last = 0; }
+        if (have >= 6) { toomany[pc & 0x1fff]++; forget(pc); last = 0; }
         for (int b = 0; b < 4; b++) if (t[0].check >> b & 1) compare(pc, b, L_NEXT, pc, 0, 0);
     }
     // Too few clocks for it: a trap, and the word in front of the stretch says where it goes then (jit_entry.S). With compares before it, a branch.
@@ -575,10 +578,10 @@ void *z_translate(u32 pc) {
         }
     }
     flush_icache(aside, (u8 *)cp - (u8 *)aside); far_cp = cp; cp = over; flush_icache(start, (u8 *)cp - (u8 *)start);
-    for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[t[k].pc + b] < 3) z_mem.mark[t[k].pc + b] = 1;
-    if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < 0x2000 && changed[p] < 3) z_mem.mark[p] = 1; p++; }
+    for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[(t[k].pc + b) & 0x1fff] < 3) z_mem.mark[(t[k].pc + b) & 0x1fff] = 1;
+    if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < top && changed[p & 0x1fff] < 3) z_mem.mark[p & 0x1fff] = 1; p++; }
     z_blocks++; if (exact) return start;
-    blk[nblk++] = (zblock_t){ pc, p, start, miss, out }; shorts[pc] = 0;
+    blk[nblk++] = (zblock_t){ pc, p, start, miss, out }; shorts[pc & 0x1fff] = 0;
     if (last) { *last = 2u << 26 | ((u32)start >> 2 & 0x3ffffff); flush_icache(last, 4); } else z_table[pc] = start;
     return start;
 }
@@ -618,13 +621,15 @@ static void drop(u32 a) {
     z_changes++; if (changed[a] < 255) changed[a]++;
     int left = z_mem.mark[a] == 2; z_mem.mark[a] = 0; if (left) return;
     u32 lo = a, hi = a + 1;
-    for (int i = 0; i < nblk; i++) if (a >= blk[i].lo && a < blk[i].hi) { if (blk[i].lo < lo) lo = blk[i].lo; if (blk[i].hi > hi) hi = blk[i].hi; forget(blk[i].lo); i = -1; }
+    #define LO(i) (blk[i].lo & 0x1fffu)
+    #define HI(i) (LO(i) + blk[i].hi - blk[i].lo)
+    for (int i = 0; i < nblk; i++) if (a >= LO(i) && a < HI(i)) { if (LO(i) < lo) lo = LO(i); if (HI(i) > hi) hi = HI(i); forget(blk[i].lo); i = -1; }
     // a sound program is written over byte by byte: what no other stretch holds needs no look any more (2; it still counts
     // as changed when it's written)
     if (hi > 0x2000) hi = 0x2000;
     u8 held[256]; if (hi - lo > sizeof held) lo = a, hi = a + 1;
     memset(held, 0, hi - lo);
-    for (int i = 0; i < nblk; i++) if (blk[i].lo < hi && blk[i].hi > lo) for (u32 k = blk[i].lo > lo ? blk[i].lo : lo; k < hi && k < blk[i].hi; k++) held[k - lo] = 1;
+    for (int i = 0; i < nblk; i++) if (LO(i) < hi && HI(i) > lo) for (u32 k = LO(i) > lo ? LO(i) : lo; k < hi && k < HI(i); k++) held[k - lo] = 1;
     for (u32 k = lo; k < hi; k++) if (z_mem.mark[k] && !held[k - lo]) z_mem.mark[k] = 2;
     z_mem.mark[a] = 0;
 }
@@ -649,7 +654,7 @@ void *zc_stepend(void) {     // block copies go on until they are done
         }
     do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.pc.w == pc && z80.cycles > 0 && !z80.halted);
     z80_stop = 0; pc = z80.pc.w;
-    return z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && !z80.ei_wait && pc < 0x2000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
+    return z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && !z80.ei_wait && pc < 0x4000 && z_table[pc] != z_new ? z_table[pc] : 0;     // straight on where it goes on
 }
 u32 fm_wait(u32 t);
 void zc_idle(s32 c, u32 r, int fm) {
@@ -664,24 +669,24 @@ void z_run_on(s32 fresh) {
     if (fresh && z80.cycles < 12 && !(z_resume && z_resume_pc == z80.pc.w)) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
-        if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x2000) {
-            if (pc >= 0x2000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
+        if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x4000) {
+            if (pc >= 0x4000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
             else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
             continue;
         }
         z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (!z_enter(c)) continue; z_run_few(); return; }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
-        if (z_table[pc] == z_new && cold[pc] < z_cold) {
-            cold[pc]++; u32 q;
-            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x2000 && z_table[z80.pc.w] == z_new);
+        if (z_table[pc] == z_new && cold[pc & 0x1fff] < z_cold) {
+            cold[pc & 0x1fff]++; u32 q;
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x4000 && z_table[z80.pc.w] == z_new);
             z80_stop = 0; if (z80.cycles <= 0) return;
-            pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x2000) continue;
+            pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x4000) continue;
         }
         if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z_run_few(); return; }
     }
 }
-void z_run_few(void) { u32 pc = z80.pc.w; if (pc < 0x2000 && shorts[pc] < z_few && ++shorts[pc] == z_few) make_twin(pc); z80_interp(); }
+void z_run_few(void) { u32 pc = z80.pc.w; if (pc < 0x4000 && shorts[pc & 0x1fff] < z_few && ++shorts[pc & 0x1fff] == z_few) make_twin(pc); z80_interp(); }
 
 // For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
 asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = far_end");
