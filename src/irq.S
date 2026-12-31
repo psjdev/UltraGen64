@@ -1,6 +1,6 @@
-# The interrupts of the RSP, the RDP and the sound: straight to the functions that take them, a few times a frame. libdragon's
-# way takes some 70 lines of the code cache each time; it still gets all others (picture, controllers, cartridge, reset button), and
-# these too when they come together with one of those. (Its own functions for the three are registered as well, for that.)
+# The interrupts of a frame, straight to the functions that take them. libdragon's way takes some 70 lines of the code cache each time.
+# It still gets the cartridge's and the reset button's, those of the picture and the controllers when main.c wants it so (vi_own,
+# pad_own), and all others that come together with one of these; so its own functions are registered as well.
 #define zero $0
 #define AT $1
 #define v0 $2
@@ -32,7 +32,9 @@
     .set noreorder
     .set noat
     .section .text.int_fast, "ax", @progbits
-    .weak sp_done, dp_done, ai_irq
+    .weak sp_done, dp_done, ai_irq, vblank
+    .comm vi_own, 4, 4          # the picture and the controllers belong to main.c, not to libdragon
+    .comm pad_own, 4, 4
     lui gp, 0                   # (never run: here ends the way back that libdragon's backtrace looks for)
     .globl int_fast
 int_fast:                       # from jit_vec_gen
@@ -43,8 +45,13 @@ int_fast:                       # from jit_vec_gen
     lw k0, 8(k1)                # MI_INTR
     lw k1, 12(k1)               # MI_MASK
     and k0, k0, k1
-    andi k1, k0, 0x1a
-    bnez k1, 9f                 # SI, VI, PI
+    andi k1, k0, 0x12           # SI (masked while we read the controllers), PI
+    bnez k1, 9f
+    andi k1, k0, 8              # VI: ours?
+    beqz k1, 1f
+    lw k1, %gp_rel(vi_own)(gp)
+    beqz k1, 9f
+1:  beqz k0, 8f
     addiu k1, sp, -FRAME        # (sp itself changes in a way that the backtrace doesn't take for a function's start)
     sd ra, REST+0(k1); sd AT, REST+8(k1); sd v0, REST+16(k1); sd v1, REST+24(k1); sd a0, REST+32(k1); sd a1, REST+40(k1)
     sd a2, REST+48(k1); sd a3, REST+56(k1); sd t0, REST+64(k1); sd t1, REST+72(k1); sd t2, REST+80(k1); sd t3, REST+88(k1)
@@ -79,7 +86,13 @@ int_fast:                       # from jit_vec_gen
     li t1, 0x800
     jal dp_done
     sw t1, 0(t0)
-3:  lw t3, REST+164(sp)
+    lw k0, REST+168(sp)
+3:  andi t0, k0, 8
+    beqz t0, 4f
+    lui t0, 0xa440
+    jal vblank
+    sw zero, 16(t0)
+4:  lw t3, REST+164(sp)
     lw t2, REST+160(sp)
     ld t0, REST+144(sp)
     ld t1, REST+152(sp)
@@ -91,7 +104,22 @@ int_fast:                       # from jit_vec_gen
     ld a2, REST+48(sp); ld a3, REST+56(sp); ld t0, REST+64(sp); ld t1, REST+72(sp); ld t2, REST+80(sp); ld t3, REST+88(sp)
     ld t4, REST+96(sp); ld t5, REST+104(sp); ld t6, REST+112(sp); ld t7, REST+120(sp); ld t8, REST+128(sp); ld t9, REST+136(sp)
     addiu sp, sp, FRAME
-    move k1, zero               # wakes SLEEP()
+8:  move k1, zero               # wakes SLEEP()
     eret
 9:  j inthandler
     move k1, zero
+# void int_library(void): the picture and the controllers back to libdragon
+    .section .text.unlikely.int_library, "ax", @progbits
+    .globl int_library
+int_library:
+    lui v0, 0xa480
+1:  lw v1, 24(v0)               # SI_STATUS
+    andi v1, v1, 3
+    bnez v1, 1b
+    li v1, 8
+    sw zero, 24(v0)
+    lui v0, 0xa430
+    sw v1, 12(v0)               # its interrupt is on again
+    sw zero, %gp_rel(vi_own)(gp)
+    jr ra
+    sw zero, %gp_rel(pad_own)(gp)

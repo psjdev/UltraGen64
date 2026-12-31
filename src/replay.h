@@ -3,6 +3,7 @@
 // whole of it lies, if not here), 16 bytes 0, the game file's SHA-256. Then two bytes a picture: the second controller's buttons and the first
 // one's, as the Genesis has them (bits 0 to 7: up, down, left, right, B, C, A, start). Then two bytes
 // for every eighth picture, a check of the game's memory.
+extern u8 replay_on;          // one is being played on the console
 #define REPLAY_MAGIC 0x504c4159
 #define REPLAY_HEAD 64
 #define REPLAY_FIRST 2166136261u
