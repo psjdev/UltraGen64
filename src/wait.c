@@ -42,7 +42,7 @@ static void after_turn(void) {
 }
 static int is_still(const struct wait_op *o) {
     int r = o->a >> 1 & 15, p = r >= 1 && r <= 3 ? r - 1 : r >= 4 && r <= 6 ? r - 4 : -1;
-    if (p < 0) return 1; if (md.tap) return 0;
+    if (p < 0) return 1; if (TAP_ON || (md.tap && o->kind & WRITE && (r > 3 || o->v & 0x20))) return 0;       // (see tap_ask() in md.c)
     if (p < 2 && (md.pad_low[p] || (p < md.npads && !md.three && md.pad_th[p] >> 1 < 4 && !(calm >> p & 1)))) return 0;
     return !(o->kind & WRITE && r >= 4) || (md.pad_ctrl[p] == (o->v & 0xff) && (o->v & 0x40 || !(md.pad_ctrl[p] & ~md.pad_data[p] & 0x40)));
 }

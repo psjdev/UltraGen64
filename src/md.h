@@ -116,6 +116,7 @@ typedef struct {
 extern md_t md;
 
 enum { TAP_NONE, TAP_SEGA, TAP_EA, TAP_ASK };     // TAP_ASK: more than two pads, and the game hasn't said yet which adapter it knows
+#define TAP_ON ((u8)(md.tap - 1) < 2)     // one is there
 #define TAP_SURE 3         // md.tap_try: a pad has been read through it, or the cartridge has sockets of its own
 void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
 void md_reset(void);
