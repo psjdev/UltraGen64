@@ -61,9 +61,11 @@ REPLAY=GAME.play CHECK=1 ./host GAME.bin 0 /tmp/x     # tests/host.c, adds the c
 tests/replay.sh GAME.bin GAME.play                    # both builds
 ```
 
+`pack.py` places recordings of up to about two hours between the emulator and the game. Longer ones go after the game, which v0.2.8 and older don't support.
+
 A recording identifies the game by its SHA-256 hash and contains no data from it. Games that store measured times in their memory, such as GENBENCH60, don't give the same result in both builds.
 
-Three games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2 and Dr. Robotnik's Mean Bean Machine. The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
+Four games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2, Knuckles in Sonic 2 and Dr. Robotnik's Mean Bean Machine. The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
 
 ## Sound
 

@@ -10,12 +10,12 @@
 #include "version.h"        // made by the Makefile
 #define AT 0x10100000       // in the empty space between the emulator and the game
 #define GAME_AT 0x10200000
-static u8 on; static u32 n, count, check, same, late; static u16 now;      // late: one bit for each of the last 32 checks
+static u8 on; static u32 at, n, count, check, same, late; static u16 now;      // late: one bit for each of the last 32 checks
 
 static u32 half(u32 at) { return io_read(at & ~3) >> (at & 2 ? 0 : 16) & 0xffff; }
 static void show(void) {
     char b[4][48]; int good = replay_same(same, count / REPLAY_EVERY, __builtin_popcount(late));
-    snprintf(b[0], 48, "UltraGen64 %s", VERSION); snprintf(b[1], 48, "Played %lu pictures", count); snprintf(b[2], 48, "%lu of %lu checks right", same, count / REPLAY_EVERY);
+    snprintf(b[0], 48, "UltraGen64 %s", VERSION); snprintf(b[1], 48, "Played %lu frames", count); snprintf(b[2], 48, "%lu of %lu checks right", same, count / REPLAY_EVERY);
     snprintf(b[3], 48, good ? "Same as recorded" : "NOT as recorded"); debugf("replay: end, %s, %s, %s, %s\nDONE\n", b[0], b[1], b[2], b[3]);
     for (;;) {      // (pictures that are still waiting come first)
         surface_t s = surface_make_linear((void *)(0xA0000000 | *(volatile u32 *)0xA4400004 & 0x7fffff), FMT_RGBA16, 320, 240);
@@ -27,15 +27,15 @@ void __real_joypad_poll(void); bool __real_joypad_is_connected(joypad_port_t p);
 // The first call comes before the game starts, then one before each of its pictures.
 void __wrap_joypad_poll(void) {
     __real_joypad_poll();
-    if (!md.ram) { on = io_read(AT) == REPLAY_MAGIC && io_read(AT + 8) == io_read(GAME_AT + 0x18c); count = io_read(AT + 4); return; }      // (what another game has left in a flash cart's memory doesn't count)
+    if (!md.ram) { on = io_read(AT) == REPLAY_MAGIC && io_read(AT + 8) == io_read(GAME_AT + 0x18c); count = io_read(AT + 4); at = io_read(AT + 12) ? 0x10000000 + io_read(AT + 12) : AT; return; }      // (what another game has left in a flash cart's memory doesn't count)
     if (!on) return;
     if (n) {
         check = replay_check(check, n - 1, md.ram);
-        if (n % REPLAY_EVERY == 0) { int ok = half(AT + REPLAY_HEAD + count * 2 + (n / REPLAY_EVERY - 1) * 2) == REPLAY_BITS(check); same += ok; late = late << 1 | ok; if (!ok) debugf("replay: other memory at %lu\n", n); }
+        if (n % REPLAY_EVERY == 0) { int ok = half(at + REPLAY_HEAD + count * 2 + (n / REPLAY_EVERY - 1) * 2) == REPLAY_BITS(check); same += ok; late = late << 1 | ok; if (!ok) debugf("replay: other memory at %lu\n", n); }
         if (n % 1000 == 0) debugf("replay: %lu pictures, %lu of %lu\n", n, same, n / REPLAY_EVERY);
     }
     if (n == count) show();
-    now = half(AT + REPLAY_HEAD + n * 2); n++;
+    now = half(at + REPLAY_HEAD + n * 2); n++;
 }
 bool __wrap_joypad_is_connected(joypad_port_t p) { return on ? p < 2 : __real_joypad_is_connected(p); }
 joypad_inputs_t __wrap_joypad_get_inputs(joypad_port_t p) { return on ? (joypad_inputs_t){0} : __real_joypad_get_inputs(p); }

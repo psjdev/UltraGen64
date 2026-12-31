@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Knuckles in Sonic 2",
+    "bytes": 3407872,
+    "sha256": "3da827d319a60b6180e327c37e1fe5d448746c1644cce01ada1f2788d1e182f4"
+  },
+  "recording": {
+    "file": "v0.2.7.play.gz",
+    "sha256": "8528d659c91f36dda1f06d17f0be8242e88083acd93813bf124df2d087ef319f",
+    "frames": 211977
+  },
+  "emulator": {
+    "version": "v0.2.7",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.2.7/ultragen64.z64",
+    "sha256": "7824747ba08490a1d8d9cc4706ea8ad95c6e38370f894bb4ac449e6f92d98355"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 211977,
+    "checks_right": 26495,
+    "checks": 26497,
+    "verdict": "Same as recorded"
+  }
+}
