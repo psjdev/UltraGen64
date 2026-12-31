@@ -244,7 +244,7 @@ static void look(u32 pc, ins_t *i) {
 
 // Does this MOVE have a word at a fixed odd address? Then the interpreter does it, which knows what a Genesis makes of that. (An
 // odd address in a register is not noticed: the word below it is taken.)
-static int at_odd(u32 pc, const ins_t *i) {
+static __attribute__((noinline)) int at_odd(u32 pc, const ins_t *i) {
     int op = i->op, r = op >> 12, s = op & 63, d = op >> 6 & 7; if ((r != 2 && r != 3) || i->kind != K_NORMAL) return 0;
     return ((s & ~1) == 0x38 && code16(pc + (s & 1 ? 4 : 2)) & 1) || (d == 7 && (op >> 9 & 7) < 2 && code16(pc + i->len - 2) & 1);
 }
@@ -544,6 +544,12 @@ static void emit_exit(u32 pc, int cyc) {
     if (pc == block_pc) { jmp(block_code); addiu(CYC, CYC, -cyc); }     // (never the one-instruction kind)
     else { jal(jit_link); addiu(CYC, CYC, -cyc); w(pc); later(pc); }
 }
+static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;     // see idle_loop()
+// A loop that waits as long as the video chip's queue is full: straight on, as the next word waits just as long by itself (full_loop in vdp.c).
+static __attribute__((noinline)) void full_exit(u32 next, int cyc) {
+    if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
+    sll(AT, AT, 8); li(V1, 0xc0000400); u32 *no = cp; w(BNE(AT, V1)); nop(); emit_exit(next, cyc); patch(no, cp);
+}
 static void exit_jump(int cyc) { addiu(CYC, CYC, -cyc); fence(); jmp(jit_jump); nop(); }   // target in AT
 static void push_const(u32 v) { later(v); addiu(AR(7), AR(7), -4); li(AT, v); IT(SWL, AT, AR(7), 0); IT(SWR, AT, AR(7), 3); }
 
@@ -568,7 +574,6 @@ void jit_interp_c(void) {
 
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
 // a chip (2; its address: idle_reg + idle_off) to when the bits it looks at may change
-static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;
 static int idle_loop(ins_t *t, int n) {
     idle_with = 0; if (n > 6) return 0;
     u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0; idle_mask = 0;
@@ -1529,6 +1534,7 @@ static block_t *compile(u32 pc) {
         if (!exits[k].at) continue;
         FITS(0); patch(exits[k].at, cp);
         if (exits[k].pc == pc && idle && !single) {
+            if (idle == 2 && idle_mask == (n == 3 ? 0x100 : 0x101) && t[n - 1].op >> 8 == 0x66) full_exit(p, cyc);
             addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
             if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
             jal(jit_idle); li(V0, exits[k].cyc); emit_exit(pc, 0);

@@ -23,15 +23,8 @@ void m68k_set_sr(u32 s) {
 
 static u32 r32(u32 a) { u32 h = bus_r16(a) << 16; return h | bus_r16(a + 2); }
 static void w32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff); }
-// A word at an odd address. A MOVE that has the address in itself ends with exception 3, and the bus never sees it. From a register
-// the word below is taken, as translated code does it (at_odd in jit.c): a program must not depend on who runs it.
-static struct { u8 met, how; u32 at, pc; } odd;
-static __attribute__((noinline)) int odd_ends(u32 a, int how) {
-    u32 op = bus_r16(odd.pc); if ((op >> 12 & ~1) != 2 || (how ? (op & 0x3e) != 0x38 : (op & 0xdc0) != 0x1c0)) return 0;
-    if (!odd.met) odd.met = 1, odd.at = a, odd.how = how; return 1;
-}
-static u32 rd(u32 a, int sz) { if (!sz) return bus_r8(a); if (__builtin_expect(a & 1, 0) && odd_ends(a, 0x10)) return 0; return sz == 1 ? bus_r16(a) : r32(a); }
-static void wr(u32 a, u32 v, int sz) { if (!sz) bus_w8(a, v & 0xff); else if (__builtin_expect(a & 1, 0) && odd_ends(a, 0)) return; else if (sz == 1) bus_w16(a, v & 0xffff); else w32(a, v); }
+static u32 rd(u32 a, int sz) { return sz == 0 ? bus_r8(a) : sz == 1 ? bus_r16(a) : r32(a); }
+static void wr(u32 a, u32 v, int sz) { if (sz == 0) bus_w8(a, v & 0xff); else if (sz == 1) bus_w16(a, v & 0xffff); else w32(a, v); }
 #ifdef N64
 u32 jit_fetch(u32 pc);
 static u32 f16(void) { u32 a = C->pc; C->pc = a + 2; return jit_fetch(a); }
@@ -97,6 +90,15 @@ static u32 index_ea(u32 base) {
     return base + r + SX(x & 0xff, 0);
 }
 // address of a memory operand; steps (An)+ and -(An)
+// A MOVE of a word at a fixed odd address ends with exception 3, and the bus never sees that address: the place in the ROM that is
+// used instead changes nothing. From a register the word below is taken, as translated code does it (at_odd in jit.c): a program
+// must not depend on who runs it.
+static struct { u8 met, how; u32 at, pc; } odd;
+static __attribute__((noinline)) u32 odd_fixed(u32 a) {
+    u32 op = bus_r16(odd.pc); if ((op >> 12 & ~1) != 2) return a;
+    int from = (op & 0x3e) == 0x38 && C->pc == odd.pc + (op & 1 ? 6 : 4); if (!from && (op & 0xdc0) != 0x1c0) return a;       // the first address or the second
+    if (!odd.met) odd.met = 1, odd.at = a, odd.how = from ? 0x10 : 0; return 0;
+}
 static u32 ea_addr(int ea, int sz) {
     int n = ea & 7; u32 a; int st = sz == 0 ? (n == 7 ? 2 : 1) : 2 << (sz - 1);
     switch (ea >> 3 & 7) {
@@ -107,8 +109,8 @@ static u32 ea_addr(int ea, int sz) {
     case 6: return index_ea(A(n));
     default:
         switch (n) {
-        case 0: a = f16(); return SX(a, 1);
-        case 1: return f32();
+        case 0: a = f16(); a = SX(a, 1); return __builtin_expect(a & 1, 0) ? odd_fixed(a) : a;
+        case 1: a = f32(); return __builtin_expect(a & 1, 0) ? odd_fixed(a) : a;
         case 2: a = C->pc; return a + SX(f16(), 1);
         case 3: return index_ea(C->pc);
         }
