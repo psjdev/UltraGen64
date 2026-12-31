@@ -1373,6 +1373,15 @@ static int idles(ins_t *t, int n) {
     else if (op == 0x4ef9) to = code32(i->pc + 2); else if (op == 0x4ef8) to = (s16)code16(i->pc + 2); else return 0;
     return to == t[0].pc && idle_loop(t, n);
 }
+// Is this branch the end of a loop for full_exit()? move status,Dn; btst #8,Dn; bne, or btst #0,status; bne
+static __attribute__((noinline)) void full_loop(ins_t *t, int k) {
+    const exit_t *e = &exits[k]; int i = e->nth; if (t[i].op >> 8 != 0x66 || block_pc & 1) return;
+    int reg = idle_reg, with = idle_with; s32 off = idle_off; u32 mask = idle_mask;     // (compile() needs what they say about the whole stretch)
+    for (int m = 3; m > 1; m--) if (i >= m - 1 && t[i - m + 1].pc == e->pc) {
+        if (idle_loop(t + i - m + 1, m) == 2 && idle_mask == (m == 3 ? 0x100 : 0x101)) full_exit(t[i].pc + 2, e->cyc - 2);
+        idle_reg = reg, idle_with = with, idle_off = off, idle_mask = mask; return;
+    }
+}
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
     again: take_room();
@@ -1533,8 +1542,8 @@ static block_t *compile(u32 pc) {
     for (int k = 0; k < nexits; k++) {
         if (!exits[k].at) continue;
         FITS(0); patch(exits[k].at, cp);
+        if (exits[k].nth) full_loop(t, k);
         if (exits[k].pc == pc && idle && !single) {
-            if (idle == 2 && idle_mask == (n == 3 ? 0x100 : 0x101) && t[n - 1].op >> 8 == 0x66) full_exit(p, cyc);
             addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
             if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
             jal(jit_idle); li(V0, exits[k].cyc); emit_exit(pc, 0);
