@@ -1613,7 +1613,10 @@ jit_trap:
     lui k1, %hi(z_trap)
     b 2f
     addiu k1, k1, %lo(z_trap)
-1:  lui k1, %hi(jit_short)
+1:  mfc0 k1, C0_CAUSE           # in a delay slot? None of these is: ares says so now and then of the first instruction behind a jump,
+    bltz k1, 2f                 # and names the word in front of it. Then once more from the right place
+    addiu k1, k0, 4
+    lui k1, %hi(jit_short)
     addiu k1, k1, %lo(jit_short)
 2:  mtc0 k1, C0_EPC
     nop
