@@ -559,6 +559,12 @@ static void do_sub(int d, int a, int b, int sz, int need) {
     set_nz(d, sz, 0, need);
 }
 // the branch word that is taken when cc holds; may emit code into AT/RA
+static int moves_behind(u32 x, u32 before, u32 branch) {     // may the word x go behind this branch?
+    u32 o = x >> 26, b = before >> 26; int d = o ? x >> 16 & 31 : x >> 11 & 31;
+    if ((b && b < 8) || (b >= 20 && b < 24) || (!b && (before & 0x3e) == 8)) return 0;      // (it is behind another one already)
+    if (o ? o < 9 || o > 15 : !((x & 63) < 8 ? (x & 63) != 1 && (x & 63) != 5 : (x & 63) >= 0x21 && (x & 63) < 0x2c)) return 0;
+    return d && d != CYC && d != (int)(branch >> 21 & 31) && (branch >> 26 == 1 || d != (int)(branch >> 16 & 31));
+}
 static u32 cond(int cc) {
     if (fused) {
         int a = fa, b = fb;
@@ -1590,8 +1596,11 @@ static block_t *compile(u32 pc) {
         case K_COND: {
             u32 tgt = i->pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(i->pc + 2));
             if (op >> 12 == 6) {
-                u32 c = cond(op >> 8 & 15);
-                fence(); exits[nexits++] = (exit_t){ cp, tgt, cyc - (op & 0xff ? -2 : 2), k }; w(c); nop();
+                u32 c = cond(op >> 8 & 15), slot = 0;
+                // The last word of the instruction before goes behind the branch, if that doesn't need it and nobody comes in between.
+                // (Not where the branch stays in here: that place is for its clocks then.)
+                if (!single && k && cp == at && (tgt <= i->pc || tgt >= p) && last_label != cp && last_mem != cp - 1 && !label[k] && moves_behind(cp[-1], cp[-2], c)) { slot = *--cp; marks[-(nmarks - 1)] |= 1u << 31; }
+                fence(); exits[nexits++] = (exit_t){ cp, tgt, cyc - (op & 0xff ? -2 : 2), k }; w(c); w(slot);
             } else {                            // DBcc
                 int cc = op >> 8 & 15, d = DR(op & 7); u32 *skip = 0;
                 if (cc != 1) { u32 c = cond(cc); fence(); skip = cp; w(c); nop(); }
