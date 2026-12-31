@@ -96,7 +96,7 @@ Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 ## What isn't there
 
 - patterns rewritten at several places of one picture: all of them change at the last of these lines
-- the Mega CD and 32X; Virtua Racing at full speed (its own processor, the SVP, is emulated, but slowly so far); saves on flash chips
+- the Mega CD and 32X; Virtua Racing at full speed (its own processor, the SVP, is translated, but busy races reach about two thirds of it); saves on flash chips
 
 ## Building
 
