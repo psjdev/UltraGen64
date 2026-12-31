@@ -477,7 +477,7 @@ static __attribute__((noinline, section(".text.asks"))) u32 ask(void) { u32 want
 // by itself, and Mortal Kombat II asks after each of thousands. (In translated code compile() sees to that.)
 static __attribute__((noinline, section(".text.asks"))) int full_loop(u32 pc) {
     u32 n = 0, op = md_code(pc); if ((op & 0xfff8) == 0x800 && (md_code(pc + 2) & 31) == 8) n = 4;             // move status,Dn; btst #8,Dn
-    else if (((md_code(pc - 6) & 0xfff8) != 0x828 || md_code(pc - 4) & 7) && (md_code(pc - 8) != 0x839 || md_code(pc - 6) & 7)) return 0;       // btst #0,status
+    else if (((md_code(pc - 6) & 0xfff8) != 0x828 || md_code(pc - 4) & 7) && (md_code(pc - 8) != 0x839 || md_code(pc - 6) & 7) && ((md_code(pc - 4) & 0xfff8) != 0x810 || md_code(pc - 2) & 7)) return 0;       // btst #0,status
     op = md_code(pc + n); s32 to = (s32)n + 2 + (s8)op; return op >> 8 == 0x66 && to < 0 && to >= -8;          // bne back
 }
 static __attribute__((noinline, section(".text.asks"))) u32 queue_full(u32 s) { return s ^ (full_loop(cpu68k.pc & 0xffffff) ? 0x200 : 0x300); }
