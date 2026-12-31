@@ -1,56 +1,56 @@
 ---
-sidebar_label: The video chip
-description: How the state of the Genesis' video chip is noted line by line while the game runs.
+sidebar_label: The video chip (VDP)
+description: How the state of the Genesis' video chip is recorded for each line while the game runs.
 ---
 
-# The video chip
+# The video chip (VDP)
 
-The Genesis' video chip (VDP) has 64 KB of memory, 64 colours, and 24 registers that the game can change at any time, also in the middle of the picture. `src/vdp.c` plays the chip as the program sees it: ports, copies, status, interrupts. It draws nothing. It writes down what a drawing will need.
+The video chip of the Genesis (the VDP) has 64 KB of memory, 64 colours and 24 registers. The game can change all of them at any time, even in the middle of a frame. `src/vdp.c` emulates what the game sees of the chip: its ports, DMA copies, status register and interrupts. It doesn't draw anything. It only records the information needed to draw the frame later.
 
-## Notes, line by line
+## One record per line
 
-Each line of the picture gets 16 bytes: where both planes are scrolled to, which part the window covers, which layout and palette apply. The notes are only brought up to date when something changes.
+Each line of the frame has a 16-byte record. It holds the scroll positions of both planes, the area covered by the window, and which plane layout and palette to use. The records are only updated when something changes.
 
-```mermaid title="A register changes in the middle of the picture"
+```mermaid title="Recording changes during a frame"
 sequenceDiagram
   participant G as Game
-  participant V as Video chip's state
-  participant N as Notes
+  participant V as VDP state
+  participant N as Line records
   G->>V: new scroll value on line 100
   V->>N: lines 0 to 99, with the old value
-  V->>V: take over the new value
+  V->>V: store the new value
   G->>V: new colour on line 150
   V->>N: lines 100 to 149
   V->>N: add the colour to the list of changes
-  Note over G,N: end of the picture
+  Note over G,N: end of the frame
   V->>N: lines 150 to 223, and the sprite list
 ```
 
-A game that leaves its registers alone costs one pass per picture. A game that changes something on every line costs 224 small ones.
+If a game doesn't change any registers during a frame, all records are written in one pass. If it changes something on every line, that takes 224 small updates.
 
-**Colours** are a list too: the palette at the top of the picture, and then each change with its place. Games that paint a sunset with a new colour on every line only add an entry per line, not a palette of 64.
+**Colours** are also stored as a list: the palette at the top of the frame, followed by every change and its position. A sunset that uses a new colour on each line adds only one entry per line, not a new 64-colour palette.
 
-**A change is seen by whole lines.** If at least half of the line would show it, it counts for this line, otherwise for the next. A change in the middle of a line is the one thing that this scheme cannot show. The same goes for tiles that are rewritten while they are on screen.
+**Changes apply to whole lines.** If a change would be visible on at least half of the current line, it applies to that line, otherwise to the next. This means that the emulator can't show changes in the middle of a line, or tiles that are rewritten while they are being displayed.
 
-## Writes that have to wait
+## Write delays
 
-While the picture is drawn, the chip is busy reading its memory. It accepts a write from the program only in 16 places of a line, or 18 in the wide mode, and a word of video memory needs two of them. Four writes can queue up. With the fifth, the 68000 stands still.
+While a line is being displayed, the chip is busy reading its memory. It accepts a write from the game in only 16 slots per line (18 in the 320-pixel mode), and writing one word to video memory takes two of them. Up to four writes can be queued. The fifth makes the 68000 wait.
 
-Games feel this, and some are timed by it. The emulator keeps the times of the last four writes, finds the next free place, and charges the 68000 for the wait. The places were measured on Nuked-MD.
+These delays affect how fast a game runs, and some games rely on them. The emulator keeps the times of the last four writes, finds the next free slot and adds the waiting time to the 68000's cycle count. The positions of the slots were measured with Nuked-MD.
 
-## Copies
+## DMA copies
 
-The chip can fetch data by itself (DMA), while the 68000 stands still:
+The chip can copy data by itself (DMA) while the 68000 is stopped:
 
-| Bytes a line | 256 wide | 320 wide |
+| Bytes per line | 256-pixel mode | 320-pixel mode |
 |---|---:|---:|
-| while the picture is drawn | 16 | 18 |
-| in the blank | 166 | 204 |
+| during active display | 16 | 18 |
+| during the vertical blank | 166 | 204 |
 
-The emulator copies everything at once and takes the time off the 68000's clocks. The copy writes whole cache lines without reading them from memory first.
+The emulator does the whole copy at once and adds the time it would have taken to the 68000's cycle count. It writes entire cache lines without first reading them from memory.
 
-## Short cuts
+## Fast paths
 
-A write to the video memory is the most frequent thing that a game does to a chip. `src/fast.c` handles the usual case without leaving the translated code's registers. The compiler is told not to touch the registers that hold the 68000's, so nothing has to be saved. Whatever is unusual goes the long way through `vdp.c`.
+Writing to video memory is the most common way for a game to access a chip. `src/fast.c` handles the usual cases without leaving the register layout of the recompiled code. The compiler is told not to use the registers that hold the 68000's registers, so nothing has to be saved. Everything unusual is handled by `vdp.c`.
 
-Next: [how the notes become a picture](drawing.md).
+Next: [how the frame is drawn](drawing.md).

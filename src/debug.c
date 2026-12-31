@@ -150,7 +150,7 @@ static void graph(const pic_t *p, int repeated) {       // a column for each pic
     if (++x == COLS * 6) x = 0;
 }
 static void table_line(int k) {
-    if (!k) put(0, md.pal_tv ? "SLOWEST PICTURES - PERCENT OF 1/50 S" : "SLOWEST PICTURES - PERCENT OF 1/60 S", WHITE);
+    if (!k) put(0, md.pal_tv ? "SLOWEST FRAMES - PERCENT OF 1/50 S" : "SLOWEST FRAMES - PERCENT OF 1/60 S", WHITE);
     else if (k == 1) put(0, "NR", LABEL2), put(6, "PIC", LABEL), heads(tight, "CPU68KZ80DRWSNDNEWRSPREP");
     else {
         static span_t whole; const span_t *s = k < ROWS + 2 ? k - 2 == at ? &span : &row[k - 2] : &whole; if (k == ROWS + 2) whole = all, join(&whole, &span); const pic_t *p = &s->slow; if (k == ROWS + 2) put(0, "ALL", LABEL2); else if (s->nr >= 0 && s->n) num(1, s->nr % 100, k - 2 == at ? GREEN : LABEL2);

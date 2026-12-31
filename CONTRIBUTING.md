@@ -1,78 +1,85 @@
-# Taking part
+# Contributing
 
-## How changes get in
+## Branches and pull requests
 
-`main` always works. Every change comes on a branch of its own, or from a fork, as a pull request to `main`. The checks must
-pass, and it is merged as one commit (squash). Releases are tags like `v0.1.0` with the ROM attached, see "Making a release".
+`main` always works. Every change is made on its own branch, or in a fork, and submitted as a pull request to `main`. The checks have to pass,
+and the pull request is merged as a single commit (squash). Releases are tags such as `v0.1.0` with the ROM attached; see "Making a release".
 
-A branch is named after what it does, in a few words with hyphens, behind one of these:
+Name your branch after what it does, in a few words with hyphens, starting with one of these prefixes:
 
-| Start | For | Example |
+| Prefix | For | Example |
 |---|---|---|
-| `bugfix/` | something that was wrong | `bugfix/sprite-collisions` |
+| `bugfix/` | fixing a bug | `bugfix/sprite-collisions` |
 | `feature/` | something new | `feature/debug-tools` |
-| `perf/` | the same, faster | `perf/chase-hq-2` |
-| `docs/` | text and the website only | `docs/branch-names` |
+| `perf/` | the same behaviour, but faster | `perf/chase-hq-2` |
+| `docs/` | documentation and the website only | `docs/branch-names` |
 | `release/` | a new version, see "Making a release" | `release/v0.2.5` |
 
-## House rules
+## Rules
 
-- **No games.** No cartridge images, parts of them, or links to them, neither in the code nor in issues. Name the game, its
-  region and what happens; a picture or film helps.
-- **Your own work**, or work whose license fits GPL-3.0, named in `THIRD_PARTY.md`. Code and tables of emulators that forbid
-  commercial use (Genesis Plus GX, for one) don't fit. By sending a change you agree to publish it under GPL-3.0.
-- **Speed must not cost picture or sound.** A change for speed comes with numbers from before and after, and leaves
-  `tests/pc.sh` as it was. A change that is meant to look or sound different runs `tests/pc.sh update` and says what a real
-  console does and how that is known.
+- **No games.** Don't include cartridge images, parts of them or links to them, in the code or in issues. To report a problem, name the game and
+  its region and describe what happens. A screenshot or video helps.
+- **Only your own work,** or work with a license compatible with the GPL-3.0 that is listed in `THIRD_PARTY.md`. Code and tables from emulators
+  that forbid commercial use, such as Genesis Plus GX, can't be used. By submitting a change you agree to publish it under the GPL-3.0.
+- **Speed must not cost accuracy.** An optimisation comes with measurements from before and after, and doesn't change the results of
+  `tests/pc.sh`. If a change is meant to alter the video or audio, run `tests/pc.sh update` and explain what a real console does and how you know.
 
-## Checks
+## Tests
 
-| Command | What it does | Needs |
+| Command | What it tests | Requires |
 |---|---|---|
-| `tests/pc.sh` | 5,200 pictures of the test game's tour and 9,500 of its tools, with their sound, on the PC build, against `tests/golden` | gcc, Python 3 |
-| `tests/n64.sh` | the N64 build against the PC build, and 120,000 random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
-| `tests/crash.sh` | the screen after a crash: 16 ways to crash, and what its log says | libdragon, ares, Xvfb |
-| `tests/sound.sh GAME.bin` | a game's sound against models of the Genesis' sound chips, by loudness and frequencies; for every change to sound | gcc, Python 3 with numpy; ares for the N64 build |
-| `tests/no_games.sh` | no cartridge images in the repository | |
-| `tests/release.sh` | that `tools/release.py` refuses a version that isn't complete | Python 3 |
-| `tools/prof.sh` | where the time of a frame goes, by function | ares with `tools/ares.patch` |
+| `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour, 9,500 of its tools and 4,240 of its slowdown scenes, with sound, in the PC build, against `tests/golden` | gcc, Python 3 |
+| `tests/n64.sh` | the N64 build against the PC build, and 120,000 random blocks of 68000 code, recompiled against interpreted | libdragon, ares, Xvfb |
+| `tests/crash.sh` | the crash screen and its log, for 16 types of crash | libdragon, ares, Xvfb |
+| `tests/sound.sh GAME.bin` | a game's sound against simulations of the Genesis' sound chips, by loudness and frequency. Run it for every change to sound | gcc, Python 3 with numpy; ares for the N64 build |
+| `tests/no_games.sh` | that the repository contains no cartridge images | |
+| `tests/release.sh` | that `tools/release.py` rejects incomplete releases | Python 3 |
+| `tools/prof.sh` | how much time each function takes in a frame | ares with `tools/ares.patch` |
 
-GitHub runs `tests/pc.sh`, `tests/no_games.sh` and `tests/release.sh` on every pull request and builds the ROM; `tests/n64.sh` and `tests/crash.sh` are run by hand.
+GitHub runs `tests/pc.sh`, `tests/no_games.sh` and `tests/release.sh` on every pull request and builds the ROM. `tests/n64.sh` and
+`tests/crash.sh` are run by hand.
 
-The processor's caches decide most of the speed. An unrelated change can move code and cost or gain several percent, so
-measure more than one game. `src/hot.txt` sets the order of the functions. It is the result of a search over recordings of
-the busiest moments of the hardest games, of about 70 others and of GENBENCH60, and `@N` lines in it hold the places when something grows a little. When functions
-have grown or shrunk, `tools/places/again.sh` puts all of them back to the places that the search found (`places.txt`). After larger changes the
-search can be run again: record with the patched ares (`N64_LINES`), then `tools/places/units.py`, `search.cpp` and
-`layout.py`, whose first lines say how.
+## Performance and code placement
+
+Most of the speed depends on the CPU's caches. Even an unrelated change can move code and make a game several percent faster or slower, so
+always measure more than one game.
+
+`src/hot.txt` sets the order of the functions in memory. It is the result of a search over recordings of 151 game scenes, including the busiest
+moments of the most demanding games and GENBENCH60. The `@N` lines keep functions in place when others grow a little.
+
+- After functions have grown or shrunk, run `tools/places/again.sh`. It moves all of them back to the positions found by the search
+  (`places.txt`).
+- After larger changes, repeat the search: record scenes with the patched ares (`N64_LINES`), then run `tools/places/units.py`, `search.cpp` and
+  `layout.py`. The comments at the top of each file explain how.
 
 ## Making a release
 
-No version goes out before about 100 games have been played with it, however small the change: the hard ones and about 60 others, picked
-at random and not the same each time. A big version, like `v1.0.0`, needs the whole library. The games can't be on GitHub,
-so the run happens on a PC that has them, and GitHub checks that what it publishes is what was played. A release is a pull request with
-two files, and merging it publishes the release. For version `v0.2.5`:
+Every release is tested with about 100 games first, however small the change: the most demanding ones and about 60 others picked at random,
+different ones each time. A major version such as `v1.0.0` needs the whole library. The games can't be on GitHub, so the tests run on a PC
+that has them, and GitHub checks that the published ROMs are the ones that were tested.
 
-1. `tools/release.py rom v0.2.5`, on a new branch `release/v0.2.5` from `main`. It builds the ROMs with that version in them into `build/v0.2.5/`, and writes
-   their SHA-256 into `releases/v0.2.5.json`. Open the pull request with that file: GitHub builds the ROMs again and says whether it
-   gets the same ones, before hours go into the run. The check stays red until the next steps are done.
-   libdragon has to be in `/opt/libdragon` for that, because its place gets into the ROM.
-2. Run `tests/n64.sh` and `tests/crash.sh`, and play the games with the ROMs from `build/v0.2.5/`. The result is a table with a
-   row for each game; `tools/release.py` says at its top what must be in it. The games that the
-   [compatibility page](https://psjdev.github.io/UltraGen64/compatibility) marks as slower are always among them.
-3. `tools/release.py record v0.2.5 TABLE GAMES`, with the folder of the games. It refuses the table if a game has no row or was played
-   with other ROMs. Only the counts go into the repository, no list of files.
-4. Compare every game with the releases before it, over the same play. One that loses at least 1% more pictures, or that many more gaps in the
-   sound, is slower. Look for what the slower ones have in common and repair that for all games, without code for a single one. What is
-   still slower when the version goes out is named in its notes and marked on the compatibility page (`docs/src/data/games.json`),
-   until a later version plays it as well as before.
-5. Write what is new, and the known gaps, into `releases/v0.2.5.md`.
-6. When the check is green, its page shows the text of the release. Merging makes the tag and publishes `ultragen64.z64`, GENBENCH60
-   for both consoles, `pack.py` and their sums, with the counts and the list of changes below the notes.
+A release is a pull request with two files. Merging it publishes the release. For version `v0.2.5`:
 
-If something in the emulator changes on `main` before the merge, the ROMs differ and the version is refused; start again at 1. Versions
-with a hyphen, like `v0.3.0-beta.1`, are published as pre-releases.
+1. **Build the ROMs.** On a new branch `release/v0.2.5` from `main`, run `tools/release.py rom v0.2.5`. It builds the ROMs with that version
+   number into `build/v0.2.5/` and writes their SHA-256 hashes to `releases/v0.2.5.json`. libdragon has to be in `/opt/libdragon`, because its
+   path ends up in the ROM. Open the pull request with this file. GitHub then rebuilds the ROMs and reports whether they are identical, before
+   you spend hours on testing. The check stays red until the remaining steps are done.
+2. **Test.** Run `tests/n64.sh` and `tests/crash.sh`, and test the games with the ROMs from `build/v0.2.5/`. Always include the games marked as
+   slower on the [compatibility page](https://psjdev.github.io/UltraGen64/compatibility). The result is a table with one row per game. The
+   comment at the top of `tools/release.py` lists the columns it needs.
+3. **Record the results.** Run `tools/release.py record v0.2.5 TABLE GAMES`, where `GAMES` is the folder with the games. It rejects the table if
+   a game has no row or was tested with different ROMs. Only the totals are stored in the repository, not the list of files.
+4. **Compare with earlier releases,** using the same test for each game. A game is slower if it drops at least 1% more frames, or has that many
+   more audio dropouts. Find out what the slower games have in common and fix it for all games, without code for a single one. Games that are
+   still slower at release are named in the release notes and marked on the compatibility page (`docs/src/data/games.json`), until a later
+   version runs them as well as before.
+5. **Write the release notes** in `releases/v0.2.5.md`: what is new, and the known issues.
+6. **Merge.** When the check is green, its page shows the release text. Merging creates the tag and publishes `ultragen64.z64`, GENBENCH60 for
+   both consoles, `pack.py` and their checksums. The test results and the list of changes are added below the notes.
 
-When publishing itself fails after the merge, choose "Re-run failed jobs" on that run's page: it still has the files that were checked.
-Starting "release" on `main` by hand builds what is on `main` then, and works only while the emulator hasn't changed since. To take a
-release back, delete it on GitHub but keep its tag. Without the tag it would be published again.
+If the emulator changes on `main` before the merge, the ROMs no longer match and the release is rejected. Start again at step 1. Versions with
+a hyphen, such as `v0.3.0-beta.1`, are published as pre-releases.
+
+If publishing fails after the merge, choose "Re-run failed jobs" on that run's page, which still has the files that were checked. You can also
+start the "release" workflow on `main` by hand. It builds whatever is on `main` at that point, so it only works if the emulator hasn't changed
+since. To withdraw a release, delete it on GitHub but keep its tag. Without the tag, it would be published again.

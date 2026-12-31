@@ -41,6 +41,11 @@ volatile u16 vints; const u16 *hlist; u16 hnext, hintram[3], hskip;
 #else
 #define SHOWN
 #endif
+// the slowdown scenes (slow.c), only in the menu. Their numbers follow the tour's, the level's (17) and the result page's (18)
+enum { SLOW = 19, SLOWS = 12 };
+#if defined TOOLS || defined PAGES
+static const char *const slow_names[SLOWS] = { "IRQ EVERY LINE", "LONG FILL", "IDLE LOOP", "WRITE PER LINE", "STATUS READS", "STREAMING", "UNROLLED CODE", "NEW SCENES", "SELF-MODIFYING", "Z80 BUS", "FM BUSY FLAG", "TAGGED ADDRESS" };
+#endif
 #ifdef TOOLS
 #define main tests
 #define HOOK(f) __asm__ volatile("jsr " #f "_" : : : "memory")
@@ -61,7 +66,7 @@ volatile u16 vints; const u16 *hlist; u16 hnext, hintram[3], hskip;
 #endif
 extern const u8 z80_code[], z80_code_end[], font[], fg[], bg[], spr[], hero[], large[], boss[], fire[], ship[], logo[], lv[], level[], coinrow[], road[], roadspr[], spheres[], hall[], pillar[], city[], chase[], rock[], above[], shoredir[], picture[], arc[], song[]; extern const s8 sine[];
 extern const u16 bgmap[], shipmap[], logomap[], blk[], look[], roadmap[], roadz[], hallmap[], pillarmap[], period[], citymap[], chasemap[], chasez[], floor[], groundmap[], pictile[], pals[], fade[], skies[]; extern void hint(void), hint2(void);
-static res_t *res; static s16 pose, posed; static union { u16 w[3600]; u32 l[1800]; } buf;      // buf: pictures and maps made by the processor
+static res_t *res; static s16 pose, posed; static union { u16 w[3600]; u32 l[1800]; u8 b[7200]; } buf;      // buf: pictures and maps made by the processor
 static u16 satn, sat[80 * 4], hs[448], vs[40], rast[2][512], pad, padold; static u16 part, tick_, over; static u32 lines; static int hbuf;
 // 32 bit division, as the compiler calls it
 u32 __udivsi3(u32 a, u32 b) { u32 q = 0, r = 0; if (!(b >> 16) && !(a >> 16)) return (u16)a / (u16)b; for (int i = 32; i--; ) { r = r << 1 | a >> 31; a <<= 1; q <<= 1; if (r >= b) { r -= b; q |= 1; } } return q; }
@@ -140,7 +145,7 @@ static void map(u16 plane, int x, int y, int w, int h, const u16 *s, u16 at) { C
 static void sync(void) { vints = 0; while (!vints) ; vints = 0; }       // what was prepared until now doesn't count
 static void begin(int n, const char *name) {
     part = n; res = n < OLD ? &out.r[n] : &out.x[n - OLD]; out.part = n; over = 0; lines = 0; tick_ = 0; seed = 1234 + n; res->max = 0;
-    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     LOST", PRIO); HOOK(hud);
+    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     DROP", PRIO); HOOK(hud);
     SR(0x2500); sync();
 }
 static u32 sum(u16 a, u16 words) { u32 c = 0; CTRL = 0x8f02; CTRLL = VR(a); while (words--) c = (c << 1 | c >> 31) + DATA; return c; }
@@ -544,8 +549,11 @@ static APART void p_many(void) {
     }
     dark(); end(0, 0);
 }
+#ifdef TOOLS
+#include "slow.c"
+#endif
 static void results(void) {
-    clear(18); far_(); text(PA, 2, 3, "PART            AVG MAX LOST SCORE", P0);
+    clear(18); far_(); text(PA, 2, 3, "PART            AVG MAX DROP SCORE", P0);
     for (int i = 0; i < PARTS; i++) { res_t *r = i < OLD ? &out.r[i] : &out.x[i - OLD]; int y = 5 + i; text(PA, 2, y, names[i], P0); text(PA, 18, y, num(r->avg, 3), P0); text(PA, 22, y, num(r->max, 3), P0); text(PA, 27, y, num(r->lost, 3), P0); text(PA, 31, y, num(r->score, 5), P0); }
     u32 c = 0; for (int i = 0; i < PARTS; i++) c = (c << 3 | c >> 29) ^ (i < OLD ? out.r[i].check : out.x[i - OLD].check); text(PA, 2, 23, "CHECK", P0); text(PA, 8, 23, hex(c, 8), P0); text(PA, 2, 24, "LINES OF 262 A FRAME", P0); text(PA, 2, 26, "START: PLAY", P0);
     out.done = 1; res_t keep = out.r[8]; begin(8, "RESULTS"); reg(7, 16); text(WIN, 1, 1, "      ", PRIO); out.r[8] = keep; for (int f = 0; f < 1200 && !(pad & 0x80); f++) { u16 m = out.r[8].max; hero_(262, 176, WAVE + modu(f >> 3, 6), 0); next(); out.r[8].max = m; }
@@ -567,7 +575,7 @@ int main(void) {
     LEVEL;
 #endif
     for (;;) {
-        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
+        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, " SPEED + GRAPHICS TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
         begin(0, "TITLE"); reg(7, 16); text(WIN, 0, 1, "                                        ", PRIO); int go = 0; for (int f = 0; f < TITLE && !go; f++) { hero_(136, 122, f < 48 ? RUN + modu(f >> 2, 12) : f < 60 ? SKID : WAVE + modu(f >> 3, 6), 0); next(); go = pad & 0x80; }
         if (go) { while (pad & 0x80) next(); LEVEL; continue; }
 #ifdef ONLY      // one part again and again, to measure it
@@ -577,6 +585,7 @@ int main(void) {
         RUN(0) p_cpu(); RUN(1) p_dma(); RUN(2) p_spr(); RUN(3) p_lines(); RUN(4) p_cols(); RUN(5) p_hint(); RUN(6) p_shadow(); RUN(7) { u16 c = play(1, FRAMES * 2); lines >>= 1; end(c, (u32)px + py); } RUN(8) p_all(); RUN(9) p_road(); RUN(10) p_hall(); RUN(11) p_tilt(); RUN(12) p_arms(); RUN(13) p_light(); RUN(14) p_chase(); RUN(15) p_turn(); RUN(16) p_many();
 #ifdef TOOLS
         if (pick < PARTS) return 0;
+        if (pick >= SLOW && pick < SLOW + SLOWS) { slow_f[pick - SLOW](); return 0; }
 #endif
         RUN(18) results(); RUN(17) if (pad & 0x80) { while (pad & 0x80) next(); LEVEL; }
 #ifdef TOOLS

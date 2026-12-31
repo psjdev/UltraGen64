@@ -210,13 +210,13 @@ static void report(void) {
     for (int i = 0; i < 320 * 240; i++) f[i] = 1;
 #define LINE(c, ...) do { sprintf(b, __VA_ARGS__); graphics_set_color(c, 0); graphics_draw_text(&s, 14, y, b); y += 8; debugf("%s\n", b); } while (0)
     u32 white = graphics_make_color(255, 255, 255, 255), gold = graphics_make_color(255, 210, 80, 255), red = graphics_make_color(255, 110, 90, 255);
-    LINE(gold, "ULTRAGEN64 REPORT 2   %% OF A PICTURE"); LINE(gold, "PT CPU MAX DRAW MAX FM RDP MAX LOST"); u32 lost = 0;
+    LINE(gold, "ULTRAGEN64 REPORT 2   %% OF A FRAME"); LINE(gold, "PT CPU MAX DRAW MAX FM RDP MAX DROP"); u32 lost = 0;
 #define PC(v) (int)(((u64)(v) * 100 + per_frame / 2) / per_frame)
     for (int k = 0; k < 17; k++) {
         typeof(rep[0]) *r = &rep[k]; if (!r->n) { LINE(red, "%2d -", k + 1); continue; } lost += r->lost;
         LINE(r->lost ? red : white, "%2d %3d %3d %4d %3d %2d %3d %3d %4ld", k + 1, PC(r->cpu / r->n), PC(r->max), PC(r->draw / r->n), PC(r->dmax), PC(r->fm / r->n), PC(r->rdp / r->n), PC(r->rmax), r->lost);
     }
-    y += 3; LINE(gold, "LOST %ld  GAPS %ld  LEFT OUT %ld", lost, underruns + overruns - gaps0, skipped - out0); LINE(gold, "%d MB  FRAME %ld  %.16s", get_memory_size() >> 20, per_frame, VERSION);
+    y += 3; LINE(gold, "DROPPED %ld  SKIPPED %ld  AUDIO GAPS %ld", lost, skipped - out0, underruns + overruns - gaps0); LINE(gold, "%d MB  FRAME %ld  %.16s", get_memory_size() >> 20, per_frame, VERSION);
 #define CYCLES(v, n) (int)((v) * 20 / (n)) / 10, (int)((v) * 20 / (n)) % 10
     LINE(white, "LD %d.%d %d.%d ST %d.%d %d.%d CODE %d.%d %d.%d", CYCLES(core[0], 4096), CYCLES(core[1], 4096), CYCLES(core[4], 4096), CYCLES(core[5], 4096), CYCLES(core[2], 1024), CYCLES(core[3], 1024));
     u32 dv[4]; for (int i = 0; i < 4; i++) dv[i] = (u64)dac[i] * (get_tv_type() == TV_PAL ? 49656530 : get_tv_type() == TV_MPAL ? 48628322 : 48681812) * 10 / TICKS_PER_SECOND / 2048;
