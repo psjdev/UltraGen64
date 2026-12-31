@@ -242,6 +242,13 @@ static void look(u32 pc, ins_t *i) {
     looked[h].known[0] = i->known[0]; looked[h].known[1] = i->known[1];
 }
 
+// Does this MOVE have a word at a fixed odd address? Then the interpreter does it, which knows what a Genesis makes of that. (An
+// odd address in a register is not noticed: the word below it is taken.)
+static __attribute__((noinline)) int at_odd(u32 pc, const ins_t *i) {
+    int op = i->op, r = op >> 12, s = op & 63, d = op >> 6 & 7; if ((r != 2 && r != 3) || i->kind != K_NORMAL) return 0;
+    return ((s & ~1) == 0x38 && code16(pc + (s & 1 ? 4 : 2)) & 1) || (d == 7 && (op >> 9 & 7) < 2 && code16(pc + i->len - 2) & 1);
+}
+
 // which flags can still be read from here on
 static int live_at(u32 pc, int depth);
 static int live_look(u32 pc, int depth) {
@@ -636,6 +643,7 @@ void jit_idle_c(u32 cyc, u32 a, u32 mask) {
     a &= 0xffffff; s32 left = cpu68k.cycles; if (left <= 0) return;
     if (a >= 0xe00000 || a < 0x400000 || a == 0xa11100) { cpu68k.cycles = left - (left - 1) / (s32)cyc * (s32)cyc; return; }
     if (a >= 0xc00004 && a < 0xc00008) {
+        if (mask == 0x100 || mask == 0x101) return;                             // the queue (branch_exit())
         mask = mask & 0x50000 || !(mask & 0xffff) ? 0xffff : mask & 0xffff;     // (idle_loop() takes every byte for the line counter)
         // the turn just over has read the chip at its start, so what it saw holds from there. (One clock more, because of the rounding: a fill
         // that was over just then seemed to be over before, and the wait went on to the next blank)
@@ -1377,6 +1385,32 @@ static int idles(ins_t *t, int n) {
     else if (op == 0x4ef9) to = code32(i->pc + 2); else if (op == 0x4ef8) to = (s16)code16(i->pc + 2); else return 0;
     return to == t[0].pc && idle_loop(t, n);
 }
+// (Called where compile() would call something anyway: it and what lies behind it have to keep their places in the instruction cache.)
+static __attribute__((noinline)) int stops_here(ins_t *i) {
+    if (!at_odd(i->pc, i)) return ends_here(i);
+    i->kind = K_STEPEND, i->uses = i->sets = fALL, i->cyc = i->dyn = 0; return 1;
+}
+// Where a branch goes, for compile(). A loop that waits as long as the video chip's queue is full: straight on, as the next word waits just
+// as long by itself (full_loop in vdp.c). move status,Dn; btst #8,Dn; bne, or btst #0,status; bne, with the address in or by an
+// address register, or fixed. (cyc is 0 behind a call of jit_idle, which leaves these to us.)
+static __attribute__((noinline)) void branch_exit(u32 pc, int cyc) {
+    if (pc & 1) { emit_exit(pc, cyc); return; }         // (data that was taken for a program)
+    u32 op = code16(pc), by = op >> 3 & 7, reg = op & 7, len = by == 2 ? 0 : by == 5 ? 2 : 4, at = pc + 2, end; int q = 0;
+    if (by != 2 && by != 5 && (op & 0x3f) != 0x39) goto plain;
+    if ((op & 0xf1c0) == 0x3000) { at += len; if (code16(at) != (0x800 | (op >> 9 & 7)) || (code16(at + 2) & 31) != 8) goto plain; end = at + 4; at -= len; }
+    else if ((op & 0xffc0) == 0x800 && !(code16(at) & 7)) { at += 2; end = at + len; }
+    else goto plain;
+    if ((code16(end) & 0xff00) != 0x6600 || end + 2 + (s8)code16(end) != pc) goto plain;
+    if (cyc) {      // is it that branch that we come from?
+        while (q < nexits && !(exits[q].at && exits[q].pc == pc && exits[q].at + 1 + (s16)*exits[q].at == cp)) q++;
+        if (q == nexits) goto plain;
+        u32 is = block_pc & ~1; ins_t i; for (int k = 0; k < exits[q].nth; k++) look(is, &i), is += i.len;
+        if (is != end) goto plain;
+    }
+    if (by == 7) li(AT, code32(at)); else addiu(AT, AR(reg), by == 5 ? (s16)code16(at) : 0);
+    sll(AT, AT, 8); li(V1, 0xc0000400); u32 *no = cp; w(BNE(AT, V1)); nop(); emit_exit(end + 2, cyc - 2); patch(no, cp);
+plain: emit_exit(pc, cyc);
+}
 static block_t *compile(u32 pc) {
     static ins_t t[65]; int most = jit_max_insns;
     again: take_room();
@@ -1390,7 +1424,7 @@ static block_t *compile(u32 pc) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
         if (!single) chips_guess(&t[n]);
         p += t[n].len; n++;
-        if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || ends_here(&t[n - 1])) break;
+        if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || stops_here(&t[n - 1])) break;
         if (!single) chips_after(&t[n - 1]);
         if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
         // an endless or backward conditional loop ends the stretch
@@ -1540,11 +1574,11 @@ static block_t *compile(u32 pc) {
         if (exits[k].pc == pc && idle && !single) {
             addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
             if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
-            jal(jit_idle); li(V0, exits[k].cyc); emit_exit(pc, 0);
+            jal(jit_idle); li(V0, exits[k].cyc); branch_exit(pc, 0);
         } else if (exits[k].pc == pc && nbulk && !single) {
             FITS(nbulk + 16); addiu(CYC, CYC, -exits[k].cyc); u32 *d = cp + 6; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); jal(jit_bulk); nop(); jmp(block_code); nop();
             for (int q = 0; q < nbulk; q++) w(bulk[q]);
-        } else emit_exit(exits[k].pc, exits[k].cyc);
+        } else branch_exit(exits[k].pc, exits[k].cyc);
     }
     patch(miss, cp);
     if (!single) { jal(jit_short); nop(); w(pc | 1); } else {
