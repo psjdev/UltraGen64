@@ -79,7 +79,7 @@ int main(void) {
         same("samples of the DAC", snd_lists.nword, ref(snd_lists).nword, frames); same("edges", snd_lists.nedge, ref(snd_lists).nedge, frames); same("start", snd_lists.start, ref(snd_lists).start, frames);
         for (int i = 0; i < snd_lists.nword && !bad; i++) same("DAC", snd_lists.word[i], ref(snd_lists).word[i], i);
         for (int i = 0; i < snd_lists.nedge && !bad; i++) same("edge", snd_lists.edge[i], ref(snd_lists).edge[i], i);
-        if (!(rnd() & 7)) { s32 s = (s32)(rnd() % 4000) - 2000; snd_frame_next(a); ref(snd_frame_next)(b); snd_stretch(s); ref(snd_stretch)(s); } else { snd_frame_next(a); ref(snd_frame_next)(b); }
+        if (!(rnd() & 7)) { s32 s = rnd() & 8 ? (s32)(rnd() % 4000) - 2000 : (s32)(rnd() % 160000) - 10000; snd_frame_next(a); ref(snd_frame_next)(b); snd_stretch(s); ref(snd_stretch)(s); } else { snd_frame_next(a); ref(snd_frame_next)(b); }
     }
     debugf("PORTS TEST: %ld frames, %ld writes, %ld checks, %ld wrong\nDONE\n", frames, writes, checks, bad); for (;;) ;
 }

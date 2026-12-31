@@ -21,6 +21,7 @@ static frame_t fr PLACE(first); static u8 *pix[2]; static u16 *fbs[3]; static in
 
 // ---- sound: finished frames wait in a ring; the AI holds two more ----
 #define ABUFS 6
+#define FULL 2           // so many of them are enough
 static s16 *abuf[ABUFS]; static int alen[ABUFS]; static volatile int ahead, atail; static volatile u32 underruns, overruns;     // (either is a fault that can be heard)
 #define AI(r) (((volatile u32 *)0xA4500000)[r])
 static void ai_feed(void) {
@@ -114,7 +115,14 @@ static void look_where(u32 used, int late) {
 void md_window(int w, const u8 *at) { jit_window(w, at); }
 int md_hide(u32 from, u32 to, int on) { return jit_hide(from, to, on); }
 void md_run68k(s32 cycles) { jit_run(cycles); }
-static u32 skipped, slips; static int skip;
+// How long the next frame's sound gets: up to 0.8% more or less until two pieces are in store (nobody hears that). When frames take too long
+// and the store runs out, 4% and then 15% more: the music slows down with the game, at the same pitch, instead of breaking off at each frame.
+// (European games: 2%, their frames are nearly as long as there is room for.)
+static void sound_length(void) {
+    int q = aqueued(), behind = (int)(vis - slot) > 0, l = LINES * MCLK_LINE;
+    snd_stretch(stretch + (q > 2 ? -4032 : q > 1 ? 0 : !behind ? 6668 : q ? l / 25 : l * 3 / 20));
+}
+static u32 skipped, slips; static int hurry;     // hurry: behind, with little sound in store
 extern u32 snd_count; u32 draw_t; static u32 t_frame, t_cpu, t_wait;
 // the console's picture is over: hand it to the RSP and take the last frame's sound
 void md_vblank(void) {
@@ -122,12 +130,12 @@ void md_vblank(void) {
     u32 t = TICKS_READ(); rcp_wait_draw(); t_wait += TICKS_READ() - t;
 #ifdef PIXHASH          // of the colour numbers of the last picture, to find in the PC build's list (tests/host.c with PIXHASH set)
     { static u32 no, last_no; static int h, w; if (last_no && no % 20 < 2) { u8 *p = pix[cur]; data_cache_hit_invalidate(p, 320 * 240); u32 v = 2166136261u; for (int y = 0; y < h; y++) for (u32 *q = (u32 *)(p + y * 320), *e = q + w / 4; q < e; q++) { u32 x = *q; for (int k = 0; k < 32; k += 8) if ((x >> k & 63) == 16) x &= ~(63u << k); v = (v ^ x) * 16777619u; } debugf("PH %ld %08lx\n", last_no - 1, v); }
-      last_no = 0; no++; if (!skip) last_no = no, h = fr.height, w = fr.h40 ? 320 : 256; }
+      last_no = 0; no++; if (!hurry) last_no = no, h = fr.height, w = fr.h40 ? 320 : 256; }
 #endif
-    if (skip) { skipped++; return; }
     // a buffer that is neither shown nor about to be
     int b; for (t = TICKS_READ();;) {
         ARM(); disable_interrupts(); int busy = 0; if (shown >= 0) busy |= 1 << shown; if (rdp_fb >= 0) busy |= 8 | 1 << rdp_fb; for (int i = 0; i < nready; i++) busy |= 1 << ready[i]; enable_interrupts();
+        if (hurry && (busy & 7) == 7) { skipped++; return; }      // all three wait for the TV
         if (!(busy & 8) && !(rcp_running() & 5) && busy != 7) { b = busy & 1 ? busy & 2 ? 2 : 1 : 0; break; }
         if (busy & 8 && !(rcp_running() & 4) && nready < 2) { disable_interrupts(); if (rdp_fb >= 0) { ready[nready++] = rdp_fb; rdp_fb = -1; } enable_interrupts(); continue; }
         SLEEP();
@@ -299,17 +307,18 @@ static int game_main(void) {
         if (pad_own != 2 || replay_on) joypad_poll(); FRAME_HOOK for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
         t_wait = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
-        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(stretch + (q > 2 ? -4032 : q > 1 ? 0 : 6668)); }   // (up to 0.8% more or less until two pieces are in store: nobody hears that)
+        alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); sound_length();
         t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();
-        // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
-        // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (once: if that didn't help, time stands still after all, or every second picture would be lost until the game has less to do).
+        // One frame a picture. When behind, go on without waiting. Further behind than the lag allows, time stands still for a picture if
+        // enough sound is in store. If not, the next frames come as fast as they can and fill the store again; a picture is then left out
+        // when the TV hasn't shown the ones before. So none is left out that doesn't win a whole picture's time.
         int aq = aqueued();
-        int late = (int)(vis - slot), was_skipped = skip; skip = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
+        int late = (int)(vis - slot); hurry = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
-        slot++; if (late > 1) { if (late > 8 || aq || was_skipped || AI(3) & 0x80000000) slot++, slips++; else skip = 1; if (late > 8) slot = vis; }
+        slot++; if (late > 1) { if (late > 8 || aq >= FULL) slot++, slips++; else hurry = 1; if (late > 8) slot = vis; }
 #ifdef SPIKE
-        { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, skip); for (int i = 0; i < 6; i++) l[i] = c[i]; }
+        { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, hurry); for (int i = 0; i < 6; i++) l[i] = c[i]; }
 #endif
         DEBUG_PICTURE(n, used, late, aq, ((u32[]){ repeats, skipped, underruns + overruns }), ram)     // the test game (bench/) tells which part it is in
         static struct { u32 n, cpu, max, draw, dmax, fm, skip, gaps, rep; } pt; static int was = -1; int now = *(u32 *)ram == 0x42454e43 ? ram[5] : -1;
