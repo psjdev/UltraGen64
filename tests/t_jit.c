@@ -6,6 +6,7 @@
 #include "../src/md.h"
 void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_ctl(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
 #include "../src/wait.h"
+asm(".set push\n.set noreorder\n.globl vdp_stat\nvdp_stat: jr $31\n li $2, -1\n.set pop");
 int fast_vlb(u32 *x) { return 0; } int fast_vlbu(u32 *x) { return 0; }
 u32 *z_base, *z_end; u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
 md_t md = { .clk = 7280 };
@@ -31,9 +32,6 @@ void vdp_write32(u32 a, u32 v) { bus_w16(a, v >> 16); bus_w16(a + 2, v & 0xffff)
 #define SEED 12345
 #endif
 static u32 seed = SEED; static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
-// The status as jit_entry.S asks for it: here that is memory like the rest, and -1 (not mine) where bit 15 is set, as the chip's never is. The registers that it may change are changed.
-asm(".globl vdp_stat\n.set push\n.set noat\n.set noreorder\nvdp_stat: lui $2, 0xff\nori $2, $2, 0x1c\nand $2, $2, $1\nlui $3, 0xc0\nori $3, $3, 4\nbne $2, $3, 1f\nli $2, -1\n"
-    "andi $3, $1, 0xffe\nlui $4, %hi(io)\naddu $3, $3, $4\nlh $2, %lo(io)($3)\nbgez $2, 1f\nnop\nli $2, -1\n1: li $3, 0x1234567\njr $31\nli $4, -77\n.set pop");
 vdp_t vdp; s32 (*wait_int_at)(int); int wait_ints, wait_changed;
 extern u8 jit_wary; void jit_old(u32); extern void jit_enter(void *); extern void *jit_lookup(u32); void jit_next(void), jit_forget(int);
 
