@@ -1,6 +1,7 @@
 ############################################################
-# Runs before rsp_plan.S, and loads it, when lines of the picture scroll by columns: each pair of cells has its own height.
-#   It copies the lines (md.h, line_t), as that program does it otherwise. A line whose columns all stand at the same height
+# Runs between the first and the second half of rsp_plan.S, and loads that again, when lines of the picture scroll by columns:
+# each pair of cells has its own height. Reads only copies, the CPU goes on writing meanwhile.
+#   It changes the copy of the lines (md.h, line_t). A line whose columns all stand at the same height
 #   becomes one that doesn't scroll by columns. The others get a line each in a layer, and the place of their first pixel there
 #   instead of their scrolling. What a column shows on lines that follow each other, as long as its height stays the same, is
 #   listed as strips of 8 lines, of which the first and the last may be cut; neighbours that are alike go together. There are two
@@ -556,6 +557,22 @@ rows:
     # which of its 8 lines
     sll t0, row, 3
     subu t0, vert
+    # which part of the picture needs it, if it is drawn in two
+    lw t8, P_TO(zero)
+    slt t1, t0, t8
+    slt t3, used, t8
+    and t1, t3
+    xori t1, 1
+    sll t1, 15                  # STRIP_LOWER
+    addiu t3, t0, 7
+    slt t3, t3, t8
+    slt t8, last, t8
+    or t3, t8
+    sll t3, 14                  # STRIP_UPPER
+    or t1, t3
+    lhu t3, 6(outp)
+    or t3, t1
+    sh t3, 6(outp)
     addiu t1, t0, 7
     subu t1, last               # so many too many at the end
     bgtz t1, 1f

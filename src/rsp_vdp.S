@@ -92,10 +92,14 @@ strip:
     addiu t1, 128
     sw t1, VP_STRIPS(zero)
     WAIT_IDLE t0
-1:  lhu t0, 4(listp)            # the name table's row
+1:  lhu mask, 6(listp)
+    lw t1, VP_PART(zero)
+    lhu t0, 4(listp)            # the name table's row
+    and t1, mask
+    bnez t1, strip_next         # only the other part of the picture has it
     lw t1, VP_NTS(zero)
+    andi mask, 0xff
     addu t0, t1
-    lhu mask, 6(listp)
     li t1, NTBUF
     WAIT_FULL t2
     mtc0 t1, COP0_DMA_SPADDR
@@ -178,6 +182,9 @@ cell_next:
     mtc0 t1, COP0_DMA_RAMADDR
     j strip
     mtc0 t2, COP0_DMA_WRITE
+strip_next:
+    j strip
+    addiu listp, 16
 again:                          # the same cell as the one before: copy its 8 pixels
     ldv $v16.e0, -8, p0
     ldv $v17.e0, -8, p1
