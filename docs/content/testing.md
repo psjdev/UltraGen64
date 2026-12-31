@@ -47,19 +47,19 @@ A recording holds the buttons for every picture of a play from power-on, and not
 python3 tools/pack.py ultragen64.z64 GAME.bin GAME-replay.z64 GAME.play
 ```
 
-After the last button it stops and writes over the picture which version it is, how many pictures it played, a check number, and `Same as recorded` or `NOT as recorded`. The number stands for the game's 64 KB of memory: 256 bytes of it after every picture, another piece each time. The PC build has made the same number when the play was recorded. So one photo of the screen shows that this emulator took this game from there to there, on whatever it runs. It doesn't show that the pictures looked right or came in time.
+After the last button it stops and writes over the picture which version it is, how many pictures it played, how many checks were right, and `Same as recorded` or `NOT as recorded`. The checks go over the game's 64 KB of memory: 256 bytes after every picture, another piece each time, and every eight pictures the sum has to be the one that the PC build had when the play was recorded. So one photo of the screen shows that this emulator took this game from there to there, on whatever it runs. It doesn't show that the pictures looked right or came in time.
 
-Left out are the bytes below the game's stack pointer, and what looks like an address right above it. An interrupt leaves there which instruction of a waiting loop it came at, and the translated code may stop one instruction earlier or later than the interpreter.
+A few checks in a thousand may differ in a good play. A picture can end in the middle of a routine, and translated code doesn't stop at quite the same instruction as the interpreter. A play that has gone another way gets nearly all the later ones wrong. "Same" means at least 98 of 100, and of the last 32, which cover the whole memory once, all but two.
 
 Recordings are made from a file with a byte per picture, up, down, left, right, B, C, A and start from bit 0 on:
 
 ```bash
 python3 tools/recording.py GAME.bin BUTTONS GAME.play
-REPLAY=GAME.play CHECK=1 ./host GAME.bin 0 /tmp/x     # tests/host.c, adds the check number
+REPLAY=GAME.play CHECK=1 ./host GAME.bin 0 /tmp/x     # tests/host.c, adds the checks
 tests/replay.sh GAME.bin GAME.play                    # both builds
 ```
 
-They name the game file by its SHA-256 and contain nothing of it. A game that keeps measured times in its memory, as GENBENCH60 does, doesn't come to the same number in both builds.
+They name the game file by its SHA-256 and contain nothing of it. A game that keeps measured times in its memory, as GENBENCH60 does, doesn't come out the same in both builds.
 
 ## Sound
 
