@@ -94,14 +94,15 @@ static u32 io_r(u32 a) {
 // Which adapter for more than two pads does a game know? It shows in how it looks for one, whatever its header says.
 // EA's: 7C on the second socket's lines, then the first one must answer with 0 in its two lowest. Sega's: TR is driven too, as no
 // pad needs it. Before that many ask with TR's bit set what is plugged in (70, 30): that is answered once as the adapter does. A
-// game that then reads no pad through the adapter wanted to know something else, and gets its pads.
+// game that then reads no pad through the adapter wanted to know something else, and gets its pads. Nor is it a question when
+// there is more in the lowest bits, or TH was low with TR set before: that program reads a pad and writes back what it read.
 static __attribute__((noinline, section(".text.asks"))) void tap_ask(int r, u32 v) {
     if (r == 5) { if (v == 0x7f && md.pad_data[1] == 0x7c) md.tap = TAP_EA; return; }
     if (md.tap == TAP_EA) return;
     int drives = md.pad_ctrl[0] & 0x20;
     if (r == 4) { if (v & 0x20) md.tap = TAP_SEGA, md.tap_try = 2; else if (drives && md.tap_try == 2) md.tap_try = 1, tap_since = md.frames; }
     else if (r == 1 && !drives && v & 0x40) {
-        if (md.tap == TAP_ASK && v & 0x20) md.tap = TAP_SEGA, md.tap_try = 1, tap_since = md.frames;
+        if (md.tap == TAP_ASK && (v & 0x2f) == 0x20 && (md.pad_data[0] & 0x60) != 0x20) md.tap = TAP_SEGA, md.tap_try = 1, tap_since = md.frames;
         else if (md.tap_try == 1 && !(md.pad_data[0] & 0x40)) md.tap = TAP_NONE, md.tap_try = 0;
     }
 }
