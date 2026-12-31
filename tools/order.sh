@@ -12,7 +12,7 @@ awk -v off="${3:-${HOT_AT:-0x1400}}" '
 /^ *\.rodata : \{/ { print "    . = ALIGN(. - 0xa98, 0x2000) + 0xa98;" }     # the tables of the Z80, away from its registers and memory
 /\.sdata : \{/ { print "    . = ALIGN(0x2000) + " off " - 0x280;" }
 /\.sbss : \{/ { print "    . = MAX(., __small);" }
-/\*\(\.sbss\)/ { print "        *(.bss.jitframe) *(.bss.md .bss.vdp .bss.queue) *(.bss.z80) *(.bss.psg .bss.psg_amp .bss.psg_over .bss.line_of .bss.bank_now .bss.ee) *src/*.o(EXCLUDE_FILE(*src/crash.o) .sbss EXCLUDE_FILE(*src/crash.o) .sbss.*)" }
+/\*\(\.sbss\)/ { print "        *(.bss.jitframe) *(.bss.md .bss.vdp .bss.queue) *(.bss.z80) *(.bss.psg .bss.psg_amp .bss.psg_over .bss.line_of .bss.bank_now .bss.ee) *(.bss.jit_quiet .bss.streak .bss.short_ones .bss.jit_win) *src/*.o(EXCLUDE_FILE(*src/crash.o) .sbss EXCLUDE_FILE(*src/crash.o) .sbss.*)" }
 # lists that are written and read side by side (PLACE in md.h) get the two halves that are left between those
 function at(p) { print "        . = ALIGN(. - " p ", 0x2000) + " p ";" }     # counted from the start of .bss, which is at 0x1900
 /^    \.bss : \{/ { print "    . = ALIGN(. - 0x1900, 0x2000) + 0x1900;" }

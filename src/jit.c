@@ -1554,12 +1554,12 @@ static int middle(u32 pc, place_t *r) {
 // goes over this one, a small one that gives back the clocks of the part left out and jumps into it will do.
 u32 jit_middles;
 static block_t *small_one(u32 pc, place_t *q);
-static block_t *enter_middle(u32 pc, ins_t *t, int n) {
+static block_t *enter_middle(u32 pc, ins_t *t, int n, place_t *at) {
     for (int k = 0; k < n; k++) {               // a loop gets its own
         u16 op = t[k].op; if (t[k].kind != K_COND && !(t[k].kind == K_END && (op & 0xff00) == 0x6000)) continue;
         if (t[k].pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(t[k].pc + 2)) == pc) return 0;
     }
-    place_t at; return jit_wary || !middle(pc, &at) ? 0 : small_one(pc, &at);
+    return small_one(pc, at);
 }
 static block_t *small_one(u32 pc, place_t *q) {
     place_t at = *q; block_t *o = at.of, *b = &blocks[nblocks++]; w(pc | 1); u32 *start = cp, *to = code_of(o, at.nth, at.at); int first = o->first - at.cyc;
@@ -1747,7 +1747,8 @@ static u32 the_end; static int goes_through; static block_t *there;
 static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
     ins_t *t = the_ins; int n = 0; u32 p = pc;
     // (nothing in the stretch over this one goes back, so there is no loop to look for)
-    if (!in_ram && !single && !jit_wary && wait_no(pc) == nwaits) { place_t at; if (middle(pc, &at) && at.of->through && at.of->pc + at.of->len > pc + 24) { there = small_one(pc, &at); return 0; } }
+    place_t over; int within = !in_ram && !single && !jit_wary && wait_no(pc) == nwaits && middle(pc, &over);
+    if (within && over.of->through && over.of->pc + over.of->len > pc + 24) { there = small_one(pc, &over); return 0; }
     int through = 1;
     u32 row = single || in_ram || jit_wary ? 0 : asking_loop(pc);
     while (n < max) {
@@ -1765,7 +1766,7 @@ static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
             if (tgt == pc) break;
         }
     }
-    if (!in_ram && !single && n >= 4 && wait_no(pc) == nwaits) { there = enter_middle(pc, t, n); if (there) return 0; }
+    if (within && n >= 4) { there = enter_middle(pc, t, n, &over); if (there) return 0; }
     if (hunt && !in_ram && !single) for (int k = 0; k < n; k++) hunt_in(&t[k]);
     // flags, from the end backwards
     int live = fALL;
@@ -1941,7 +1942,7 @@ static block_t *compile(u32 pc) {
 
 // A slice of time can end behind any instruction, and the next one goes on there. Three of four stretches made while
 // games ran were for such places in the middle of one that is there already: those have to come up more often first.
-int jit_warm_mid = 3;
+int jit_warm_mid = 3, jit_warm_step = 3;      // (step: a visit that comes from recompiled code costs more than one within cold.S)
 static u8 *warm_at(u32 pc) { return &warmth[(pc >> 1 ^ pc >> 15) & 0x3fff]; }
 #define STOPS 256
 static struct { struct stop { u32 pc, gen, regs; block_t *of; int nth, at, sum; } at[STOPS]; u8 apart[9984 - STOPS * 28]; } stop_table;      // (what lies behind them keeps its place in the data cache that it had with 64)
@@ -1979,7 +1980,7 @@ static int cold(u32 pc) {
     if (churned(pc)) return 1;
     if (find(pc)) return 0;
     if (warm(pc)) return 0;
-    u8 *w = warm_at(pc); if (!*w) later_come(pc); ++*w;
+    u8 *w = warm_at(pc); if (!*w) later_come(pc); *w += jit_warm_step;
     return 1;
 }
 // The part whose lane 1 is being filled with what was found ahead. (Nothing runs meanwhile.) 0: enough of them are full
@@ -2005,11 +2006,13 @@ static int odd_step(void) {
 // (It leaves room for what the game asks for itself: once all is full, the oldest is thrown away, and what still runs of that
 // has to be made again. Of a small game all there is fits.) What comes first is likely to run most and gets lane 0, up to
 // five of the eight parts; the rest goes to lane 1, for which it goes through the parts again (`behind`).
-static int ahead_lane(int k) {      // -1: nowhere
+// Where the 68000 was already (came), it will be again, so that gets lane 0 up to seven of the eight.
+static int ahead_lane(int k, int came) {      // -1: nowhere
+    u32 most = part_size / 8 * (came ? 7 : k ? 4 : 5);
     u32 main = (u8 *)lcp[0] - (u8 *)parts[here].base, spare = (u8 *)lcp[1] - (u8 *)parts[here].base;
     if (here != front) return -1;
-    if (around) return spare > part_size / 2 || side_left() < side_size / nparts / 2 ? -1 : main > part_size / 8 * (k ? 4 : 5);
-    if ((here * part_size + main) / nparts < part_size / 8 * (k ? 4 : 5)) { if (side_left() >= 1024 && take_lane(0)) return 0; if (nparts > 1) { jit_next(); return 0; } }
+    if (around) return spare > part_size / 2 || side_left() < side_size / nparts / 2 ? -1 : main > most;
+    if ((here * part_size + main) / nparts < most) { if (side_left() >= 1024 && take_lane(0)) return 0; if (nparts > 1) { jit_next(); return 0; } }
     return to_behind(!k || rom_end <= 0x100000 ? 7 : hunt ? 4 : 2) ? 1 : -1;
 }
 static int clear_ahead(void);
@@ -2017,7 +2020,7 @@ int jit_ahead(void) {                // one stretch; 0: nothing to do
     if (jit_want_flush) return 0;
     for (int k = 0; k < 2; k++) while (soon[k].in != soon[k].out) {
         u32 pc = soon[k].pc[soon[k].out % SOON]; int came = pc & 1; pc -= came; if (!win[pc >> 19] || find(pc) || (came && in_middle(pc))) { soon[k].out++; continue; }
-        int was = here, l = ahead_lane(k); if (l < 0) return clear_ahead();
+        int was = here, l = ahead_lane(k, came); if (l < 0) return clear_ahead();
         soon[k].out++;
         ahead = 1; jit_want_lane = l; compile(pc); jit_want_lane = ahead = 0; if (l && !around) back_to(was);
         return 1;
@@ -2515,6 +2518,11 @@ static int go_on(u32 pc) {
     struct stop *q = in_middle(pc); if (!q) return 0;
     return go_on_at(q, pc);
 }
+// The same for a cold place, right behind cold(): most of them are in the middle of nothing, and looking for that takes longer than the
+// interpreter does, so only every fourth time it looks further than among those it has found before.
+static int go_on_cold(u32 pc) {
+    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return (q->pc == pc && q->gen == jit_flushes) || (*warm_at(pc) - jit_warm_step & 3) < jit_warm_step ? go_on(pc) : 0;
+}
 // whoever comes next has the block made again (what runs now has to stay)
 static void again_later(block_t *b) {
     if (b->src) { block_t *f = find(b->pc); if (f) f->redo = 1; }
@@ -2771,7 +2779,7 @@ void jit_go(void) {
         }
         struct jit_ent *e = &JIT_ENT(cpu68k.pc);
         struct stop *q; void *c; if (e->pc != cpu68k.pc && (q = resume(cpu68k.pc)) && (c = stop_again(q))) { jit_enter(c); continue; }
-        if (e->pc != cpu68k.pc && cold(cpu68k.pc)) { if (!go_on(cpu68k.pc)) run_cold(); continue; }
+        if (e->pc != cpu68k.pc && cold(cpu68k.pc)) { if (!go_on_cold(cpu68k.pc)) run_cold(); continue; }
         jit_enter(e->pc == cpu68k.pc ? e->code : jit_lookup(cpu68k.pc));
     }
 }
