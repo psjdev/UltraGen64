@@ -1,34 +1,34 @@
 ---
-sidebar_label: Code that changes itself
-description: How translated code stays right when a game rewrites its own program in RAM.
+sidebar_label: Self-modifying code
+description: How recompiled code stays correct when a game modifies its own program in RAM.
 ---
 
-# Code that changes itself
+# Self-modifying code
 
-Code on a cartridge never changes. Code in RAM can, and many demanding games use that. They unpack routines into the work RAM, or write new numbers straight into the instructions of an inner loop. A translation of such code can be out of date a moment later.
+Code on a cartridge never changes, but code in RAM can, and many demanding games make use of that. They unpack routines into work RAM, or write new values directly into the instructions of an inner loop. The recompiled version is then out of date.
 
-Watching every write to RAM would slow down all of them. Instead, translated code from RAM checks itself.
+Checking every write to RAM would slow all of them down. Instead, blocks that were recompiled from RAM check their own source before they run.
 
-```mermaid title="A stretch made from RAM checks its source"
+```mermaid title="How a block from RAM checks its source"
 flowchart TD
-  A[Enter the stretch]:::cpu --> B{Is the source still<br/>what I was made from?}:::cpu
-  B -->|yes| C[Run]:::cpu
-  B -->|no| D{Another version<br/>known?}:::cpu
+  A[Enter the block]:::cpu --> B{Has the source<br/>changed?}:::cpu
+  B -->|no| C[Run]:::cpu
+  B -->|yes| D{Is there<br/>another version?}:::cpu
   D -->|yes| E[Try that one]:::cpu
-  E -->|same question| B
-  D -->|no, fewer than four| F[Make one more version]:::cpu
+  E -->|same check| B
+  D -->|no, fewer than four| F[Recompile a new version]:::cpu
   F --> C
-  D -->|no, already four| G{What differs?}:::cpu
-  G -->|only operands| H[Read those from RAM<br/>each time]:::cpu
-  G -->|the instructions| I[Count it. After eight times,<br/>leave it to the interpreter]:::cpu
+  D -->|no, already four| G{What changed?}:::cpu
+  G -->|only operands| H[Read operands from RAM<br/>at run time]:::cpu
+  G -->|the instructions| I[After eight changes,<br/>use the interpreter]:::cpu
 ```
 
-- **Several versions** suit games that switch between a few variants of a routine.
-- **Operands read at run time** suit games that write a new number into an instruction before each use. The instruction is translated once, and only its number is loaded.
-- **The interpreter** is the last resort, for places where different code turns up all the time. Translating it again and again would cost more than it gains.
+- **Several versions** help with games that switch between a few variants of a routine.
+- **Operands read at run time** help with games that write a new number into an instruction before each use. The instruction is recompiled once and loads its operand from RAM.
+- **The interpreter** is the last resort for code that keeps changing. Recompiling it over and over would cost more than it saves.
 
-The check compares two instruction words at a time, in the open, at the start of the stretch. It is not free, but it only burdens code that lives in RAM.
+The check runs at the start of the block and compares two instruction words at a time. It isn't free, but only code in RAM needs it.
 
 ## Bank switching
 
-A cartridge with bank switching can put other code at the same address. If anything was translated from the window that changes, everything translated is dropped before the 68000 goes on.
+A cartridge with bank switching can place different code at the same address. If any code was recompiled from the bank that changes, all recompiled code is discarded before the 68000 continues.
