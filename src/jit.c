@@ -474,9 +474,50 @@ static int value(int ea, int sz, int tmp, int any) {
     }
     addr_t a = ea_addr(ea, sz, tmp); load(tmp, &a, sz); post(&a); return tmp;
 }
+// What is known of the registers' upper bits, from the instructions written so far: 1: bits 16-31 are 0, 2: bits 8-31 are.
+// Where that is used, nobody may come in or stop between the 68000's instruction that made it so (since) and this one: he could
+// bring something else. So it isn't used over more than a few.
+static struct { u8 zero, since; } known_top[32]; static int nth_ins, tops;       // tops: 0 where nothing is noted
+static int top_is_0(int d, int sz) {
+    int l = sz ? 1 : 2, s = known_top[d].since; if (!tops || known_top[d].zero < l || nth_ins - s > 8) return 0;
+    for (int k = s + 1; k <= nth_ins; k++) marks[-(blocks[nblocks - 1].mark + k)] |= 1u << 31;
+    return 1;
+}
+static void note_tops(const u32 *p) {       // what the instruction's code from p on does to them
+    int skips = 0; for (const u32 *q = p; q < cp; q++) { int o = *q >> 26; if (o == 3) { memset(known_top, 0, sizeof known_top); return; } if (o == 1 || (o >= 4 && o < 8) || (o >= 20 && o < 24) || o == 2) skips = 1; }
+    for (; p < cp; p++) {
+        u32 x = *p; int o = x >> 26, s = x >> 21 & 31, t = x >> 16 & 31, d = t, l = 0, since = nth_ins; if (!x) continue;
+#define Z(r) ((r) ? known_top[r].zero : 2)
+#define FROM(r) if ((r) && known_top[r].since < since) since = known_top[r].since
+        if (!o) {
+            d = x >> 11 & 31; int f = x & 63;
+            if (f == 0x24) { int a = Z(s), b = Z(t); if (a >= b) { l = a; FROM(s); } else { l = b; FROM(t); } }
+            else if (f == 0x25 || f == 0x26 || (f == 0x21 && !(s && t))) { int a = Z(s), b = Z(t); l = a < b ? a : b; if (l) { FROM(s); FROM(t); } }
+            else if (f == 2) { int n = x >> 6 & 31; l = n >= 24 ? 2 : n >= 16 ? 1 : 0; if (l < Z(t)) { l = Z(t); FROM(t); } }
+            else if (f == 0x2a || f == 0x2b) l = 2;
+        } else if (o == 12 || o == 13 || o == 14 || (o == 9 && !s)) {
+            u32 im = x & 0xffff; int a = im < 256 ? 2 : 1; if (o == 9) l = im & 0x8000 ? 0 : a; else if (o == 12) { l = a; if (Z(s) > a) { l = 2; FROM(s); } } else { l = a < Z(s) ? a : Z(s); if (l) FROM(s); }
+        } else if (o == 10 || o == 11 || o == 0x24) l = 2; else if (o == 0x25) l = 1;
+        else if ((o >= 40 && o != 48 && o != 52) || o == 1 || (o >= 4 && o < 8) || o == 2 || (o >= 20 && o < 24)) continue;
+        if (skips) { if (known_top[d].zero < l) l = known_top[d].zero; FROM(d); }        // (it may have been left out)
+        known_top[d].zero = l; known_top[d].since = since;
+#undef Z
+#undef FROM
+    }
+}
+// Dn's low part and a value: a logical operation that leaves the upper bits alone. V: an immediate, or it is in r
+static void logic_dreg(int op, int d, int r, int sz) {
+    u32 all = sz ? 0xffff : 0xff;
+    if (op == 0) {                  // AND
+        if (sz) { lui(RA, 0xffff); or_(RA, RA, r); } else { addiu(RA, ZR, -256); or_(RA, RA, r); }
+        and_(d, d, RA); return;
+    }
+    andi(RA, r, all); if (op == 1) or_(d, d, RA); else xor_(d, d, RA);
+}
 static void to_dreg(int dn, int r, int sz) {            // the low part of r into Dn
     int d = DR(dn);
     if (sz == 2) { move(d, r); return; }
+    if (top_is_0(d, sz)) { if (r == ZR) move(d, r); else andi(d, r, sz ? 0xffff : 0xff); return; }
     if (r == ZR) { srl(d, d, sz ? 16 : 8); sll(d, d, sz ? 16 : 8); return; }
     xor_(RA, d, r); andi(RA, RA, sz ? 0xffff : 0xff); xor_(d, d, RA);
 }
@@ -749,6 +790,11 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (sz < 2 && rx != 1) small = (rx == 0 || rx == 5), im &= sz ? 0xffff : 0xff;
             if (sz < 2 && rx == 1 && m) { small = 1; im &= sz ? 0xffff : 0xff; }
             int res = V1;
+            if (m == 0 && sz < 2 && (rx == 0 || rx == 1 || rx == 5)) {       // the upper bits stay
+                u32 all = sz ? 0xffff : 0xff, v = im & all; res = d;
+                if (rx == 0) ori(d, d, v); else if (rx == 5) xori(d, d, v); else if (top_is_0(d, sz)) andi(d, d, v); else { li(RA, ~all | v); and_(d, d, RA); }
+                set_logic(d, sz, 0, need); return;
+            }
             if (small) { if (rx == 0) ori(res, d, im); else if (rx == 1) andi(res, d, im); else xori(res, d, im); }
             else {
                 s32 si = im;
@@ -972,6 +1018,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (op & 0x100) {                       // Dn to operand
             int s = DR(rx);
             if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
+            if (logic && !m && sz < 2) { logic_dreg(r == 12 ? 0 : r == 8 ? 1 : 2, d, s, sz); set_logic(d, sz, 0, need); return; }
             if (r == 8) or_(V1, d, s); else if (r == 12) and_(V1, d, s); else if (r == 11) xor_(V1, d, s);
             else if (r == 9) do_sub(V1, d, s, sz, need); else do_add(V1, d, s, sz, need);
             if (logic) set_logic(V1, sz, 0, need);
@@ -983,9 +1030,8 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (logic) { if (r == 8) or_(d, d, v); else and_(d, d, v); set_logic(d, 2, 1, need); return; }
             if (!(need & (fC | fV | fX))) { if (r == 9) subu(d, d, v); else addu(d, d, v); set_nz(d, 2, 1, need); return; }
         }
-        if (r == 8) or_(V1, d, v); else if (r == 12) and_(V1, d, v);
-        else if (r == 9) do_sub(V1, d, v, sz, need); else do_add(V1, d, v, sz, need);
-        if (logic) set_logic(V1, sz, 0, need);
+        if (logic) { logic_dreg(r == 12 ? 0 : 1, d, v, sz); set_logic(d, sz, 0, need); return; }
+        if (r == 9) do_sub(V1, d, v, sz, need); else do_add(V1, d, v, sz, need);
         to_dreg(rx, V1, sz); return;
     }
     case 14: {
@@ -1364,7 +1410,7 @@ static int middle(u32 pc, place_t *r) {
         block_t *o = find(s); if (!o || !o->len || s + o->len <= pc) continue;
         const u32 *m = &marks[-o->mark]; int at = *m & 0x7fff, cyc = 0, k = 0; u32 p = s + STEP(*m);
         for (;; p += STEP(*m)) { k++; m--; at += *m & 255; cyc += *m >> 7 & 0xfe; if (p >= pc) break; }
-        if (p != pc || *m >> 15 & 1) continue;
+        if (p != pc || *m >> 15 & 1 || *m >> 31) continue;
         r->of = o; r->nth = k; r->cyc = cyc; r->at = at; return 1;
     }
     return 0;
@@ -1482,7 +1528,7 @@ static block_t *compile(u32 pc) {
     }
 
     block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->redo = b->idle = b->gone = 0; b->through = through && !single && (n == most || t[n - 1].kind == K_END) && !((t[n - 1].op & 0xff00) == 0x6000 || (t[n - 1].op & 0xfffe) == 0x4ef8);
-    u32 *start = cp; block_pc = pc | single; nexits = 0; nways = 0; way_last = start; nsrc_miss = 0; last_mem = 0; is_logic = 0; fused = 0;
+    u32 *start = cp; block_pc = pc | single; nexits = 0; nways = 0; way_last = start; nsrc_miss = 0; last_mem = 0; is_logic = 0; fused = 0; memset(known_top, 0, sizeof known_top); tops = 0;
 #define FITS(words) if (cp_end - cp < (words) + 96) goto again_next      // (nothing is written over the end: other code may be there)
     if (in_ram) {
         FITS(b->len / 2 * 4 + b->len / 4 + 16);
@@ -1513,12 +1559,13 @@ static block_t *compile(u32 pc) {
     for (int k = 0; k < n; k++) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0); if (!single) chips_guess(i);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
-        if (row_out && k == row_end) { fence(); last_mem = 0; patch(row_out, cp); row_out = 0; }
+        if (row_out && k == row_end) { fence(); last_mem = 0; patch(row_out, cp); row_out = 0; memset(known_top, 0, sizeof known_top); }
         if (label[k]) {
             // a branch from further up comes straight here: the clocks of what it leaves out go back (its mark says how far it goes)
-            fence(); last_mem = 0; if (!fused) is_logic = 0;
+            fence(); last_mem = 0; if (!fused) is_logic = 0; memset(known_top, 0, sizeof known_top);
             if (!fused) for (int q = 0; q < nexits; q++) if (exits[q].pc == i->pc && cyc >= exits[q].cyc && exits[q].at) { u32 *e = exits[q].at; exits[q].at = 0; *e += *e >> 26 == 1 ? 2 << 16 : 16u << 26; e[1] = 9u << 26 | CYC << 21 | CYC << 16 | (cyc - exits[q].cyc); patch(e, cp); marks[-(b->mark + exits[q].nth)] |= (k - exits[q].nth) << 21; }
         }
+        nth_ins = k; tops = !single; const u32 *ins_at = cp;
         xpc = i->pc + 2; cyc_b = cyc; int mid = fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
         marks[-nmarks] = (pend & 0x7f ? 1u << 31 : 0) | (!i->dyn && (i->kind == K_NORMAL || (i->kind == K_COND && op >> 12 == 6))) << 20 | i->len / 2 << 16 | mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
         if (single && jit_wary) pend &= 0x80; look_at(pend, 0, i->pc); seen |= pend; pend = 0;
@@ -1585,6 +1632,7 @@ static block_t *compile(u32 pc) {
             }
             break;
         }
+        if (tops) note_tops(ins_at);
     }
     look_at(pend, AT, t[n - 1].pc + t[n - 1].len);
     if (tail == K_NORMAL || tail == K_STEP || tail == K_COND) emit_exit(p, cyc);
@@ -2048,7 +2096,7 @@ static __attribute__((noinline)) void late_find(struct late *l, u32 ra) {
     for (; o->mark + k + 1 < end; k++) { u32 m = marks[-(o->mark + k + 1)]; if (at + (int)(m & 255) > to) break; pc += STEP(marks[-(o->mark + k)]); at += m & 255; sum += m >> 7 & 0xfe; }
     l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = -9999;
     // the last place of the stretch where it could stop: with more clocks left than up to there nothing needs to be done
-    for (int to = sum; o->len && marks[-(o->mark + k)] >> 20 & 1 && o->mark + ++k < end; ) { u32 m = marks[-(o->mark + k)]; to += m >> 7 & 0xfe; if (!(m >> 15 & 1)) l->rest = to - sum + 1; }
+    for (int to = sum; o->len && marks[-(o->mark + k)] >> 20 & 1 && o->mark + ++k < end; ) { u32 m = marks[-(o->mark + k)]; to += m >> 7 & 0xfe; if (!(m >> 15 & 1) && !(m >> 31)) l->rest = to - sum + 1; }
 }
 // Code that was translated for supervisor mode has come to a privileged instruction in user mode: the interpreter raises the exception
 void jit_user_c(u32 ra) {
