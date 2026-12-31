@@ -5,14 +5,13 @@ description: Known problems, missing features, and features that have had little
 
 # Known issues
 
-This page lists what is known to be broken or missing in version 0.2.6, as of 30 December 2026. For individual games, see the [compatibility](/compatibility) page.
+This page lists what is known to be broken or missing in version 0.2.7, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
 
 ## Problems
 
 | Problem | Where it was seen |
 |---|---|
-| Dropped frames, mostly together with audio dropouts | 41 of the 102 game files that were tested with 0.2.6 for 33 seconds each in ares. 11 of them dropped 1% of their frames or more |
-| Slower than with 0.2.5 | The King of Fighters '98 (unlicensed), Burning Force, NHL 97 and NBA Live 97. The [compatibility](/compatibility) page marks every game that became slower with a release |
+| Dropped frames, mostly together with audio dropouts | 39 of the 106 game files that were tested with 0.2.7 for 33 seconds each in ares. 5 of them dropped 1% of their frames or more |
 | Crackling audio and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. The causes that were found were fixed in 0.2.4, but the games haven't been tested there again |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is unknown |
 

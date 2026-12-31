@@ -29,7 +29,7 @@ const STATUS: Record<Status, {label: string; means: string}> = {
   problems: {label: 'Major issues', means: '1% of the frames or more dropped, or crackling audio, lag or a crash when played by hand'},
   starts: {label: 'Boots', means: 'ran for 15 seconds in an older version; audio, speed and longer play have not been checked yet'},
   fails: {label: "Doesn't run", means: 'freezes or stays on a blank screen'},
-  no: {label: 'Not supported', means: 'needs an add-on or a cartridge chip that UltraGen64 does not emulate'},
+  no: {label: 'Not supported', means: 'needs the 32X add-on, which UltraGen64 does not emulate'},
   untested: {label: 'Untested', means: 'not tried yet, or only with a bad or modified dump'},
 };
 

@@ -73,7 +73,7 @@ A recording identifies the game by its SHA-256 hash and contains no data from it
 
 No two emulators have exactly the same timing, so the recordings are aligned again every quarter of a second. The test then compares the loudness in 26 frequency bands, a hundred times per second. It doesn't compare the waveforms themselves: a note that starts 60 microseconds later has a very different waveform, but sounds the same.
 
-The first run found two bugs that all earlier tests had missed. Detuned FM voices, which make chords and leads sound wide, weren't detuned enough, and quiet PSG notes were too loud. Both have been fixed since version 0.2.6. Over 40 games, the typical difference fell from 0.39 to 0.16 dB for FM and from 1.5 to 0.4 dB for the PSG. In Sonic the Hedgehog, the average loudness of the N64 build is within 0.2 dB of the simulated chips at every frequency.
+The first run found two bugs that all earlier tests had missed. Detuned FM voices, which make chords and leads sound wide, weren't detuned enough, and quiet PSG notes were too loud. Both are fixed in version 0.2.7. Over 40 games, the typical difference fell from 0.39 to 0.16 dB for FM and from 1.5 to 0.4 dB for the PSG. In Sonic the Hedgehog, the average loudness of the N64 build is within 0.2 dB of the simulated chips at every frequency.
 
 The test doesn't cover the analogue output of a real Genesis, which muffles the sound to a different degree in each model. UltraGen64 outputs what the chips produce.
 

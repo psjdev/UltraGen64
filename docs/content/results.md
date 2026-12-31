@@ -62,29 +62,31 @@ The RSP figure covers both drawing and FM sound. When the tour runs from start t
 
 ## Games
 
-For version 0.2.6, 102 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding and best-known games. The others were picked at random.
+For version 0.2.7, 106 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding games. The others are well-known games, games picked at random, and four games that 0.2.6 had made slower.
 
 | Result after 33 seconds | Files |
 |---|---:|
-| no dropped frames, no audio dropouts | 58 |
-| less than 1% of frames dropped | 30 |
-| 1% or more dropped | 11 |
-| didn't start: old or damaged dumps that Genesis Plus GX can't start either | 3 |
+| no dropped frames, no audio dropouts | 66 |
+| less than 1% of frames dropped | 34 |
+| 1% or more dropped | 5 |
+| doesn't run: a modified dump of Super Street Fighter II that Genesis Plus GX can't start either | 1 |
 
 This is not an average of the whole library, because the most demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding.
 
 ### Compared with the previous release
 
-A change that speeds up one game can slow down another, so every release repeats the same tests as the ones before. This is 0.2.6 compared with 0.2.5:
+A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.2.7 compared with 0.2.6:
 
-| | 0.2.5 | 0.2.6 |
+| | 0.2.6 | 0.2.7 |
 |---|---:|---:|
-| 42 demanding and well-known games, 33 seconds each: dropped frames | 637 | 516 |
-| the same games: audio dropouts | 364 | 247 |
-| 60 games picked at random, 17 seconds each: dropped frames | 133 | 567 |
-| the same games: audio dropouts | 111 | 547 |
+| 42 most demanding games, 33 seconds each: dropped frames | 516 | 433 |
+| the same games: audio dropouts | 247 | 236 |
+| all 74 games tested with both releases, 33 seconds each: dropped frames | 2,207 | 572 |
+| the same games: audio dropouts | 2,173 | 319 |
 
-Four of the 102 games are marked as slower: The King of Fighters '98 (unlicensed), Burning Force, NHL 97 and NBA Live 97. The King of Fighters '98 alone went from 39 dropped frames to 395. Two are marked as faster: Duke Nukem 3D and The Lawnmower Man.
+The 42 most demanding games also need 16% less CPU time than with 0.2.6. More than half of the improvement over all 74 games comes from The King of Fighters '98 (unlicensed), which dropped 1,123 frames with 0.2.6 and none with 0.2.7.
+
+No game is marked as slower than before. A few drop slightly more frames than with 0.2.6, but by less than 1%: Alien Soldier (38 instead of 24), Mortal Kombat II (16 instead of 2), Duke Nukem 3D and HardBall '94 (16 instead of 10), and Blood Shot (13 instead of 7).
 
 A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 

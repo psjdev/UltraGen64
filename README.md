@@ -120,7 +120,7 @@ Dragon 1 and 2, Killing Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants star
 | `bench/` | GENBENCH60. `bench.bin` runs in any Genesis emulator and on a real Genesis; see `bench/README.md` |
 | `tests/` | the tests; see `CONTRIBUTING.md` |
 | `docs/` | the documentation site. Run `pnpm install && pnpm start` in there to view it locally |
-| `tools/` | scripts for adding a game to the ROM, running and profiling in ares, and scheduling RSP code |
+| `tools/` | scripts for adding a game to the ROM, running and profiling in ares, and scheduling RSP code. `tools/live/` is a page that runs the emulator in a browser and shows its recompiled code and caches |
 
 ## Building
 
