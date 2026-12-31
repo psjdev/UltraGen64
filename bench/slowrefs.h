@@ -1,4 +1,4 @@
-// What the slowdown scenes come to on the PC build: average and highest line, dropped frames, score, checksum
+// What the slowdown scenes come to on the PC build, which Genesis Plus GX and Nuked-MD confirm: average and highest line, dropped frames, score, checksum
 { 109, 140, 0, 0, 0x61ed9d71 },
 { 195, 221, 0, 0, 0xf7ffab83 },
 { 25, 40, 0, 0, 0x7a64b4f9 },
@@ -9,5 +9,5 @@
 { 108, 130, 0, 0, 0x1f1bf7d6 },
 { 44, 64, 0, 0, 0x827c2395 },
 { 95, 105, 0, 0, 0 },
-{ 67, 77, 0, 0, 0 },
+{ 112, 122, 0, 0, 0 },      // from Genesis Plus GX: UltraGen64 has no busy flag yet
 { 107, 118, 0, 0, 0x179214ab },

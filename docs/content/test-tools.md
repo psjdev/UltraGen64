@@ -13,6 +13,7 @@ GENBENCH60 plays a tour of 17 tests by itself. START on its title opens a menu w
 | Does the machine behave like a real Genesis? | self-check |
 | Does it still, after hours? | long run |
 | How much more could it carry? | load sliders |
+| Is it fast enough for the things that slowed real games down? | slowdowns |
 | Does the sound crackle, is it in tune, does it come with the picture? | sound and sync |
 
 ## Buttons
@@ -45,6 +46,14 @@ Checks and tests, round after round, in another order each time. What an emulato
 ## Load sliders
 
 Sprites, their size, lines with an interrupt, sound channels, work for the 68000, bytes copied. Each can be turned up by hand. C turns the chosen one up by itself, one step a second, until pictures are lost, and shows the last step that went well. With `debug.z64` the page knows the N64's share, and the limit is the N64's. With `ultragen64.z64` it can only tell when the 68000 of the Genesis is late.
+
+## Slowdowns
+
+12 scenes that aren't part of the tour. Each one does a single thing that made real games drop frames in UltraGen64, such as a horizontal interrupt on every line, self-modifying code, or a loop that reads the video chip's status thousands of times a frame. A real Genesis drops no frames in any of them. The scenes were written from scratch and contain nothing from the games.
+
+`ALL OF THEM` plays the 12 scenes in a row, which takes about 50 seconds, and shows a table with the average and highest line that the 68000 needed, dropped frames, and the result of each scene. `PASS` means the same result and timing as the stored reference. With `debug.z64`, the N64 column counts the frames that the N64 dropped or skipped, plus audio dropouts. You can also choose a single scene, which then repeats like any other test.
+
+[bench/README.md](https://github.com/psjdev/ultragen64/blob/main/bench/README.md#the-slowdown-scenes) lists the scenes and the games they are based on.
 
 ## Sound and sync
 
