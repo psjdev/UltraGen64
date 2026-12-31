@@ -23,6 +23,7 @@
 
 .hero > img {
   display: block;
+  grid-column: 2;
   align-self: end;
   margin-top: 2rem;
   width: 100%;
@@ -30,6 +31,7 @@
 }
 
 .words {
+  grid-area: 2 / 1;
   padding: 3rem 0;
 }
 
@@ -191,8 +193,16 @@
     padding: 2.25rem 1.25rem 0;
   }
 
+  .hero > img {
+    grid-column: 1;
+    justify-self: center;
+    margin-top: 1.5rem;
+    max-width: 30rem;
+  }
+
   .words {
-    padding: 1.75rem 0 2rem;
+    grid-area: auto;
+    padding: 1.75rem 0 2.5rem;
   }
 
   .section {
