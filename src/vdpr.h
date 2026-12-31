@@ -29,6 +29,49 @@
 #define VP_GROUPS 0xF00     /* 20 x first line, line after the last, a word of VP_LISTS: from where to where sprites hold */
 #define VP_LISTS  0xF04     /* 15 x sprites of 16 lines, every 8 bytes: where they are, and how many in the upper 8 bits */
 #define VPARAMS   0x120
+// The same for rsp_plan.S, which runs before it. Its memory:
+#define PL_NT     0x000     /* the rows of the name tables that are kept unpacked, 128: address in the video memory and size, 0xffff if none */
+#define PL_USES   0x100     /* which KBs their patterns lie in, a bit for two of them */
+#define PL_GOOD   0x300     /* which fours of cells are as the video memory says */
+#define PL_NEED   0x500     /* which this picture shows */
+#define PL_BITS   0x700     /* a bit for each 32 bytes of video memory: they changed */
+#define PL_NTB    0x900     /* one row */
+#define PL_LINEB  0x800     /* 2 x 8 lines (line_t) (this and the next: at a multiple of 512) */
+#define PL_OUTB   0xA00     /* 2 x 8 entries of the list that is being written */
+#define PL_LAST   0xB00     /* a byte for each row: the last picture showed it */
+#define PL_TURN   0xB80     /* the row that was made last */
+#define PL_BUFA   0x000     /* 1 KB each, before the rows are here */
+#define PL_BUFB   0x800
+#define PL_ROWS   0x500     /* bytes that are kept of these from picture to picture, and PL_LAST with PL_TURN */
+#define PL_ROWS2  0x090
+#define PDATA     0xD00
+#define P_LINES   0xD00     /* frame_t's lines, 0 if the copy is there already, and that copy */
+#define P_LCOPY   0xD04
+#define P_VRAM    0xD08
+#define P_COPY    0xD0C
+#define P_DIRTY   0xD10     /* 64 bits, one for each KB to be brought up to date */
+#define P_MARK    0xD18     /* the same for those that count as all new */
+#define P_CLEAN   0xD20     /* as VP_CLEAN was: how far a KB is passed over in P_VRAM, 1024 or 0 */
+#define P_WHAT    0xD24     /* PLAN_* */
+#define P_ROWS    0xD28     /* where the rows' lists are kept, PL_ROWS + PL_ROWS2 bytes */
+#define P_ARENA   0xD2C     /* the rows themselves */
+#define P_FROM    0xD30     /* lines */
+#define P_TO      0xD34
+#define P_W       0xD38
+#define P_SLAYER  0xD3C
+#define P_SMASK   0xD40     /* strips of 8 lines with sprites, and with some that change the light */
+#define P_OPS     0xD44
+#define P_SEGS    0xD48
+#define P_STRIPS  0xD4C
+#define P_VDATA   0xD50     /* the drawing program: data from VDATA on, its parameters, code */
+#define P_VPARAMS 0xD54
+#define P_VCODE   0xD58
+#define P_MOST    0xD5C     /* rows there is room for */
+#define P_SETS    0xD60     /* 8 planes_t */
+#define PPARAMS   0xC0
+#define PLAN_LISTS 1        /* make the lists; else draw.c has */
+#define PLAN_DROP  2        /* no row is good any more */
+#define PLAN_WIDE  4        /* rows have room for 128 cells */
 #ifndef __ASSEMBLER__
 #include "m68k.h"
 typedef struct { u32 dst; u16 nt, mask, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on

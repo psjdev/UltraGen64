@@ -21,7 +21,7 @@ extern void (*rcp_fm_done)(void);
 void rcp_colors(void);
 // what the RDP does once the drawing is over: pix through the palettes into fb (240 lines)
 void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw);
-void rcp_draw_start(const u32 *more);     // more: the parameters of a second part, or 0
+void rcp_draw_start(const u32 *plan, const u32 *more);     // what rsp_plan.S gets; more: the same for a second part, or 0
 void draw_init(u32 strip_bytes);
 void draw_frame(const frame_t *f, u8 *out);     // starts the RSP: 8-bit pixels as render_ref's, lines of 320
 void draw_sync(void);               // before video memory is written: its copy has to be finished

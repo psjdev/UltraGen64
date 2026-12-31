@@ -18,7 +18,7 @@ tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64
 
 $(BUILD_DIR)/t_jit.elf: $(BUILD_DIR)/tests/t_jit.o $(CORE:src/%.c=$(BUILD_DIR)/src/%.o)
 $(BUILD_DIR)/t_jit.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
-RCP = $(BUILD_DIR)/src/rcp.o $(BUILD_DIR)/src/rsp_fm.o $(BUILD_DIR)/src/draw.o $(BUILD_DIR)/src/rsp_vdp.o
+RCP = $(BUILD_DIR)/src/rcp.o $(BUILD_DIR)/src/rsp_fm.o $(BUILD_DIR)/src/draw.o $(BUILD_DIR)/src/rsp_vdp.o $(BUILD_DIR)/src/rsp_plan.o
 KEEP = 5 6 7 8 9 10 11 12 13 14 15 24 25
 $(BUILD_DIR)/src/fast.o: N64_CFLAGS += $(patsubst %,'-fcall-saved-$$%',$(KEEP)) $(patsubst %,'-ffixed-$$%',13 14 15 16 17 18 19 20 21 22 23 24 25) -fno-shrink-wrap-separate -fno-optimize-sibling-calls
 MACHINE = src/ports.S src/fast.c src/bulk.c src/lines.c src/z80.c src/z80jit.c src/z80_entry.S src/vdp.c src/mid.c src/md.c src/wait.c src/cart.c src/copies.c src/svp.c src/svpjit.c src/sound.c src/fmref.c src/render_ref.c $(CORE)

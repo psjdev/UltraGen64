@@ -54,8 +54,8 @@ flowchart LR
   MD --> ZJ[z80jit.c, z80_entry.S<br/>Z80]:::cpu
   MD --> VDP[vdp.c, fast.c, bulk.c<br/>VDP]:::cpu
   MD --> SND[sound.c<br/>FM registers, PSG]:::cpu
-  VDP --> DRAW[draw.c<br/>display lists]:::cpu
-  DRAW --> RV[rsp_vdp.S]:::rsp
+  VDP --> DRAW[draw.c<br/>sprite list, parameters]:::cpu
+  DRAW --> RV[rsp_plan.S, rsp_vdp.S]:::rsp
   SND --> RF[rsp_fm.S]:::rsp
   RV --> RCP[rcp.c<br/>RSP scheduling, RDP lists]:::rdp
 ```
@@ -74,7 +74,7 @@ flowchart LR
 | `svpjit.c` | the recompiler for the SVP's program |
 | `vdp.c`, `vdp_queue.h`, `fast.c`, `bulk.c` | the video chip as the game sees it, with fast paths for common writes |
 | `mid.c` | graphics that change while they are being displayed |
-| `draw.c`, `rsp_vdp.S` | drawing: display lists on the CPU, and the RSP microcode that executes them |
+| `draw.c`, `rsp_plan.S`, `rsp_vdp.S` | drawing: the CPU passes on the frame, one RSP program makes the display lists, and the next one draws |
 | `sound.c`, `rsp_fm.S`, `fm.h` | sound: register writes become commands, and the RSP microcode synthesises the audio |
 | `rcp.c` | RSP scheduling and the RDP's command lists |
 | `render_ref.c`, `fmref.c` | drawing and FM synthesis in plain C, used as the reference in [tests](../testing.md) |

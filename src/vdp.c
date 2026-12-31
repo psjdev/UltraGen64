@@ -15,7 +15,7 @@ vdp_t vdp; u8 *vram; frame_t *frame;
 #endif
 #define H40 (R(12) & 1)
 #define VDISP (R(1) & 8 ? 240 : 224)
-u32 sat_base, hs_base; int in_display;
+u32 sat_base, hs_base; int in_display; void draw_sync(void);
 
 static void bases(void) {
     sat_base = (R(5) & (H40 ? 0x7e : 0x7f)) << 9; hs_base = (R(13) & 0x3f) << 10;
@@ -51,6 +51,7 @@ void vdp_catch_up(int upto) {
     if (l >= upto) return;
 #ifdef N64
     if (note_lines(upto)) return;
+    if (!l) { extern u8 copying; if (copying) draw_sync(); }        // (the RSP may still be reading the last picture's lines)
 #endif
     V->line_done = upto;
     if (V->pal_dirty) { frame->npals++; V->pal_dirty = 0; }
