@@ -127,8 +127,6 @@ z80_write_ext
 alu
 @12672
 compile
-rcp_draw_start
-@9792
 take_lane
 show
 @10592
@@ -197,7 +195,7 @@ fast_zsb
 zc_rd
 @10208
 data_w
-push16
+rcp_draw_start
 @11136
 wr_more
 z80_flush
@@ -212,7 +210,7 @@ exception_reset_time
 m68k_quick
 bulk_find
 branch_exit
-leave_part
+push16
 @5216
 bus_w8
 snd_frame_next
@@ -419,6 +417,7 @@ bus_irq_ack
 access
 __stderr_write
 __entropy_add
+leave_part
 joypad_read_callback
 jit_c_sw
 enter_part
@@ -430,8 +429,7 @@ __rsp_run_async
 __retarget_lock_acquire_recursive
 __rsp_crash
 jit_drop
-pi_poll
-mid_kept
+to_colors
 @11808
 sprites
 mdcart_init
@@ -456,11 +454,11 @@ display_init
 dma_fill
 catch_up
 inspector_stdout
+pi_poll
 __display_callback
-to_colors
 __kthread_syscall_schedule
 mdcart_reset
-kmutex_lock
+trade
 @11968
 rows_build
 vi_write_end_forced
@@ -496,11 +494,11 @@ wait_ms
 lfo_run_to
 jit_forget
 graphics_draw_box
+kmutex_lock
 close
 joypad_read_n64_inputs
 is_unmapped_kx64
 __mi_memset
-trade
 snd_reset
 read
 jit_window
@@ -530,7 +528,7 @@ joypad_detect_callback
 inspector_print_backtrace
 exception_default_handler
 display_show
-vi_wait_vblank
+walkfn
 @12000
 scroll
 display_get
@@ -555,6 +553,7 @@ jit_look_around
 jit_hide
 cover
 __debug_backtrace
+vi_wait_vblank
 vi_set_output
 vdp_rgb555
 svp_word
@@ -588,10 +587,10 @@ md_rom_at
 m68k_reset
 joypad_gcn_origin_callback
 joybus_input_read_n64_controllers
-jit_user_c
-vi_set_yscale
+vi_blank
 @12032
 rcp_picture
+jit_user_c
 inspector_page_gpr
 graphics_fill_screen
 backtrace
@@ -599,7 +598,6 @@ ask_again
 __wrap___do_global_ctors
 __kthread_check_overflow
 __backtrace_from
-walkfn
 vi_uninstall_vblank_handler
 vi_set_divot
 vi_set_dedither
@@ -622,6 +620,7 @@ io_read
 graphics_make_color
 debug_assert_func_f
 addx
+vi_set_yscale
 vi_set_xscale
 vi_install_vblank_handler
 vdp_reset
@@ -641,7 +640,6 @@ backtrace_frame_print
 abcd
 __retarget_lock_init_recursive
 __read_varint_s64
-vi_blank
 version_walk
 varies
 symt_get_func_name
@@ -669,13 +667,12 @@ add8
 acct_switch
 __set_output
 __rsp_check_assert
-__read_varint_u64
-mdcart_end
+vi_set_borders
 @12064
 row_get
+__read_varint_u64
 __onCriticalException
 __TI_handler
-vi_set_borders
 unregister_TI_handler
 tlb_set
 timer_init
@@ -723,6 +720,8 @@ dma_read
 console_render
 _flush_cache
 __thlist_add
+mid_kept
+mdcart_end
 md_window
 md_hide
 look_on

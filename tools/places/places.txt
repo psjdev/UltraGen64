@@ -242,7 +242,7 @@ rcp_running 311 0 64 1396
 tlb_forget 104 0 160 1380
 pi_manual_interrupt_poll 382 0 128 1350
 __vi_interrupt 401 0 224 1324
-queued 89 0 160 1258
+queued 131 0 160 1258
 get8 424 0 320 1246
 fl_table 2 0 192 1241
 fm_wait 361 0 288 1230

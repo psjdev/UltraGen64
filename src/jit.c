@@ -1566,7 +1566,7 @@ static block_t *compile(u32 pc) {
     }
     look_at(pend, AT, t[n - 1].pc + t[n - 1].len);
     if (tail == K_NORMAL || tail == K_STEP || tail == K_COND) emit_exit(p, cyc);
-    int idle = 0; if (tail != K_STEP && !single && n <= 6) for (int k = 0; k < nexits; k++) if (exits[k].at && exits[k].pc == pc) { idle = b->idle = idle_loop(t, n); break; }
+    int idle = b->idle = tail != K_STEP && !single && idle_loop(t, n);      // (b->idle without an exit to the start too: md_looks() asks)
     int nbulk = tail == K_COND && !single ? bulk_find(t, n) : 0; if (nbulk) bulk[0] = (cyc - 2) << 16 | first;
     for (int k = 0; k < nexits; k++) {
         if (!exits[k].at) continue;
