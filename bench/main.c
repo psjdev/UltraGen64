@@ -145,7 +145,7 @@ static void map(u16 plane, int x, int y, int w, int h, const u16 *s, u16 at) { C
 static void sync(void) { vints = 0; while (!vints) ; vints = 0; }       // what was prepared until now doesn't count
 static void begin(int n, const char *name) {
     part = n; res = n < OLD ? &out.r[n] : &out.x[n - OLD]; out.part = n; over = 0; lines = 0; tick_ = 0; seed = 1234 + n; res->max = 0;
-    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     LOST", PRIO); HOOK(hud);
+    text(WIN, 1, 1, num(n + 1, 2), PRIO); text(WIN, 3, 1, "/17", PRIO); text(WIN, 7, 1, name, PRIO); text(WIN, 23, 1, "LINE     DROP", PRIO); HOOK(hud);
     SR(0x2500); sync();
 }
 static u32 sum(u16 a, u16 words) { u32 c = 0; CTRL = 0x8f02; CTRLL = VR(a); while (words--) c = (c << 1 | c >> 31) + DATA; return c; }
@@ -553,7 +553,7 @@ static APART void p_many(void) {
 #include "slow.c"
 #endif
 static void results(void) {
-    clear(18); far_(); text(PA, 2, 3, "PART            AVG MAX LOST SCORE", P0);
+    clear(18); far_(); text(PA, 2, 3, "PART            AVG MAX DROP SCORE", P0);
     for (int i = 0; i < PARTS; i++) { res_t *r = i < OLD ? &out.r[i] : &out.x[i - OLD]; int y = 5 + i; text(PA, 2, y, names[i], P0); text(PA, 18, y, num(r->avg, 3), P0); text(PA, 22, y, num(r->max, 3), P0); text(PA, 27, y, num(r->lost, 3), P0); text(PA, 31, y, num(r->score, 5), P0); }
     u32 c = 0; for (int i = 0; i < PARTS; i++) c = (c << 3 | c >> 29) ^ (i < OLD ? out.r[i].check : out.x[i - OLD].check); text(PA, 2, 23, "CHECK", P0); text(PA, 8, 23, hex(c, 8), P0); text(PA, 2, 24, "LINES OF 262 A FRAME", P0); text(PA, 2, 26, "START: PLAY", P0);
     out.done = 1; res_t keep = out.r[8]; begin(8, "RESULTS"); reg(7, 16); text(WIN, 1, 1, "      ", PRIO); out.r[8] = keep; for (int f = 0; f < 1200 && !(pad & 0x80); f++) { u16 m = out.r[8].max; hero_(262, 176, WAVE + modu(f >> 3, 6), 0); next(); out.r[8].max = m; }
@@ -575,7 +575,7 @@ int main(void) {
     LEVEL;
 #endif
     for (;;) {
-        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, "SPEED AND PICTURE TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
+        clear(19); far_(); load(logo, T_CUBE, N_LOGO); map(PA, 2, 5, 36, 5, logomap, P0 | T_CUBE); text(PA, 6, 11, " SPEED + GRAPHICS TEST TOUR", P0); text(PA, 10, 23, "START: PLAY + TOOLS", P0); text(PA, 9, 25, "OR WAIT FOR THE TESTS", P0); text(PA, 32, 1, "RUN", P0); text(PA, 36, 1, num(runs, 3), P0);
         begin(0, "TITLE"); reg(7, 16); text(WIN, 0, 1, "                                        ", PRIO); int go = 0; for (int f = 0; f < TITLE && !go; f++) { hero_(136, 122, f < 48 ? RUN + modu(f >> 2, 12) : f < 60 ? SKID : WAVE + modu(f >> 3, 6), 0); next(); go = pad & 0x80; }
         if (go) { while (pad & 0x80) next(); LEVEL; continue; }
 #ifdef ONLY      // one part again and again, to measure it

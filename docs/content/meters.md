@@ -92,4 +92,4 @@ Writing to the debug output takes another 4% of one frame at the end of each sce
 
 When you compare single scenes in `debug.z64` and `ultragen64.z64`, ignore differences of less than about 7%. The emulator samples what the CPU is doing to decide which recompiled code to move together, so the result differs between the two builds, and either one can come out ahead.
 
-The `LINE` and `LOST` values that GENBENCH60 itself shows on screen describe how a real Genesis would do. They say nothing about the N64.
+The `LINE` and `DROP` values that GENBENCH60 itself shows on screen describe how a real Genesis would do. They say nothing about the N64.
