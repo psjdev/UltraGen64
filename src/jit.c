@@ -88,6 +88,7 @@ void jit_c_sw(u32 a, u32 v) { if ((a & 0xfffff8) == 0xc00000) { vdp_write32(a, v
 // ---- emitting ----
 static u32 *last_mem;       // a memory access whose next word must stay movable
 #include "mips.h"
+#define RARE __attribute__((noinline, cold))       // hardly ever runs: kept out of the busy functions, small
 static void fence(void) { if (last_mem == cp - 1) nop(); }    // before a branch or a label
 // ---- looking at an instruction ----
 typedef struct { u32 pc; union { struct { u16 op; u8 len, sets, uses, kind, cyc, dyn; }; u32 known[2]; }; u8 need, vary; } ins_t;      // known: see looked
@@ -248,8 +249,10 @@ static void look_new(u32 pc, ins_t *i) {
 
 // What was found for an instruction word holds for all the same ones, except where the next word or the 68000's mode counts.
 static union { struct { u16 op; u8 len, sets, uses, kind, cyc, dyn; }; u32 known[2]; } looked[512];
+#define LOOKED(op) (((op) ^ (op) >> 7) & 511)
+static u32 looked_part[512];        // the same for part_of(), with bit 31 set once it is known
 static void look(u32 pc, ins_t *i) {
-    u32 op = code16(pc), h = (op ^ op >> 7) & 511;
+    u32 op = code16(pc), h = LOOKED(op);
     if (__builtin_expect(looked[h].op == op, 1)) {
         i->pc = pc; i->known[0] = looked[h].known[0]; i->known[1] = looked[h].known[1]; i->vary = 0;
         return;
@@ -257,7 +260,7 @@ static void look(u32 pc, ins_t *i) {
     look_new(pc, i);
     if (op == 0x839 || (op & 0xd1ff) == 0x1039) return;      // (a read of the sprites' marks or not: their address and what follows tell)
     if ((op & 0xff38) == 0x0800 || (op & 0xf03f) == 0x003c || (op & 0xfb80) == 0x4880 || (op & 0xffc0) == 0x46c0 || (op & 0xfff0) == 0x4e60 || !op) return;
-    looked[h].known[0] = i->known[0]; looked[h].known[1] = i->known[1];
+    looked[h].known[0] = i->known[0]; looked[h].known[1] = i->known[1]; looked_part[h] = 0;
 }
 
 // Does this MOVE have a word at a fixed odd address? Then the interpreter does it, which knows what a Genesis makes of that. (An
@@ -504,7 +507,7 @@ static int top_is_0(int d, int sz) {
     for (int k = s + 1; k <= nth_ins; k++) marks[-(blocks[nblocks - 1].mark + k)] |= 1u << 31;
     return 1;
 }
-static void note_tops(const u32 *p) {       // what the instruction's code from p on does to them
+static __attribute__((noinline)) void note_tops(const u32 *p) {       // what the instruction's code from p on does to them
     u32 a = top16 | 1, b = top8 | 1, skips = 0; 
     for (; p < cp; p++) {
         u32 x = *p; int o = x >> 26, s = x >> 21 & 31, t = x >> 16 & 31, d = t, since = nth_ins; u32 wide = 0, low = 0;       // (bits 8-31, 16-31 of d are 0 now)
@@ -674,7 +677,7 @@ static void emit_exit(u32 pc, int cyc) {
 static void exit_jump(int cyc) { fence(); jmp(jit_jump); addiu(CYC, CYC, -cyc); }   // target in AT
 static void push_const(u32 v) { later(v); addiu(AR(7), AR(7), -4); li(AT, v); IT(SWL, AT, AR(7), 0); IT(SWR, AT, AR(7), 3); }
 
-static void step_interp(u32 pc) { li(AT, pc); fence(); clock_on(); jal(jit_interp); IT(SW, AT, SP_, CTX_PC); }
+static RARE void step_interp(u32 pc) { li(AT, pc); fence(); clock_on(); jal(jit_interp); IT(SW, AT, SP_, CTX_PC); }
 int m68k_quick(u32 op);
 #ifdef STEPS
 u16 jit_ops[65536]; void jit_print_ops(void) { for (int k = 0; k < 14; k++) { int b = 0; for (int i = 0; i < 65536; i++) if (jit_ops[i] > jit_ops[b]) b = i; if (!jit_ops[b]) break; debugf("STEP %04x %d\n", b, jit_ops[b]); jit_ops[b] = 0; } memset(jit_ops, 0, sizeof jit_ops); }
@@ -1234,7 +1237,7 @@ static int reads_like_code(u32 pc, int strict) {
     }
     return 1;
 }
-static void hunt_in(const ins_t *i) {
+static RARE void hunt_in(const ins_t *i) {
     u32 op = i->op, pc = i->pc & 0xffffff, t;
     if ((op & 0xf1fe) == 0x41f8 || (op & 0xf1ff) == 0x41fa) {                               // LEA
         t = op & 2 ? pc + 2 + (s16)code16(pc + 2) : op & 1 ? code32(pc + 2) : (u32)(s16)code16(pc + 2);
@@ -1353,8 +1356,9 @@ static int take_lane(int l) {
 // Rows of move (An)+,(Am), as games write colours and patterns with: all but the last in one go if Am is the data port (vdp.c).
 // n: An | Am << 3 | how many << 6 | long << 12 | clocks of one << 16
 extern int jit_row_c(u32 n) __attribute__((weak)); extern void jit_row(void);
-static int row_of(const ins_t *t, int n) {
-    u16 op = t->op; int l = op >> 12, k = 1; if (!jit_row_c || (l != 2 && l != 3) || (op & 0x1f8) != 0x98 || (op & 7) == (op >> 9 & 7)) return 0;
+#define MAY_ROW(op) (((op) & 0xe1f8) == 0x2098)
+static RARE int row_of(const ins_t *t, int n) {
+    u16 op = t->op; int k = 1; if (!jit_row_c || (op & 7) == (op >> 9 & 7)) return 0;
     while (k < n && t[k].op == op && t[k].kind == K_NORMAL) k++;
     return k < 4 ? 0 : k;
 }
@@ -1376,8 +1380,7 @@ static int asks_full(const ins_t *t, int n, u32 *word, int *reg) {
     return k + 1;
 }
 // If such a loop starts here, or goes on here behind its question: where it ends. It has to be one stretch, whatever is there already.
-static u32 asking_loop(u32 pc) {
-    u32 op = code16(pc); if ((op >> 12 != 2 && op >> 12 != 3) || ((op >> 6 & 7) != 2 && (op >> 6 & 7) != 5 && (op & 0xfc0) != 0x3c0)) return 0;       // (no word written)
+static RARE u32 asking_loop2(u32 pc) {
     static ins_t t[12]; u32 p = pc, ask; int n = 0, asks = 0, reg;
     do { look(p, &t[n]); t[n].vary = 0; p += t[n].len; if (t[n].kind > K_COND) return 0; } while ((t[n++].op & 0xfff8) != 0x51c8 && n < 12);
     if ((t[n - 1].op & 0xfff8) != 0x51c8) return 0;
@@ -1387,6 +1390,9 @@ static u32 asking_loop(u32 pc) {
         u32 q = to; int k = 0; for (ins_t f[3]; k < 3 && q < pc; k++) { look(q, &f[k]); f[k].vary = 0; q += f[k].len; if (q == pc) asks = asks_full(f, k + 1, &ask, &reg) == k + 1; }
     } else for (int k = 1; k < n - 1 && !asks; k++) asks = asks_full(t + k, n - k, &ask, &reg);
     return asks ? p : 0;
+}
+static inline u32 asking_loop(u32 pc) {
+    u32 op = code16(pc); return op >> 13 != 1 || ((op >> 6 & 7) != 2 && (op >> 6 & 7) != 5 && (op & 0xfc0) != 0x3c0) ? 0 : asking_loop2(pc);       // (no word written)
 }
 #define KIND_OF(x) ((x) >> 8 & 3)
 static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it isn't one
@@ -1450,8 +1456,7 @@ static void enter_part(int p) {
 static void leave_part(void) { struct part *a = &parts[here]; a->n = nblocks; a->marks = nmarks; a->lcp[0] = lcp[0]; a->lcp[1] = lcp[1]; a->thunk_lo = thunk_lo; a->side_thunks = side_thunks; }
 // Before the oldest part is cleared, what the others have left is used up: jit_pack() leaves a part when lane 0 is full.
 static int has_room(void) { return side_left() >= 1024 && (take_lane(jit_want_lane) || take_lane(!jit_want_lane)); }
-static void take_room(void) {
-    if (has_room()) return;
+static RARE void find_room(void) {
     int next = front + 1; if (next == nparts) next = 0;
     if (nparts > 2 && !ahead && (around || !next)) {
         leave_part(); for (int p = front; p != next; p = p ? p - 1 : nparts - 1) { enter_part(p); if (has_room()) return; }
@@ -1459,12 +1464,13 @@ static void take_room(void) {
     }
     jit_next(); take_lane(0);
 }
+static inline void take_room(void) { if (!has_room()) find_room(); }
 int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop anywhere)
 // Such a stretch can be entered at each of its instructions too, so most don't need one of their own: where they lie, by address.
 #define INSIDES 1024
 static struct inside { u32 pc, *to; } *insides;
 #define warmth jit_warmth
-u8 warmth[0x4000]; int jit_warm = 4;     // see get()
+u8 warmth[0x4000]; int jit_warm = 14;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0; ways_gone();
@@ -1673,18 +1679,66 @@ static __attribute__((noinline)) int part_new(const ins_t *i, part_t *p) {
     }
     return 0;
 }
+// As one word: reads, d << 24, size << 28, ok << 30. Most of them are the same for each instruction with that first word.
+static int lazy_reg; static u32 parts_of[65]; static int nparts_of;
+static __attribute__((noinline)) u32 part_ask(const ins_t *i) {
+    part_t p; int ok = part_new(i, &p); u32 op = i->op, h = LOOKED(op), v = !ok ? 0 : p.reads | (p.d & 15) << 24 | p.size << 28 | 1u << 30;
+    if (looked[h].op == op && op >> 12 && !i->vary && (op & 0x38) < 0x30 && (op >> 14 || (op >> 6 & 7) < 6)) looked_part[h] = v | 1u << 31;
+    return v;
+}
+static inline u32 part_of(const ins_t *t, int k) {
+    while (nparts_of <= k) {
+        const ins_t *i = &t[nparts_of]; u32 op = i->op, h = LOOKED(op), v = looked_part[h];
+        parts_of[nparts_of++] = (s32)v < 0 && looked[h].op == op && !i->vary ? v : part_ask(i);
+    }
+    return parts_of[k];
+}
+static inline int may_lazy(u32 op) {      // it may write a byte or a word to a data register
+    u32 r = op >> 12; if (r == 1 || r == 3) return !(op & 0x1c0); if ((op & 0xfff8) == 0x4880) return 1;
+    return 0x7b31 >> r & 1 && (op >> 6 & 3) < 2 && (r == 14 || !(op & 0x38) || (r >= 8 && !(op & 0x100)));
+}
 // If what t[k] puts into a data register's low part is written over before anybody can see it: by which instruction, else 0.
-static int lazy_reg; static part_t parts_of[65]; static int nparts_of;
-static inline part_t *part_of(const ins_t *t, int k) { while (nparts_of <= k) parts_of[nparts_of].ok = part_new(&t[nparts_of], &parts_of[nparts_of]), nparts_of++; return &parts_of[k]; }
 static int lazy(const ins_t *t, int k, int n, const u8 *label) {
-    if (chip_regs || jit_wary) return 0;
-    const part_t *p = part_of(t, k); if (!p->ok || p->d < 0 || p->size > 2) return 0;
-    int d = lazy_reg = p->d, size = p->size;
+    if (chip_regs || jit_wary || !may_lazy(t[k].op)) return 0;
+    u32 p = part_of(t, k); int d = lazy_reg = p >> 24 & 15; u32 size = p >> 28 & 3; if (!(p >> 30 & 1) || d > 7 || size > 2) return 0;
     for (int j = k + 1; j < n && j < k + 7 && !label[j]; j++) {
-        p = part_of(t, j); if (!p->ok || (int)(p->reads >> d * 3 & 7) > size) return 0;
-        if (p->d == d) return p->size >= size ? j : 0;
+        p = part_of(t, j); if (!(p >> 30 & 1) || (p >> d * 3 & 7) > size) return 0;
+        if ((p >> 24 & 15) == d) return (p >> 28 & 3) >= size ? j : 0;
     }
     return 0;
+}
+
+static RARE u32 *write_row(u32 op, int cyc, int m) {        // for m of them; the way around the single ones, to be patched
+    int a = AR(op >> 9 & 7); u32 *no, *out; fence();
+    sll(V0, a, 8); srl(V0, V0, 10); lui(V1, 0x30); no = cp; w(BNE(V0, V1)); nop(); clock_on();
+    li(AT, (op & 7) | (op >> 9 & 7) << 3 | m << 6 | (op >> 12 == 2) << 12 | cyc << 16); jal(jit_row); nop(); clock_off(); out = cp; w(BNE(AT, ZR)); nop(); patch(no, cp); return out;
+}
+// Before what is made from work RAM: is it still the same? (at/v0/v1/a0 are free at a stretch's start.)
+static RARE void write_check(const ins_t *t, int n, u32 pc, u32 words) {
+    u32 vb = 0xffff0000 | (pc & 0xffff), k = 0; static u8 skip[260]; memset(skip, 0, words);
+    if (nvary) for (int q = 0; q < n; q++) if (varies(t[q].pc, t[q].op)) memset(skip + (t[q].pc - pc) / 2 + 1, 1, t[q].len / 2 - 1);
+    li(A0, vb);
+    while (k < words) {         // (behind each branch the next word is read already)
+        u32 o = k * 2;
+        if (skip[k]) { k++; continue; }
+        if (!((vb + o) & 3) && k + 1 < words && !skip[k + 1]) { IT(LW, V0, A0, o); li(V1, code32(pc + o)); k += 2; }
+        else { IT(LHU, V0, A0, o); li(V1, code16(pc + o)); k++; }
+        while (k < words && skip[k]) k++;
+        src_miss[nsrc_miss++] = cp; w(BNE(V0, V1)); if (k == words) nop();
+    }
+}
+static RARE void write_idle(u32 pc, int cyc) {
+    addiu(CYC, CYC, -cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
+    if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
+    jal(jit_idle); li(V0, cyc); branch_exit(pc, 0);
+}
+static RARE void write_bulk(int nbulk, int cyc) {
+    addiu(CYC, CYC, -cyc); u32 *a = cp; nop(); nop(); jal(jit_bulk); nop(); if (bulk_more) emit_exit(bulk_to, 0); else jmp(block_code), nop();
+    u32 *d = cp; cp = a; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); cp = d;
+    for (int q = 0; q < nbulk; q++) w(bulk[q]);
+}
+static RARE void vary_in(ins_t *i) {
+    if (vary_can(i)) i->vary = 1; else { i->kind = i->kind == K_NORMAL || i->kind == K_STEP ? K_STEP : K_STEPEND; i->uses = i->sets = fALL; i->cyc = i->dyn = 0; }
 }
 
 static block_t *compile(u32 pc) {
@@ -1698,7 +1752,7 @@ static block_t *compile(u32 pc) {
     int through = 1;
     u32 row = single || in_ram || jit_wary ? 0 : asking_loop(pc);
     while (n < max) {
-        look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
+        look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) vary_in(&t[n]);
         if (!single) chips_guess(&t[n]);
         p += t[n].len; n++;
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || stops_here(&t[n - 1])) break;
@@ -1748,20 +1802,7 @@ static block_t *compile(u32 pc) {
         FITS(b->len / 2 * 4 + b->len / 4 + 16);
         // a block made from work RAM first checks that its source is still the same
         b->code = cp;
-        // inline compare: at/v0/v1/a0 are free at a block's start
-        u32 vb = 0xffff0000 | (pc & 0xffff), words = b->len / 2;
-        static u8 skip[260]; memset(skip, 0, words);
-        if (nvary) for (int q = 0; q < n; q++) if (varies(t[q].pc, t[q].op)) memset(skip + (t[q].pc - pc) / 2 + 1, 1, t[q].len / 2 - 1);
-        u32 k = 0;
-        li(A0, vb);
-        while (k < words) {         // (behind each branch the next word is read already)
-            u32 o = k * 2;
-            if (skip[k]) { k++; continue; }
-            if (!((vb + o) & 3) && k + 1 < words && !skip[k + 1]) { IT(LW, V0, A0, o); li(V1, code32(pc + o)); k += 2; }
-            else { IT(LHU, V0, A0, o); li(V1, code16(pc + o)); k++; }
-            while (k < words && skip[k]) k++;
-            src_miss[nsrc_miss++] = cp; w(BNE(V0, V1)); if (k == words) nop();
-        }
+        write_check(t, n, pc, b->len / 2);
     }
     block_code = cp; if (!in_ram) b->code = cp;
     if (nwaits && !single && wait_no(pc) < nwaits && !idles(t, n)) { li(AT, pc); jal(jit_wait); nop(); }
@@ -1788,11 +1829,7 @@ static block_t *compile(u32 pc) {
         } else if (i->kind == K_STEP) { pend = loads(i); seen &= ~pend; }
         switch (i->kind) {
         case K_NORMAL:
-            if (!single && k > row_end && !i->vary && (row_end = row_of(i, n - k))) {
-                int m = row_end - 1, a = AR(op >> 9 & 7); u32 *no; row_end = k + m; fence();
-                sll(V0, a, 8); srl(V0, V0, 10); lui(V1, 0x30); no = cp; w(BNE(V0, V1)); nop(); clock_on();
-                li(AT, (op & 7) | (op >> 9 & 7) << 3 | m << 6 | (op >> 12 == 2) << 12 | i->cyc << 16); jal(jit_row); nop(); clock_off(); row_out = cp; w(BNE(AT, ZR)); nop(); patch(no, cp);
-            } else if (k > row_end) row_end = -1;
+            if (MAY_ROW(op) && !single && k > row_end && !i->vary && (row_end = row_of(i, n - k))) { row_out = write_row(op, i->cyc, row_end - 1); row_end += k - 1; } else if (k > row_end) row_end = -1;
             if (k && k <= lazy_to) lazy_in = lazy_d, DR(lazy_d) = RA;
             if (k >= lazy_to && !single && !in_ram && (lazy_to = lazy(t, k, n, label))) lazy_out = lazy_d = lazy_reg;
             vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = mask_now = 0;
@@ -1863,13 +1900,9 @@ static block_t *compile(u32 pc) {
         if (!exits[k].at) continue;
         FITS(0); patch(exits[k].at, cp);
         if (exits[k].pc == pc && idle && !single) {
-            addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
-            if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
-            jal(jit_idle); li(V0, exits[k].cyc); branch_exit(pc, 0);
+            write_idle(pc, exits[k].cyc);
         } else if (exits[k].pc == (bulk_more ? bulk_to : pc) && nbulk && !single) {
-            FITS(nbulk + 16); addiu(CYC, CYC, -exits[k].cyc); u32 *a = cp; nop(); nop(); jal(jit_bulk); nop(); if (bulk_more) emit_exit(bulk_to, 0); else jmp(block_code), nop();
-            u32 *d = cp; cp = a; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); cp = d;
-            for (int q = 0; q < nbulk; q++) w(bulk[q]);
+            FITS(nbulk + 16); write_bulk(nbulk, exits[k].cyc);
         } else branch_exit(exits[k].pc, exits[k].cyc);
     }
     if (single) {
