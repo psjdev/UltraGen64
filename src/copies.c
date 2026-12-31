@@ -7,10 +7,12 @@
 
 enum { PLAIN, ANSWERS, LATCH, SWAP, BOOT };
 // Known by the first two words and the checksum of the header, as these games have no serial number.
-typedef struct { u32 sp, pc; u16 sum; u8 kind; struct { u32 at; u8 v; } says[2]; } copy_t;
+typedef struct { u32 sp, pc; u16 sum; u8 kind; struct { u32 at; u8 v; } says[4]; } copy_t;
 static const copy_t copies[] = {
     { 0x00ffff00, 0x00000200, 0x0000, ANSWERS, { { 0x400000, 0x90 }, { 0x401000, 0xd3 } } },
     { 0x00000200, 0x00000300, 0x0000, ANSWERS, { { 0x400000, 0x55 }, { 0x400002, 0x0f } } },
+    { 0x00fffffe, 0x000004b2, 0x0000, ANSWERS, { { 0x400000, 0x55 }, { 0x400002, 0x0f }, { 0x400004, 0xaa }, { 0x400006, 0xf0 } } },
+    { 0x00ffff00, 0x00000300, 0xfb40, ANSWERS, { { 0x400002, 0xaa }, { 0x400006, 0xf0 } } },
     { 0x00000000, 0x000dd4a6, 0xd6fc, LATCH },
     { 0x00fffff0, 0x00000300, 0x47f9, SWAP },
 };
@@ -63,7 +65,7 @@ void copy_reset(void) {
 }
 u32 copy_r8(u32 a) {
     if (own_ram) return own_port_r(a);
-    if (kind == ANSWERS) for (int k = 0; k < 2; k++) if (copy->says[k].at == a) return copy->says[k].v;
+    if (kind == ANSWERS) for (int k = 0; k < 4; k++) if (copy->says[k].at == a) return copy->says[k].v;
     if (kind == LATCH && a >> 8 == 0xa130) return a & 1 ? latch[a >> 1 & 127] >> 1 : 0;
     return 0xff;
 }
