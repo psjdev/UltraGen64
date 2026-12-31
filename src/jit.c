@@ -13,7 +13,11 @@
 #include "wait.h"
 
 enum { FC = 5, FV = 6, FX = 7, FN = 24, FZ = 25, SP_ = 29, CYC = 30, RA = 31 };
-#define DR(n) (16 + (n))
+// (A row of instructions that each write the low part of the same data register: only the last one puts it there, until then it is in RA.
+// lazy_in, lazy_out: that register, as an instruction finds it and as it leaves it; see lazy())
+static u8 dr_at[8] = { 16, 17, 18, 19, 20, 21, 22, 23 }; static int lazy_in = -1, lazy_out = -1;
+#define DR(n) dr_at[n]
+#define REAL(n) (16 + (n))
 #define AR(n) (8 + (n))
 #define XR(n) ((n) < 8 ? DR(n) : AR((n) - 8))
 enum { fC = 1, fV = 2, fZ = 4, fN = 8, fX = 16, fALL = 31, fNZVC = 15 };
@@ -395,10 +399,10 @@ static addr_t ea_addr1(int ea, int sz, int tmp) {
         case 2: a = xpc + (s16)code16(xpc); xpc += 2; return mk_abs(a, tmp);
         default: a = xpc; x = code16(xpc); xpc += 2;
             a += (s8)x; int xr = XR(x >> 12); r.base = tmp;
-            if (x & 0x800 || (s16)a > 32000) { li(tmp, a); if (x & 0x800) addu(tmp, tmp, xr); else { sll(RA, xr, 16); sra(RA, RA, 16); addu(tmp, tmp, RA); } return r; }
+            if (x & 0x800 || (s16)a > 32000) { li(tmp, a); if (x & 0x800) addu(tmp, tmp, xr); else { sll(AT, xr, 16); sra(AT, AT, 16); addu(tmp, tmp, AT); } return r; }
             r.off = (s16)a; a = (a - r.off) >> 16;
             if (top_is_0(xr, 0)) { if (a) { lui(tmp, a); addu(tmp, tmp, xr); } else r.base = xr; }
-            else if (!a) { sll(tmp, xr, 16); sra(tmp, tmp, 16); } else { lui(tmp, a); sll(RA, xr, 16); sra(RA, RA, 16); addu(tmp, tmp, RA); }
+            else if (!a) { sll(tmp, xr, 16); sra(tmp, tmp, 16); } else { sll(AT, xr, 16); lui(tmp, a); sra(AT, AT, 16); addu(tmp, tmp, AT); }
             return r;
         }
     } }
@@ -456,7 +460,7 @@ static void load(int rd, addr_t *a, int sz) {           // sign-extended
     }
     if (chip_regs && on_chip(rd, a, sz)) return;
     if (sz == 2) {
-        int t = rd == a->base ? RA : rd; fence();       // the two halves are rewritten together
+        int t = rd == a->base ? AT : rd; fence();       // the two halves are rewritten together
         IT(LWL, t, a->base, a->off); IT(LWR, t, a->base, a->off + 3); move(rd, t); return;
     }
     IT(sz ? LH : LB, rd, a->base, a->off); last_mem = cp - 1;
@@ -533,20 +537,25 @@ static void note_tops(const u32 *p) {       // what the instruction's code from 
 #undef FROM
 }
 // Dn's low part and a value: a logical operation that leaves the upper bits alone. V: an immediate, or it is in r
-static void logic_dreg(int op, int d, int r, int sz) {
-    u32 all = sz ? 0xffff : 0xff;
+static void to_dreg(int dn, int r, int sz);
+#define INTO(n) (lazy_out == (n) ? RA : V1)          // where to work out what goes to to_dreg()
+static int logic_dreg(int op, int dn, int r, int sz) {         // where the result is
+    int d = DR(dn), all = sz ? 0xffff : 0xff;
+    if (lazy_in == dn || lazy_out == dn) { int t = INTO(dn); if (!op) and_(t, d, r); else if (op == 1) or_(t, d, r); else xor_(t, d, r); to_dreg(dn, t, sz); return t; }
     if (op == 0) {                  // AND
-        if (sz) { lui(RA, 0xffff); or_(RA, RA, r); } else { addiu(RA, ZR, -256); or_(RA, RA, r); }
-        and_(d, d, RA); return;
+        if (sz) { lui(AT, 0xffff); or_(AT, AT, r); } else { addiu(AT, ZR, -256); or_(AT, AT, r); }
+        and_(d, d, AT); return d;
     }
-    andi(RA, r, all); if (op == 1) or_(d, d, RA); else xor_(d, d, RA);
+    andi(AT, r, all); if (op == 1) or_(d, d, AT); else xor_(d, d, AT);
+    return d;
 }
 static void to_dreg(int dn, int r, int sz) {            // the low part of r into Dn
-    int d = DR(dn);
+    int d = REAL(dn), t = r == AT ? RA : AT;
+    if (lazy_out == dn) { if (r != RA) move(RA, r); return; }
     if (sz == 2) { move(d, r); return; }
     if (top_is_0(d, sz)) { if (r == ZR) move(d, r); else andi(d, r, sz ? 0xffff : 0xff); return; }
     if (r == ZR) { srl(d, d, sz ? 16 : 8); sll(d, d, sz ? 16 : 8); return; }
-    xor_(RA, d, r); andi(RA, RA, sz ? 0xffff : 0xff); xor_(d, d, RA);
+    xor_(t, d, r); andi(t, t, sz ? 0xffff : 0xff); xor_(d, d, t);
 }
 
 // ---- flags ----
@@ -583,7 +592,7 @@ static void do_sub(int d, int a, int b, int sz, int need) {
         if ((need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR);
     }
     if (need & (fV | fN | fZ) || d != AT) subu(d, a, b);
-    if (need & fV) { xor_(FV, a, b); xor_(RA, a, d); and_(FV, FV, RA); if (sz < 2) sll(FV, FV, SHL[sz]); }
+    if (need & fV) { int t = d == AT ? RA : AT; xor_(FV, a, b); xor_(t, a, d); and_(FV, FV, t); if (sz < 2) sll(FV, FV, SHL[sz]); }
     set_nz(d, sz, 0, need);
 }
 // the branch word that is taken when cc holds; may emit code into AT/RA
@@ -835,10 +844,12 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             int small = (rx == 0 || rx == 1 || rx == 5) && (im & 0xffff) == im;     // logical immediates are not extended
             if (sz < 2 && rx != 1) small = (rx == 0 || rx == 5), im &= sz ? 0xffff : 0xff;
             if (sz < 2 && rx == 1 && m) { small = 1; im &= sz ? 0xffff : 0xff; }
-            int res = V1;
+            int res = V1; if (!m && lazy_out == n && !(need & (fC | fV | fX))) res = RA;
             if (m == 0 && sz < 2 && (rx == 0 || rx == 1 || rx == 5)) {       // the upper bits stay
-                u32 all = sz ? 0xffff : 0xff, v = im & all; res = d;
-                if (rx == 0) ori(d, d, v); else if (rx == 5) xori(d, d, v); else if (top_is_0(d, sz)) andi(d, d, v); else { li(RA, ~all | v); and_(d, d, RA); }
+                u32 all = sz ? 0xffff : 0xff, v = im & all;
+                if (lazy_in == n || lazy_out == n) { res = INTO(n); if (!rx) ori(res, d, v); else if (rx == 1) andi(res, d, v); else xori(res, d, v); to_dreg(n, res, sz); set_logic(res, sz, 0, need); return; }
+                res = d;
+                if (rx == 0) ori(d, d, v); else if (rx == 5) xori(d, d, v); else if (top_is_0(d, sz)) andi(d, d, v); else { li(AT, ~all | v); and_(d, d, AT); }
                 set_logic(d, sz, 0, need); return;
             }
             if (small) { if (rx == 0) ori(res, d, im); else if (rx == 1) andi(res, d, im); else xori(res, d, im); }
@@ -876,8 +887,8 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             return;
         }
         if (dm == 0) {
-            if (sz == 2 && m >= 2 && ea != 0x3c) { a = ea_addr(ea, 2, V0); load(DR(rx), &a, 2); post(&a); set_logic(DR(rx), 2, 1, need); return; }
-            v = value(ea, sz, V0, 1); to_dreg(rx, v, sz); set_logic(v, sz, m >= 2, need); return;
+            if (m >= 2 && ea != 0x3c && (sz == 2 || lazy_out == rx)) { d = sz == 2 ? REAL(rx) : RA; a = ea_addr(ea, sz, V0); load(d, &a, sz); post(&a); set_logic(d, sz, 1, need); return; }
+            v = value(ea, sz, lazy_out == rx ? RA : V0, 1); to_dreg(rx, v, sz); set_logic(v, sz, m >= 2, need); return;
         }
         v = value(ea, sz, V0, 1);
         if (m == 1 && dm >= 3 && dm <= 4 && n == rx) { move(V0, v); v = V0; }
@@ -904,8 +915,9 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             set_logic(ZR, sz, 1, need); return;
         case 2: case 3:                         // NEG NOT
             if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
-            if (rx == 3) { nor(V1, d, ZR); set_logic(V1, sz, 0, need); } else do_sub(V1, ZR, d, sz, need);
-            if (m == 0) to_dreg(n, V1, sz); else { store(V1, &a, sz); post(&a); }
+            v = V1; if (!m && lazy_out == n && (rx == 3 || !(need & fV))) v = RA;
+            if (rx == 3) { nor(v, d, ZR); set_logic(v, sz, 0, need); } else do_sub(v, ZR, d, sz, need);
+            if (m == 0) to_dreg(n, v, sz); else { store(V1, &a, sz); post(&a); }
             return;
         case 4:
             if (sz == 1 && m == 0) { d = DR(n); sll(V0, d, 16); srl(V1, d, 16); or_(d, V0, V1); set_logic(d, 2, 1, need); return; }
@@ -915,8 +927,8 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
                 addiu(AR(7), AR(7), -4); IT(SWL, V0, AR(7), 0); IT(SWR, V0, AR(7), 3); return;
             }
             if (m == 0) {                       // EXT
-                if (sz == 2) { sext(V0, DR(n), 0); to_dreg(n, V0, 1); set_logic(V0, 2, 1, need); }
-                else { sext(DR(n), DR(n), 1); set_logic(DR(n), 2, 1, need); }
+                if (sz == 2) { v = lazy_out == n ? RA : V0; sext(v, DR(n), 0); to_dreg(n, v, 1); set_logic(v, 2, 1, need); }
+                else { sext(REAL(n), DR(n), 1); set_logic(REAL(n), 2, 1, need); }
                 return;
             }
             /* fall through */
@@ -975,8 +987,8 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
         if (!(need & (fC | fV | fX))) {
             if (m == 0 && sz == 2) { addiu(d, d, op & 0x100 ? -v : v); set_nz(d, 2, 1, need); return; }
-            addiu(V1, d, op & 0x100 ? -v : v); set_nz(V1, sz, 0, need);
-            if (m == 0) to_dreg(n, V1, sz); else { store(V1, &a, sz); post(&a); }
+            int to = m ? V1 : INTO(n); addiu(to, d, op & 0x100 ? -v : v); set_nz(to, sz, 0, need);
+            if (m == 0) to_dreg(n, to, sz); else { store(V1, &a, sz); post(&a); }
             return;
         }
         {
@@ -996,7 +1008,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (m == 0) to_dreg(n, V1, sz); else { store(V1, &a, sz); post(&a); }
             return;
         }
-    case 7: { s32 im = (s8)op; addiu(DR(rx), ZR, im); set_logic(DR(rx), 2, 1, need); return; }
+    case 7: { s32 im = (s8)op; addiu(REAL(rx), ZR, im); set_logic(REAL(rx), 2, 1, need); return; }
     case 9: case 13:
         if (sz == 3) {
             int l = 1 + (op >> 8 & 1);
@@ -1058,7 +1070,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (op & 0x100) { sll(AT, v, 1); xor_(AT, AT, v); andi(V0, AT, 0xffff); }
             lui(V1, ((u32)jit_ones + 0x8000) >> 16); andi(AT, V0, 0xff); addu(AT, AT, V1); srl(V0, V0, 8); addu(V0, V0, V1);
             IT(LBU, AT, AT, (u32)jit_ones); IT(LBU, V0, V0, (u32)jit_ones); subu(CYC, CYC, AT); subu(CYC, CYC, V0);
-            w(DR(rx) << 11 | 0x12); set_logic(DR(rx), 2, 1, need); return;
+            w(REAL(rx) << 11 | 0x12); set_logic(REAL(rx), 2, 1, need); return;
         }
         if (r == 12 && (op & 0x130) == 0x100 && m < 2) {    // EXG
             int t = op >> 3 & 31, x = t == 9 ? AR(rx) : DR(rx), y = t == 8 ? DR(n) : AR(n);
@@ -1069,7 +1081,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if (op & 0x100) {                       // Dn to operand
             int s = DR(rx);
             if (m == 0) { d = DR(n); a.post = -1; } else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
-            if (logic && !m && sz < 2) { logic_dreg(r == 12 ? 0 : r == 8 ? 1 : 2, d, s, sz); set_logic(d, sz, 0, need); return; }
+            if (logic && !m && sz < 2) { set_logic(logic_dreg(r == 12 ? 0 : r == 8 ? 1 : 2, n, s, sz), sz, 0, need); return; }
             if (r == 8) or_(V1, d, s); else if (r == 12) and_(V1, d, s); else if (r == 11) xor_(V1, d, s);
             else if (r == 9) do_sub(V1, d, s, sz, need); else do_add(V1, d, s, sz, need);
             if (logic) set_logic(V1, sz, 0, need);
@@ -1081,9 +1093,9 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
             if (logic) { if (r == 8) or_(d, d, v); else and_(d, d, v); set_logic(d, 2, 1, need); return; }
             if (!(need & (fC | fV | fX))) { if (r == 9) subu(d, d, v); else addu(d, d, v); set_nz(d, 2, 1, need); return; }
         }
-        if (logic) { logic_dreg(r == 12 ? 0 : 1, d, v, sz); set_logic(d, sz, 0, need); return; }
-        if (r == 9) do_sub(V1, d, v, sz, need); else do_add(V1, d, v, sz, need);
-        to_dreg(rx, V1, sz); return;
+        if (logic) { set_logic(logic_dreg(r == 12 ? 0 : 1, rx, v, sz), sz, 0, need); return; }
+        int to = need & (fC | fV | fX) ? V1 : INTO(rx); if (r == 9) do_sub(to, d, v, sz, need); else do_add(to, d, v, sz, need);
+        to_dreg(rx, to, sz); return;
     }
     case 14: {
         if (sz == 3) {                          // a word in memory, by one
@@ -1175,13 +1187,13 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
                 if (type) or_(FV, ZR, ZR);
                 else { sll(V0, d, SHL[sz]); sra(V0, V0, 31 - c); sra(AT, V0, 31); xor_(V0, V0, AT); sltu(V0, ZR, V0); sll(FV, V0, 31); }
             }
-            sll(V1, d, c);
+            sll(res = INTO(n), d, c);
         } else {
             int s = d;
             if (sz < 2) { s = V0; if (type == 0) sext(V0, d, sz); else andi(V0, d, sz ? 0xffff : 0xff); }
             if (cf) { if (c > 1) { srl(ct, s, c - 1); andi(ct, ct, 1); } else andi(ct, s, 1); if (cf == (fC | fX)) or_(FX, FC, ZR); }
             if (need & fV) or_(FV, ZR, ZR);
-            if (type == 0) { sra(V1, s, c); ext = 1; } else srl(V1, s, c);
+            res = INTO(n); if (type == 0) { sra(res, s, c); ext = 1; } else srl(res, s, c);
         }
         set_nz(res, sz, ext, need); to_dreg(n, res, sz); return;
     }
@@ -1447,7 +1459,7 @@ int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop 
 // Such a stretch can be entered at each of its instructions too, so most don't need one of their own: where they lie, by address.
 #define INSIDES 1024
 static struct inside { u32 pc, *to; } *insides;
-static u8 warmth[0x4000]; int jit_warm = 4;     // see get()
+static u8 warmth[0x4000]; int jit_warm = 2, jit_warm_most = 5;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0; ways_gone();
@@ -1588,6 +1600,88 @@ static __attribute__((noinline)) void branch_exit(u32 pc, int cyc) {
     sll(AT, AT, 8); li(V1, 0xc0000400); u32 *no = cp; w(BNE(AT, V1)); nop(); emit_exit(end + 2, cyc - 2); patch(no, cp);
 plain: emit_exit(pc, cyc);
 }
+// ---- results that are written over ----
+// In most games every third result of a byte or word instruction is written over by one of the next few, and the three words that put
+// it into the data register's low part are for nothing: `move.w (a0),d0; add.w d0,d0; add.w d1,d0`. Nobody may come in or stop
+// in between then. What an instruction reads of the data registers (3 bits each: 1 a byte, 2 a word, 3 the long) and which one it writes; 0:
+// it calls something, needs RA, or isn't known here.
+typedef struct { u32 reads; s8 d, size, ok; } part_t;
+static void reads(part_t *p, int n, u32 size) { n *= 3; if ((p->reads >> n & 7) < size) p->reads = (p->reads & ~(7u << n)) | size << n; }
+#define READS(n, size) reads(p, n, size)
+static int part_ea(part_t *p, int ea, int sz, u32 at) {
+    int m = ea >> 3, n = ea & 7; if (!m) { READS(n, sz + 1); return 1; }
+    if (m == 6 || ea == 0x3b) { u32 x = code16(at); if (!(x >> 15)) READS(x >> 12 & 7, x & 0x800 ? 3 : 2); return 1; }
+    if (ea == 0x38 || ea == 0x39) { u32 a = const_ea(ea, at) & 0xffffff; return a < 0x400000 || a >= 0xe00000; }
+    return ea <= 0x3c;
+}
+static __attribute__((noinline)) int part_new(const ins_t *i, part_t *p) {
+    int op = i->op, r = op >> 12, sz = op >> 6 & 3, rx = op >> 9 & 7, ea = op & 63, m = ea >> 3, n = ea & 7, up = op >> 8 & 1; u32 at = i->pc + 2;
+    p->reads = 0; p->d = -1; p->size = 0; if (i->kind != K_NORMAL || i->vary || loads(i)) return 0;
+    { u32 was = chip_regs; chip_regs = 0; chips_guess(i); chips_after(i); int is = chip_regs; chip_regs = was; if (is) return 0; }
+#define WRITES(n, z) (p->d = (n), p->size = (z))
+    switch (r) {
+    case 0:
+        if (ea == 0x3c || (up && m == 1) || rx == 7) return 0;
+        if (up || rx == 4) {
+            if (up) READS(rx, 1); else at += 2;
+            if (m) return part_ea(p, ea, 0, at);
+            if (sz) return 0;
+            READS(n, up ? 3 : (code16(i->pc + 2) & 31) < 8 ? 1 : (code16(i->pc + 2) & 31) < 16 ? 2 : 3); return 1;
+        }
+        if (sz == 3) return 0;
+        if (m) return (rx == 6 || (sz < 2 && (rx < 2 || rx == 5))) && part_ea(p, ea, sz, at + (sz == 2 ? 4 : 2));
+        READS(n, sz + 1); if (rx != 6) WRITES(n, sz + 1); return 1;
+    case 1: case 2: case 3: {
+        int dm = op >> 6 & 7; sz = r == 1 ? 0 : r == 3 ? 1 : 2; if ((op & 0x1f8) == 0x98) return 0;
+        if (!part_ea(p, ea, sz, at)) return 0;
+        if (!dm) WRITES(rx, sz + 1); else if (dm > 1) return part_ea(p, dm << 3 | rx, sz, at + ea_len(ea, sz));
+        return 1;
+    }
+    case 4:
+        if (up) return sz == 3 && (ea == 0x39 || part_ea(p, ea, 2, at));
+        if (rx == 4 && sz == 3 && !m) { READS(n, 2); WRITES(n, 3); return 1; }
+        if (sz == 3 || (rx == 4 && sz != 1 && m) || rx > 5 || !rx) return 0;
+        if (rx == 4 && !m) { if (sz != 2 && sz != 1 && sz != 3) return 0; READS(n, sz == 1 ? 3 : 1); WRITES(n, sz == 1 ? 3 : 2); return 1; }
+        if (rx == 1) { if (m) return part_ea(p, ea, sz, at); WRITES(n, sz + 1); return 1; }
+        if (!part_ea(p, ea, rx == 4 ? 2 : sz, at)) return 0;
+        if (!m && rx < 4) WRITES(n, sz + 1);
+        return 1;
+    case 5: if (sz == 3 || (m && !part_ea(p, ea, sz, at))) return 0; if (!m) READS(n, sz + 1), WRITES(n, sz + 1); return 1;
+    case 7: WRITES(rx, 3); return 1;
+    case 9: case 13:
+        if (sz == 3) return part_ea(p, ea, 1 + up, at);
+        if ((op & 0x130) == 0x100) return 0;
+        goto alu;
+    case 11:
+        if (sz == 3) return part_ea(p, ea, 1 + up, at);
+        if ((op & 0x138) == 0x108) return 1;
+        if (!up) { READS(rx, sz + 1); return part_ea(p, ea, sz, at); }
+        goto alu;
+    case 8: case 12:
+        if (sz == 3) { if (r == 8) return 0; READS(rx, 2); if (!part_ea(p, ea, 1, at)) return 0; WRITES(rx, 3); return 1; }
+        if ((op & 0x130) == 0x100 && m < 2) return 0;
+    alu:
+        READS(rx, sz + 1); if (!part_ea(p, ea, sz, at)) return 0;
+        if (!up) WRITES(rx, sz + 1); else if (!m) WRITES(n, sz + 1);
+        return 1;
+    case 14: if (sz == 3 || op & 0x20 || ((op >> 3 & 3) == 2 && rx != 1)) return 0; READS(n, sz + 1); WRITES(n, sz + 1); return 1;
+    }
+    return 0;
+}
+// If what t[k] puts into a data register's low part is written over before anybody can see it: by which instruction, else 0.
+static int lazy_reg; static part_t parts_of[65]; static int nparts_of;
+static inline part_t *part_of(const ins_t *t, int k) { while (nparts_of <= k) parts_of[nparts_of].ok = part_new(&t[nparts_of], &parts_of[nparts_of]), nparts_of++; return &parts_of[k]; }
+static int lazy(const ins_t *t, int k, int n, const u8 *label) {
+    if (chip_regs || jit_wary) return 0;
+    const part_t *p = part_of(t, k); if (!p->ok || p->d < 0 || p->size > 2) return 0;
+    int d = lazy_reg = p->d, size = p->size;
+    for (int j = k + 1; j < n && j < k + 7 && !label[j]; j++) {
+        p = part_of(t, j); if (!p->ok || (int)(p->reads >> d * 3 & 7) > size) return 0;
+        if (p->d == d) return p->size >= size ? j : 0;
+    }
+    return 0;
+}
+
 static block_t *compile(u32 pc) {
     static ins_t t[65] PLACE(jit.a) __attribute__((aligned(16))); int most = jit_max_insns;
     again: take_room(); cp = lcp[lane];
@@ -1669,7 +1763,7 @@ static block_t *compile(u32 pc) {
     // the last instruction must find clocks left, as if they were counted one by one
     int first = 1; b->first = 1; if (!single) for (int k = 0; k < n - 1; k++) first += t[k].cyc + (t[k].kind == K_STEP ? 134 : t[k].dyn);
     b->first = first; if (in_ram || cp != start) w(carry(pc)); w(HEAD(first));
-    chips_now(chips); int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
+    chips_now(chips); int lazy_to = 0, lazy_d = 0; nparts_of = 0; int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
     for (int k = 0; k < n; k++) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0); if (!single) chips_guess(i);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(carry(i->pc)); w(HEAD(1)); }
@@ -1680,7 +1774,7 @@ static block_t *compile(u32 pc) {
             if (!fused) for (int q = 0; q < nexits; q++) if (exits[q].pc == i->pc && cyc >= exits[q].cyc && exits[q].at) { u32 *e = exits[q].at; exits[q].at = 0; *e += *e >> 26 == 1 ? 2 << 16 : 16u << 26; e[1] = 9u << 26 | CYC << 21 | CYC << 16 | (cyc - exits[q].cyc); patch(e, cp); marks[-(b->mark + exits[q].nth)] |= (k - exits[q].nth) << 21; }
         }
         nth_ins = k; tops = !single; const u32 *ins_at = cp;
-        xpc = i->pc + 2; cyc_b = cyc; int mid = !!fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
+        xpc = i->pc + 2; cyc_b = cyc; int mid = !!fused || (k && k <= lazy_to); if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
         marks[-nmarks] = (pend & 0x7f ? 1u << 31 : 0) | (!i->dyn && (i->kind == K_NORMAL || (i->kind == K_COND && op >> 12 == 6))) << 20 | i->len / 2 << 16 | mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
         if (single && jit_wary) pend &= 0x80; look_at(pend, 0, i->pc); seen |= pend; pend = 0;
         if (i->kind == K_NORMAL) {
@@ -1694,7 +1788,11 @@ static block_t *compile(u32 pc) {
                 sll(V0, a, 8); srl(V0, V0, 10); lui(V1, 0x30); no = cp; w(BNE(V0, V1)); nop(); clock_on();
                 li(AT, (op & 7) | (op >> 9 & 7) << 3 | m << 6 | (op >> 12 == 2) << 12 | i->cyc << 16); jal(jit_row); nop(); clock_off(); row_out = cp; w(BNE(AT, ZR)); nop(); patch(no, cp);
             } else if (k > row_end) row_end = -1;
+            if (k && k <= lazy_to) lazy_in = lazy_d, DR(lazy_d) = RA;
+            if (k >= lazy_to && !single && !in_ram && (lazy_to = lazy(t, k, n, label))) lazy_out = lazy_d = lazy_reg;
             vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = mask_now = 0;
+            if (lazy_in >= 0) DR(lazy_in) = REAL(lazy_in);
+            lazy_in = lazy_out = -1;
             if (!single) chips_after(i);
             break;
         case K_STEP: is_logic = fused = 0; step_interp(i->pc);
@@ -1811,7 +1909,7 @@ static struct stop *in_middle(u32 pc) {
 }
 static int warm(u32 pc) {           // one more visit; 1: it's worth making
     u8 *w = warm_at(pc); if (*w == 255) return 1;
-    if (*w >= jit_warm && !in_middle(pc)) { *w = 255; return 1; }
+    if (*w >= (pc >> 3 & 3 ? jit_warm : jit_warm_most) && !in_middle(pc)) { *w = 255; return 1; }
     if (*w >= jit_warm + jit_warm_mid) { *w = 255; return 1; }
     return 0;
 }
@@ -1835,6 +1933,13 @@ static int cold(u32 pc) {
     if (find(pc)) return 0;
     if (warm(pc)) return 0;
     u8 *w = warm_at(pc); if (!*w && !in_middle(pc)) later(pc); ++*w;
+    // How soon it is worth making code depends on the game: where most of what came twice comes on and on, waiting only costs. One
+    // stretch in four always waits, and tells.
+    static int twice = 8, often = 4;
+    if (jit_warm_most && jit_warm_most < 100 && !(pc >> 3 & 3)) {
+        if (*w == 2) { if (++twice > 48) twice /= 2, often /= 2; } else if (*w == 5) often++;
+        jit_warm = often * 8 > twice * 5 ? 2 : jit_warm_most;
+    }
     return 1;
 }
 // The part whose lane 1 is being filled with what was found ahead. (Nothing runs meanwhile.) 0: enough of them are full

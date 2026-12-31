@@ -6,7 +6,7 @@ N64_CFLAGS += -O2 -Wno-error -Wno-unused-function -Wno-missing-braces
 # the functions of every frame lie together, so that they don't push each other out of the instruction cache
 N64_LDFLAGS := $(subst -Tn64.ld,-T$(BUILD_DIR)/gen.ld,$(N64_LDFLAGS))
 $(shell tools/order.sh $(BUILD_DIR)/gen.ld $(N64_LIBDIR)/n64.ld)
-CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/cold.S src/crash_entry.S
+CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/cold.S src/crash_entry.S src/irq.S src/memset.S
 # the version that the screen after a crash shows (src/crash.c): RELEASE=v0.2.5 names one that has no tag yet (tools/release.py)
 $(shell V='$(RELEASE)'; [ "$$V" ] || V=$$(git describe --tags --always --dirty 2>/dev/null || echo unknown); printf '#define VERSION "%.24s"\n' "$$V" > $(BUILD_DIR)/version.new; cmp -s $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h && rm $(BUILD_DIR)/version.new || mv $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h)
 $(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-constants -fno-function-sections -fno-data-sections
@@ -36,7 +36,7 @@ $(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.
 $(BUILD_DIR)/crashtest.elf: $(BUILD_DIR)/src/crashtest.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies src/svp src/svpjit,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 # with meters on the screen, see src/debug.c: some files are built again for it, and it stands around some functions of the others
 DEBUGGED = main lines z80jit jit jit_entry
-WRAPPED = z80_run bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init
+WRAPPED = z80_sync bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init dp_done
 $(BUILD_DIR)/debug/src/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) -DDEBUG $(if $(filter-out main,$*),-DSPIKE) -o $@ $<

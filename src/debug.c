@@ -29,7 +29,7 @@ static span_t span, all, before, row[ROWS]; static int at;
 static struct { u32 z80, lists, sound; } t; static u32 base[8], rcp_was[3], packs, own_ticks, own_most, z80_runs;
 static void counters(u32 *c) { c[0] = t.z80 - z_t; c[1] = t.lists + draw_t; c[2] = t.sound; c[3] = jit_t + z_t; c[4] = jit_blocks + z_blocks; c[5] = jit_faults; }
 
-void __real_z80_run(s32 n); void __wrap_z80_run(s32 n) { u32 t0 = TICKS_READ(); __real_z80_run(n); t.z80 += TICKS_READ() - t0; z80_runs++; }
+void __real_z80_sync(u32 n); void __wrap_z80_sync(u32 n) { u32 t0 = TICKS_READ(); __real_z80_sync(n); t.z80 += TICKS_READ() - t0; z80_runs++; }
 void __real_bus_irq_ack(int l); void __wrap_bus_irq_ack(int l) { if (l == 4) debug_ints++; __real_bus_irq_ack(l); }
 int __real_jit_pack(int); int __wrap_jit_pack(int full) { int r = __real_jit_pack(full); if (r > 0) packs++; return r; }
 static volatile int over_on, over_busy, over_wide; static volatile u32 over_fb, rdp_ticks, over_ticks;
@@ -105,6 +105,7 @@ static void after_rdp(void) {
     int w = !!over_wide; *(volatile u64 *)UncachedAddr(list[w]) = 0x3full << 56 | 2ull << 51 | 319ull << 32 | over_fb;
     rdp_ticks = rcp_ticks[2]; over_busy = 1; MEMORY_BARRIER(); DP(3) = 0x15; MEMORY_BARRIER(); DP(0) = PhysicalAddr(list[w]); MEMORY_BARRIER(); DP(1) = PhysicalAddr(list_end[w]);
 }
+void __real_dp_done(void); void __wrap_dp_done(void) { __real_dp_done(); after_rdp(); }       // (from irq.S)
 void __real_rcp_init(void); void __wrap_rcp_init(void) { register_DP_handler(after_rdp); __real_rcp_init(); }       // (the one that is registered first is called last)
 
 // ---- several pictures ----

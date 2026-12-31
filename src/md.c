@@ -18,6 +18,10 @@ static void bank_point(void) { const u8 *w = md.z80_bank < 0x400000 ? md.win[md.
 static void set_bank(u32 v) { md.z80_bank = (md.z80_bank >> 1 | (v & 1) << 23) & 0xff8000; bank_point(); }
 u32 now_mclk(void) { return TO_MCLK(md.slice_end - md.held - cpu68k.cycles); }
 
+#ifdef N64
+#define z80_sync z_sync_c       // z80_sync itself is in z80_entry.S; it comes here when a copy has the bus
+void z80_sync(u32 t) __attribute__((section(".text.unlikely.z_sync_c")));
+#endif
 void z80_sync(u32 t) {
     if (t <= md.z80_t) return;
     if (md.z80_bus || md.z80_reset) { md.z80_t = t; return; }
@@ -27,6 +31,7 @@ void z80_sync(u32 t) {
     u32 w = !md.lockstep && md.dma_until > md.z80_t; md.z80_t += n * 15; if (w) z80_lim = (s32)(md.z80_t - md.dma_until) / 15;
     z80_run(n); md.z80_t -= z80.cycles * 15; if (w) z80_lim = Z80_NOLIM;    // cycles is 0 or below
 }
+#undef z80_sync
 static inline u32 z80_now(void) { return md.z80_t - z80.cycles * 15; }
 
 // ---- controllers ----
@@ -227,7 +232,7 @@ void bus_irq_ack(int l) { if (vdp.vint && vdp.reg[1] & 0x20) vdp.vint = 0; else 
 
 // ---- the Z80's side ----
 #ifdef N64
-_Static_assert(__builtin_offsetof(md_t, z80_bank) == 100 && __builtin_offsetof(md_t, z80_t) == 88, "MD_BANK and MD_ZT in z80_entry.S");
+_Static_assert(__builtin_offsetof(md_t, z80_bank) == 100 && __builtin_offsetof(md_t, z80_t) == 88 && __builtin_offsetof(md_t, dma_until) == 92 && __builtin_offsetof(md_t, z80_bus) == 97 && __builtin_offsetof(md_t, z80_reset) == 98, "MD_BANK, MD_UNTIL, MD_STOP and MD_ZT in z80_entry.S");
 #endif
 u32 z80_read_ext(u32 a) {
     if (a >= 0x8000) { z80_bus_wait(); bank_point(); u32 p = md.z80_bank | (a & 0x7fff); return p < 0xe00000 ? bus_r8(p) : 0xff; }

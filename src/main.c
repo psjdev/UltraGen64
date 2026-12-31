@@ -7,8 +7,12 @@
 #include "z80.h"
 #include "md.h"
 #include "rcp.h"
+#include "replay.h"
 #ifdef PROF
 #include "z80.h"
+#endif
+#ifndef FRAME_HOOK
+#define FRAME_HOOK
 #endif
 #define ROM_AT 0x10200000
 #define PAGED_FROM 0x200000      // cartridges above this stay where they are, and this much of them is in memory
@@ -26,7 +30,7 @@ static void ai_feed(void) {
         int k = atail; AI(0) = PhysicalAddr(abuf[k]); MEMORY_BARRIER(); AI(1) = alen[k] * 4 & ~7; MEMORY_BARRIER(); AI(2) = 1; atail = (k + 1) % ABUFS;
     }
 }
-static void ai_irq(void) { ai_feed(); }
+void ai_irq(void) { ai_feed(); }       // (irq.S)
 static int atop; static void sound_done(void) { ahead = (ahead + 1) % ABUFS; if (ahead == atail) atail = (atail + 1) % ABUFS, overruns++; ai_feed(); }
 static int aqueued(void) { return (ahead - atail + ABUFS) % ABUFS; }
 
@@ -58,22 +62,42 @@ static volatile int ready[3], nready; static volatile u32 repeats;
 // Interlaced pictures: the TV shows field 0 half a line lower than field 1, so that is for the lower lines. libdragon expects
 // one picture for both fields and moves it by half a line in field 0, which has to be taken back here: each has its own.
 static volatile u8 fbfield[3], beat = 2;    // beat: is field 0 at even times or at odd ones, 2 unknown
+u32 vi_wait = ~0u; extern u32 vi_own, pad_own; void int_library(void);      // see pads_start()
 static void show(int b) {
     static u8 on; int f = fbfield[b], low = 0;
+    if (vi_own) { u32 w = fbh40[b] ? 512 : 410, v = *VI_X_SCALE; *VI_ORIGIN = PhysicalAddr(fbs[b]); if ((v & 0xfff) != w) *VI_X_SCALE = (v & ~0xfff) | w; shown = b; return; }
+    if (f && vi_wait != ~0u) vi_wait = 4;
     if (on != !!f) { on = !!f; vi_set_interlaced(on); sound_time(on); beat = 2; }
     else if (on) { int k = *VI_V_CURRENT & 1; beat = (vis ^ k) & 1; low = !k; }
     vi_set_origin((u8 *)fbs[b] - (low ? 640 : 0), 320, 16); vi_write_masked(VI_Y_SCALE, 0x3ff0000, low ? 0x2000000 : 0); vi_write_masked(VI_X_SCALE, 0xfff, fbh40[b] ? 512 : 410); shown = b;   // (no floats: this is an interrupt)
 }
-static void vblank(void *arg) {
+// Once all is set up, the picture's interrupt comes straight here (irq.S), and the controllers are read here too, without libdragon's
+// many functions for both. They stay in use for interlaced pictures and GameCube controllers. Reading the controllers: what to ask goes into
+// the PIF's memory once, after that every look at the memory makes it ask them again.
+static u32 pad_ask[16] PLACE(first.pads) __attribute__((aligned(16))), pad_got[16] PLACE(first.pads) __attribute__((aligned(16))); static u8 pads_plain;
+#define MI(r) (((volatile u32 *)0xA4300000)[r])
+#define SI(r) (((volatile u32 *)0xA4800000)[r])
+static void pads_start(void) {
+    if (SI(6) & 3) return;
+    if (!pad_own) { pad_own = 1; MI(3) = 4; SI(0) = PhysicalAddr(pad_ask); MEMORY_BARRIER(); SI(4) = 0x1fc007c0; return; }
+    pad_own = 2; SI(0) = PhysicalAddr(pad_got); MEMORY_BARRIER(); SI(1) = 0x1fc007c0;
+}
+static void pads_init(void) {
+    volatile u32 *a = UncachedAddr(pad_ask); for (int i = 0; i < 4; i++) a[i * 2] = 0xff010401, a[i * 2 + 1] = ~0u; a[8] = 0xfe000000; a[15] = 1;
+    data_cache_hit_writeback_invalidate(pad_got, 64); pads_plain = 1; for (int i = 0; i < 4; i++) { int s = joypad_get_style(i); if (s != JOYPAD_STYLE_NONE && s != JOYPAD_STYLE_N64) pads_plain = 0; }
+}
+void vblank(void *arg) {
 #ifdef PROF
     { if (vis - slot > 200 && vis - slot < 206) debugf("STUCK at %08lx ra %08lx: 68000 %06lx left %ld, z80 %04x left %ld\n", C0_EPC(), ((u32 *)__builtin_frame_address(0))[0], cpu68k.pc, cpu68k.cycles, z80.pc.w, z80.cycles); }
 #endif
     vis++; ai_feed();
     if (rdp_fb >= 0 && !(rcp_running() & 4)) { ready[nready++] = rdp_fb; rdp_fb = -1; }
     if (nready && (s32)(vis - due[ready[0]] - LAG) >= 0) {
-        int b = ready[0]; ready[0] = ready[1]; ready[1] = ready[2]; nready--;
+        int b = ready[0]; if (vi_own && fbfield[b]) { int_library(); return; }     // (the next time by libdragon)
+        ready[0] = ready[1]; ready[1] = ready[2]; nready--;
         show(b);
     } else if (shown >= 0) { repeats++; if (fbfield[shown]) show(shown); }
+    if (vi_own) pads_start(); else if (pads_plain && vi_wait != ~0u && !--vi_wait) vi_own = 1, vi_wait = 4;      // (what libdragon has begun is over by the next time)
 }
 
 // When pictures are full, or not empty for a second: where the processor is, 50 times a picture for 24 pictures, and what it's busy
@@ -117,6 +141,12 @@ static u32 pads(int p) {
     static u32 n; if (p || !memcmp(jit_rom + 0x120, "GENBENCH", 8)) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
     return (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
 #endif
+    if (pad_own == 2 && !replay_on) {
+        u32 v = ((volatile u32 *)UncachedAddr(pad_got))[p * 2], r = 0; if (v & 0xc000) return 0;        // nobody there
+        v = ((volatile u32 *)UncachedAddr(pad_got))[p * 2 + 1]; int x = (s8)(v >> 8), y = (s8)v;
+        r = (v >> 27 & 1) | (v >> 25 & 2) | (v >> 23 & 4) | (v >> 21 & 8); if (y > 40) r |= 1; if (y < -40) r |= 2; if (x < -40) r |= 4; if (x > 40) r |= 8;
+        return r | (v >> 24 & 0x40) | (v >> 27 & 0x10) | (v >> 13 & 0x20) | (v >> 15 & 0x20) | (v >> 21 & 0x80) | (v >> 7 & 0x400) | (v >> 10 & 0x200) | (v >> 8 & 0x100) | (v >> 10 & 0x800);
+    }
     joypad_buttons_t b = joypad_get_buttons_held(p); joypad_inputs_t in = joypad_get_inputs(p); u32 r = 0;
     if (b.d_up || in.stick_y > 40) r |= 1; if (b.d_down || in.stick_y < -40) r |= 2; if (b.d_left || in.stick_x < -40) r |= 4; if (b.d_right || in.stick_x > 40) r |= 8;
     if (b.b) r |= 0x40; if (b.a) r |= 0x10; if (b.c_down || b.r) r |= 0x20; if (b.start) r |= 0x80;     // A, B, C
@@ -254,7 +284,7 @@ static int game_main(void) {
     frame = &fr; joypad_poll(); for (int i = 0; i < 4; i++) if (joypad_is_connected(i)) md.npads = i + 1; md.three = joypad_get_buttons_held(0).l; md_init(rom, size, ram, vr, sr); if (md.sram) save_load(); md_reset(); rcp_init(); rcp_fm_done = sound_done; rcp_colors();
     // (plain replication of pixels has a hardware fault at this width)
     vi_init(); picture_time(); vi_set_origin(fbs[0], 320, 16); vi_set_xscale(320); vi_set_yscale(240); vi_set_aa_mode(VI_AA_MODE_RESAMPLE); vi_set_dedither(false); vi_install_vblank_handler(vblank, 0); vi_blank(false);
-    register_AI_handler(ai_irq); set_AI_interrupt(1);
+    register_AI_handler(ai_irq); set_AI_interrupt(1); pads_init(); vi_wait = 4;
 #ifdef REPORT
     measure();
 #endif
@@ -266,7 +296,7 @@ static int game_main(void) {
         u32 t0 = TICKS_READ();
         // saved half a second after the last change
         static int quiet; if (md.sram_dirty) { md.sram_dirty = 0; quiet = 30; } else if (quiet && !--quiet) save_store();
-        joypad_poll(); for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
+        if (pad_own != 2 || replay_on) joypad_poll(); FRAME_HOOK for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
         t_wait = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
         alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(stretch + (q > 2 ? -4032 : q > 1 ? 0 : 6668)); }   // (up to 0.8% more or less until two pieces are in store: nobody hears that)

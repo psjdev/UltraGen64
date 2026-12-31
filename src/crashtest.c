@@ -12,12 +12,13 @@ static __attribute__((noinline)) void inner(volatile u32 *p) { half = *p; }
 static __attribute__((noinline)) void inner_write(volatile u32 *p) { *p = 1; }        // (reading there works: it's where the cartridge is)
 static __attribute__((noinline)) void odd_stack(void) { asm volatile("addiu $29, $29, -12\n sd $31, 0($29)"); }      // a multiple of 4, not of 8
 static void stop_at(u32 *code) { u32 *p = UncachedAddr(code); *p = 13; }      // BREAK
+extern u32 vi_wait; void int_library(void);
 static void crash_now(void) {
     static int kind; if (kind || !jit_ram || *(u32 *)jit_ram != 0x42454e43 || *(u16 *)(jit_ram + 6) < 10) return;
     kind = io_read(0x101ffffc); debugf("crash test %d\n", kind);
     switch (kind) {
         case 1: inner((u32 *)0x30000010); break;
-        case 2: vi_install_vblank_handler(in_vblank, 0); break;
+        case 2: int_library(); vi_wait = ~0u; vi_install_vblank_handler(in_vblank, 0); break;
         case 3: assertf(kind == 4, "crash test %d of %s", kind, "the screen after a crash"); break;
         case 4: for (int i = 0; i < 0x4000; i++) if (jit_table[i].code) jit_table[i].code = (void *)0x12345678; break;
         case 5: for (int i = 0; i < 0x4000; i++) if ((u32)jit_table[i].code >= 0x80100000) stop_at(jit_table[i].code); inst_cache_invalidate_all(); break;
@@ -35,6 +36,5 @@ static void crash_now(void) {
     }
 }
 __attribute__((constructor)) static void crash_early(void) { if (io_read(0x101ffffc) == 13) debug_init_isviewer(), *(u32 *)0x10 = 1; }     // before there is a picture
-static void poll_and_crash(void) { joypad_poll(); crash_now(); }
-#define joypad_poll poll_and_crash
+#define FRAME_HOOK crash_now();
 #include "main.c"
