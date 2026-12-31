@@ -57,7 +57,7 @@ int main(void) {
         check_screen(i, w);
     }
     // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take, three times without a wait
-    fr.any_sh = 1; fr.any_win = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
+    memset(fr.more, 0, sizeof fr.more); fr.any_sh = 1; fr.any_win = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
         fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
     }
     memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
