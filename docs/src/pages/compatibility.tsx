@@ -8,6 +8,7 @@ import styles from './compatibility.module.css';
 type Status = 'clean' | 'small' | 'starts' | 'problems' | 'fails' | 'no' | 'untested';
 type Run = {version: string; seconds: number; lost: number; gaps: number; status: Status};
 type Change = {kind: 'slower' | 'faster' | 'broken'; than: string; note: string};
+type Finish = {version: string; minutes: number; lost: number; gaps: number};
 type Game = {
   title: string;
   region: string;
@@ -16,9 +17,10 @@ type Game = {
   note: string;
   runs: Run[]; // one for each release that played it, newest first
   change?: Change; // of the newest run
+  finish?: Finish; // the newest release that played it to its end
   key: string;
 };
-type Row = [string, string, string, string, string, [string, number, number, number][], [string, string, string] | null];
+type Row = [string, string, string, string, string, [string, number, number, number][], [string, string, string] | null, [string, number, number, number][]];
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
@@ -46,7 +48,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 const tell = (r: Run) =>
   r.seconds ? `${count(r.lost, 'lost picture', 'lost pictures')}, ${count(r.gaps, 'gap', 'gaps')} in the sound in ${r.seconds} seconds` : "didn't run";
 
-const GAMES: Game[] = (data as unknown as Row[]).map(([title, region, status, tested, note, runs, change]) => ({
+const GAMES: Game[] = (data as unknown as Row[]).map(([title, region, status, tested, note, runs, change, finished]) => ({
   title,
   region,
   status: status as Status,
@@ -56,6 +58,7 @@ const GAMES: Game[] = (data as unknown as Row[]).map(([title, region, status, te
     .map(([version, seconds, lost, gaps]) => ({version, seconds, lost, gaps, status: judge(seconds, lost, gaps)}))
     .reverse(),
   change: change ? {kind: change[0] as Change['kind'], than: change[1], note: change[2]} : undefined,
+  finish: finished.map(([version, minutes, lost, gaps]) => ({version, minutes, lost, gaps})).at(-1),
   key: plain(title),
 }));
 
@@ -83,7 +86,8 @@ const asOf = (version: string): Game[] =>
   GAMES.flatMap((g) => {
     const run = g.runs.find((r) => r.version === version);
     if (!run) return [];
-    return [run === g.runs[0] ? g : {...g, status: run.status, note: tell(run), change: undefined}];
+    const finish = g.finish?.version === version ? g.finish : undefined;
+    return [run === g.runs[0] ? {...g, finish} : {...g, status: run.status, note: tell(run), change: undefined, finish}];
   });
 
 const soldIn = (g: Game, region: string) => g.region === 'World' || g.region.includes(region);
@@ -112,7 +116,7 @@ function Releases({game}: {game: Game}): ReactNode {
 
 export default function Compatibility(): ReactNode {
   const [words, setWords] = useState('');
-  const [status, setStatus] = useState<Status | 'worse' | 'faster' | ''>('');
+  const [status, setStatus] = useState<Status | 'finished' | 'worse' | 'faster' | ''>('');
   const [release, setRelease] = useState('');
   const [region, setRegion] = useState('');
   const [page, setPage] = useState(0);
@@ -123,13 +127,15 @@ export default function Compatibility(): ReactNode {
     for (const g of games) n[g.status] = (n[g.status] ?? 0) + 1;
     return n;
   }, [games]);
+  const finished = games.filter((g) => g.finish).length;
   const worse = games.filter(isWorse).length;
   const faster = games.filter(isFaster).length;
   const used = STATUSES.filter((s) => counts[s]);
 
   const found = useMemo(() => {
     const key = plain(words);
-    const fits = (g: Game) => !status || (status === 'worse' ? isWorse(g) : status === 'faster' ? isFaster(g) : g.status === status);
+    const fits = (g: Game) => !status ||
+      (status === 'finished' ? !!g.finish : status === 'worse' ? isWorse(g) : status === 'faster' ? isFaster(g) : g.status === status);
     return games.filter((g) => fits(g) && (!region || soldIn(g, region)) && g.key.includes(key));
   }, [games, words, status, region]);
   const pages = Math.max(1, Math.ceil(found.length / PAGE));
@@ -165,8 +171,13 @@ export default function Compatibility(): ReactNode {
           shorter test before 0.2.5, which didn&rsquo;t listen for gaps.
         </p>
         <p className={styles.intro}>
-          Longer play and gopher64, a second emulator of the N64, are still to come for all of them. Nothing has been tried on
-          a real console.
+          A game is marked <strong>finished</strong> when it was played in ares from power-on to its last screen, with buttons
+          only and no saved states. The mark names the version that did it. Such a run uses a test build of that version that
+          presses the buttons itself, and it takes one way through the game, not all of them.
+        </p>
+        <p className={styles.intro}>
+          Longer play of the other games, and gopher64, a second emulator of the N64, are still to come. No game has been tried
+          on a real console.
         </p>
         <p className={styles.intro}>
           Where more than 5% of the pictures differ from Genesis Plus GX, another Genesis emulator, the notes say so. That
@@ -184,6 +195,11 @@ export default function Compatibility(): ReactNode {
               {STATUS[s].label} <b>{counts[s]}</b>
             </button>
           ))}
+          {finished > 0 && (
+            <button type="button" aria-pressed={status === 'finished'} onClick={() => (setStatus(status === 'finished' ? '' : 'finished'), setPage(0))}>
+              Played to the end <b>{finished}</b>
+            </button>
+          )}
           {worse > 0 && (
             <button type="button" aria-pressed={status === 'worse'} onClick={() => (setStatus(status === 'worse' ? '' : 'worse'), setPage(0))}>
               Slower than before <b>{worse}</b>
@@ -258,6 +274,7 @@ export default function Compatibility(): ReactNode {
                   <td>{g.region}</td>
                   <td>
                     <Badge status={g.status} />
+                    {g.finish && <span className={clsx(styles.change, styles.finished)}>Finished with {g.finish.version}</span>}
                     {g.change && <ChangeTag change={g.change} />}
                   </td>
                   <td>
@@ -265,6 +282,12 @@ export default function Compatibility(): ReactNode {
                   </td>
                   <td>
                     {g.note}
+                    {g.finish && (
+                      <span className={styles.why}>
+                        Played from power-on to the end in {g.finish.minutes} minutes: {count(g.finish.lost, 'lost picture', 'lost pictures')},{' '}
+                        {count(g.finish.gaps, 'gap', 'gaps')} in the sound
+                      </span>
+                    )}
                     {g.change && <span className={styles.why}>Against {g.change.than}: {g.change.note}</span>}
                   </td>
                 </tr>

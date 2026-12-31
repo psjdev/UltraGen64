@@ -14,8 +14,8 @@ static const board_t boards[] = {
     { "PR-1993", 0, 0, SEGA, 7, 3, 0x7f }, { " G-4060", 0, 0, SEGA, 7, 3, 0x7f }, { "00001211", 0, 0, SEGA, 7, 3, 0x7f }, { "00004076", 0, 0, SEGA, 7, 3, 0x7f }, { "G-4524", 0, 0, SEGA, 7, 3, 0x7f }, { "00054503", 0, 0, SEGA, 7, 3, 0x7f },
     { "T-81033", 0, 0, ACC16, 8, 3, 0xff }, { "T-081326", 0, 0, ACC16, 8, 3, 0xff }, { "T-081276", 0, 0, ACC32, 8, 7, 0xff }, { "T-81406", 0, 0, ACC32, 8, 15, 0x1ff }, { "T-081586", 0, 0, ACC32, 8, 15, 0x7ff },
     { "T-81476", 0, 0, ACC32, 16, 63, 0x1fff }, { "T-81576", 0, 0, ACC32, 16, 63, 0x1fff },
-    { "T-120106", 0, 0, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x168b, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x165e, CODE, 8, 15, 0x7ff }, { "T-120096", 0, 0, CODE, 8, 15, 0x7ff }, { "T-120146", 0, 0, CODE, 16, 63, 0x1fff },
-    { "00000000", 0xfffffffc, 0x168b, CODE, 0, 0, 0 }, { "00000000", 0xfffffffc, 0x165e, CODE, 0, 0, 0 }, { "T-120066", 0, 0, CODE, 0, 0, 0 }, { "T-123456", 0, 0, CODE, 0, 0, 0 }, { "XXXXXXXX", 0, 0xdf39, CODE, 0, 0, 0 },
+    { "T-120106", 0, 0, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0x168b, CODE, 8, 15, 0x3ff }, { "00000000", 0x444e4c44, 0, CODE, 8, 15, 0x7ff }, { "T-120096", 0, 0, CODE, 8, 15, 0x7ff }, { "T-120146", 0, 0, CODE, 16, 63, 0x1fff },
+    { "00000000", 0xfffffffc, 0x168b, CODE, 8, 15, 0x3ff }, { "00000000", 0xfffffffc, 0x165e, CODE, 0, 0, 0 }, { "T-120066", 0, 0, CODE, 0, 0, 0 }, { "T-123456", 0, 0, CODE, 0, 0, 0 }, { "XXXXXXXX", 0, 0xdf39, CODE, 0, 0, 0 },
 };
 static int sockets; static u32 file_end; int cart_wire; eeprom_t ee; u32 cart_quiet, cart_loud;       // below the first address a write does nothing, nor from the second up to 9FFFFF
 #define wire cart_wire

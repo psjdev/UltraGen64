@@ -149,7 +149,8 @@
 
 .slower,
 .broken { --mark: #e8202a; }
-.faster { --mark: #1f9d4d; }
+.faster,
+.finished { --mark: #1f9d4d; }
 
 .why {
   display: block;

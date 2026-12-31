@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../src/md.h"
+#include "../src/fm_tables.h"
 #include "ym3438.h"
 static ym3438_t chip; static int rnd_i; static char desc[64][200]; static u32 seed=1; static u32 rnd(void){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;}
 static int nl[200000],nr[200000],nn; static s16 mine[400000]; static int nm;
@@ -25,8 +26,8 @@ int main(int c,char**v){ int feat=atoi(v[1]); seed=atoi(v[2])*7919+1; OPN2_SetCh
     beg[round]=nn; adv(1000+rnd()%1500);
     if(feat&2) for(int i=0;i<400;i++){ if(!i) w(0,0x2b,0x80); w(0,0x2a,rnd()&0xff); if(i==399) w(0,0x2b,0);} }
   // find the lag, then compare
-  int best=0; double be=1e30; for(int lag=-6;lag<=6;lag++){ double e=0; for(int i=2000;i<nm-20;i++){ double d=nl[i+lag]/3.0-mine[2*i]/14.0; e+=d*d; } if(e<be) be=e,best=lag; }
-  if(getenv("V"))for(int r=2;r<29;r++){int sm=0,n=0,first=-1;double ee=0,ss=0;for(int i=beg[r]-best+4;i<beg[r+1]-best-200;i++,n++){int e=nl[i+best]/3==mine[2*i]/14;sm+=e;{double d=nl[i+best]/3-mine[2*i]/14;ee+=d*d;ss+=(double)nl[i+best]*nl[i+best]/9;}if(!e&&first<0)first=i-beg[r]+best;}printf("alg %d fb %d equal %.1f%% first diff at %d err %.5f regs %s\n",alg[r]&7,alg[r]>>3,100.*sm/n,first,ee/ss,desc[r]);}
-  int same=0,tot=0,mx=0; double s2=0; for(int i=2000;i<nm-20;i++){ int a=nl[i+best]/3,b=mine[2*i]/14; tot++; same+=a==b; if(abs(a-b)>mx)mx=abs(a-b); s2+=a*(double)a; }
+  int best=0; double be=1e30; for(int lag=-6;lag<=6;lag++){ double e=0; for(int i=2000;i<nm-20;i++){ double d=nl[i+lag]/3.0-mine[2*i]/(double)FM_GAIN; e+=d*d; } if(e<be) be=e,best=lag; }
+  if(getenv("V"))for(int r=2;r<29;r++){int sm=0,n=0,first=-1;double ee=0,ss=0;for(int i=beg[r]-best+4;i<beg[r+1]-best-200;i++,n++){int e=nl[i+best]/3==mine[2*i]/FM_GAIN;sm+=e;{double d=nl[i+best]/3-mine[2*i]/FM_GAIN;ee+=d*d;ss+=(double)nl[i+best]*nl[i+best]/9;}if(!e&&first<0)first=i-beg[r]+best;}printf("alg %d fb %d equal %.1f%% first diff at %d err %.5f regs %s\n",alg[r]&7,alg[r]>>3,100.*sm/n,first,ee/ss,desc[r]);}
+  int same=0,tot=0,mx=0; double s2=0; for(int i=2000;i<nm-20;i++){ int a=nl[i+best]/3,b=mine[2*i]/FM_GAIN; tot++; same+=a==b; if(abs(a-b)>mx)mx=abs(a-b); s2+=a*(double)a; }
   printf("features %d seed %s: %d samples, lag %d, equal %.3f%%, largest difference %d, error/signal %.6f\n",feat,v[2],tot,best,100.0*same/tot,mx,be/s2);
 }

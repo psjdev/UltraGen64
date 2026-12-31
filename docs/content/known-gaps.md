@@ -15,7 +15,7 @@ UltraGen64 is in development, and 0.2.6 is an early version. This is what is kno
 | Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. Causes were found and fixed in 0.2.4, but nobody has played these games there again yet |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is open |
 
-Several ways to stop for good were fixed in 0.2.5. Most games have only been played for seconds, so more may be left.
+Several ways to stop for good were fixed in 0.2.5. Most games have only been played for seconds, so more may be left. One, Sonic the Hedgehog, has been played from power-on to its end, with 0.2.6 in ares.
 
 ## Missing
 
@@ -32,11 +32,11 @@ Several ways to stop for good were fixed in 0.2.5. Most games have only been pla
 
 The last four were found by the [self-check in GENBENCH60](test-tools.md#self-check), which says FAIL for each of them.
 
-## Written, not tested yet
+## Tested, but not with everything
 
-- Games above 4 MB
-- Saves on EEPROM chips
-- Adapters for three and four players
+- Games above 4 MB: only with a cartridge of 5 MB of our own (`tests/banks.py`), as no real game of that size was at hand. 5 MB is the most
+- Saves on EEPROM chips: 14 games wrote the same as in Genesis Plus GX, but for 4 bytes in one. The N64 build wrote the same in 5 of them, one for each kind of wiring, and 4 of those were seen to load it again in ares
+- Adapters for three and four players: compared with Genesis Plus GX on a PC, and two games on the N64 build in ares. Nobody has played with four real controllers yet
 
 ## Out of scope for now
 
