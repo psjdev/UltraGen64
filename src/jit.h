@@ -4,6 +4,7 @@
 void jit_init(u32 code_bytes);     // 0: takes what memory is left
 void jit_map(const void *rom, u32 rom_size, void *ram);   // physical homes of ROM and work RAM
 int jit_hide(u32 from, u32 to, int on);                              // 1: done. See jit.c
+extern const void *jit_open;                              // a cartridge's own memory at 300000
 void jit_window(int w, const void *at);                    // one of its eight 512 KB pieces changes
 void jit_flush(void);
 int jit_ahead(void);

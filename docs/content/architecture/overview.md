@@ -71,6 +71,7 @@ flowchart LR
 | `cart.c` | battery memory, EEPROM chips, bank switching, extra controller sockets |
 | `copies.c` | wrong checksums, and boards of unlicensed cartridges: chips that answer with a number, and parts of the ROM that change places |
 | `svp.c` | a board with a processor of its own, the SVP of Virtua Racing: its program, its memory and the ways both processors see it |
+| `svpjit.c` | translates the SVP's program into VR4300 code |
 | `vdp.c`, `vdp_queue.h`, `fast.c`, `bulk.c` | the video chip as programs see it, with short cuts for common writes |
 | `mid.c` | graphics that change while the picture is shown |
 | `draw.c`, `rsp_vdp.S` | the picture: work lists, and the RSP code that carries them out |

@@ -35,7 +35,7 @@ Everything the [self-check in GENBENCH60](test-tools.md#self-check) asks for is 
 - Games above 4 MB: only with a cartridge of 5 MB of our own (`tests/banks.py`), as no real game of that size was at hand. 5 MB is the most
 - Saves on EEPROM chips: 14 games wrote the same as in Genesis Plus GX, but for 4 bytes in one. The N64 build wrote the same in 5 of them, one for each kind of wiring, and 4 of those were seen to load it again in ares
 - Adapters for three and four players: compared with Genesis Plus GX on a PC, and two games on the N64 build in ares. Nobody has played with four real controllers yet
-- Virtua Racing: the cartridge's own processor, the SVP, is emulated (`src/svp.c`), and the game shows and plays as in Genesis Plus GX, but on the N64 it is still 3 to 15 times too slow. The clocks per instruction follow measurements on a real cartridge; waiting for its memory is not counted
+- Virtua Racing: the cartridge's own processor, the SVP, is emulated (`src/svp.c`), and the game shows and plays as in Genesis Plus GX, but on the N64 its busiest races reach about two thirds of full speed; logo, menus and rankings run at full speed. The clocks per instruction follow measurements on a real cartridge; waiting for its memory is not counted
 
 ## Out of scope for now
 
