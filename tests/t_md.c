@@ -46,7 +46,7 @@ int main(void) {
         extern int jit_share; extern u32 *jit_sample_at; static u32 *so_far; jit_share = 1000;
         // (neither must throwing translated code away a part at a time; where the processor was before that says nothing then)
         void jit_next(void); if (i % 7 == 6) jit_next(), so_far = 0;
-        if (i % 40 == 39) { jit_look_around(131); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(); z80_flush(); so_far = 0; }
+        if (i % 40 == 39) { jit_look_around(131); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
         jit_look_around(131); if (so_far) jit_sample_at = so_far;
         play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; so_far = jit_sample_at; jit_look_around(0); tot += t;
         int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
