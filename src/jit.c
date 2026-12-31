@@ -260,6 +260,13 @@ static __attribute__((noinline)) int at_odd(u32 pc, const ins_t *i) {
 
 // which flags can still be read from here on
 static int live_at(u32 pc, int depth);
+// Where BRA, BSR, and JMP and JSR to a fixed place lead, 1: elsewhere, or into work RAM
+static u32 goes_to(u32 pc, u32 op) {
+    u32 t = 1;
+    if ((op & 0xfe00) == 0x6000) t = pc + 2 + (op & 0xff ? (s8)op : (s16)code16(pc + 2));
+    else if ((op & 0xffb8) == 0x4eb8) { int ea = op & 7; if (ea == 1) t = code32(pc + 2); else if (!ea) t = (s16)code16(pc + 2); else if (ea == 2) t = pc + 2 + (s16)code16(pc + 2); }
+    return t < 0x400000 ? t : 1;
+}
 static int live_look(u32 pc, int depth) {
     int live = 0, dead = 0;
     for (int k = 0; k < 8; k++) {
@@ -270,7 +277,7 @@ static int live_look(u32 pc, int depth) {
         if (kind >= K_STEP) return live | (fALL & ~dead);
         if ((live | dead) == fALL) return live;
         if (kind == K_END) {
-            if ((op & 0xff00) == 0x6000) { pc += 2 + (op & 0xff ? (s8)op : (s16)code16(pc + 2)); continue; }
+            if (!((pc = goes_to(pc, op)) & 1)) continue;
             break;
         }
         if (kind == K_COND) {
@@ -1520,7 +1527,7 @@ static block_t *compile(u32 pc) {
             live |= l;
         } else if (k == n - 1) {
             if (i->kind == K_NORMAL || i->kind == K_STEP) live = in_ram ? fALL : live_at(p, 2);      // (in work RAM it mostly ends here because what follows keeps changing)
-            else if ((i->op & 0xff00) == 0x6000) live = live_at(i->pc + 2 + (i->op & 0xff ? (s8)i->op : (s16)code16(i->pc + 2)), 2);
+            else { u32 to = goes_to(i->pc, i->op); if (!(to & 1)) live = live_at(to, 2); }
         }
         i->need = live & i->sets; live_in[k] = (live & ~i->sets) | i->uses; if (single) { i->need = i->sets; continue; }
         // a compare right before its branch is folded into it
