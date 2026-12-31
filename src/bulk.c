@@ -18,6 +18,10 @@ static u32 clear_of(u32 a, u32 inc, u32 most, u32 base, u32 size) {
 // instruction. A turn is only begun if it is over before the clocks are, however long it waits. Returns how many were done.
 // pal: into the colours, with what is there already, so that only the time passes
 static __attribute__((noinline)) u32 shown(const u32 *d, const u16 *s, u32 m, u32 inc, int pal) {
+    if (!pal) {     // not into a KB that nothing has been written to in this picture: its first word is for mid.c
+        u32 at = vdp.addr, k = at >> 10; while (k < 64 && (long long)(vram_dirty << k) < 0) k++;
+        if (k < 64) { u32 room = k << 10 <= at ? 0 : ((k << 10) - at + inc - 1) / inc / (d[1] >> 16); if (m > room) m = room; if (!m) return 0; }
+    }
     u32 a = vdp.addr, turn = d[0] >> 16, words = d[1] >> 16, step = words, sat = sat_base, hs = hs_base, left = m, base = md.slice_end - md.held, clk = md.clk; u16 same[2];
     s32 most = base - (d[0] & 0xffff) - turn * 2 - words - 1, now = base - cpu68k.cycles; if (most <= now) return 0;
     u32 end = (u32)most * clk >> 10, last_line = queue_end - MCLK_LINE; if (end > last_line) end = last_line;
@@ -30,7 +34,7 @@ static __attribute__((noinline)) u32 shown(const u32 *d, const u16 *s, u32 m, u3
             if (pal) break;
             u16 *b = (u16 *)(to + w * inc); u32 v = s[w], o = (u8 *)b - sats;
             if (o < 640) { if (*b != v || (!(o & 4) && ((u16 *)&vdp.satcache[o >> 3])[o >> 1 & 1] != v)) goto out; }
-            else if (*b != v && ((u32)((u8 *)b - hss) < 1024 || (long long)(vram_dirty << (((u8 *)b - vram) >> 10)) >= 0)) goto out;       // (the first change of a KB: see mid.c)
+            else if (*b != v && (u32)((u8 *)b - hss) < 1024) goto out;
         }
         for (u32 w = 0; ; ) {
             if (q0 > t) { now += (u32)(((u64)((q0 - t) << 10) * per) >> 44) + 1; t = (u32)now * clk >> 10; }
