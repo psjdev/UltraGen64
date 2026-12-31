@@ -2088,7 +2088,7 @@ int jit_pack(int full) {
 #ifndef QUIET
     debugf("jit: %d of %d looks in the way of others\n", way, all);
 #endif
-    if (!full && way * 16 < all) return 0;
+    if (!full && way * 40 < all) return 0;
     // what else is busy, by its place in the instruction cache (the Z80's code, ours), and how much of that the code moved together lies on
     static u16 taken[512], mine[96]; memset(taken, 0, sizeof taken); int meets = 0; u32 here_from = (u32)pack_from & ~31;
     for (int i = 0; i < all; i++) if (samples[i] >= jit_code_lo && samples[i] < jit_code_hi) samples[n++] = samples[i]; else taken[samples[i] >> 5 & 511]++;
