@@ -58,6 +58,9 @@ Every release is tested with about 100 games first, however small the change: th
 different ones each time. A major version such as `v1.0.0` needs the whole library. The games can't be on GitHub, so the tests run on a PC
 that has them, and GitHub checks that the published ROMs are the ones that were tested.
 
+Which number goes up: the middle one for new features and for large changes to the engine (`v0.2.8` to `v0.3.0`), the last one for a
+release that only fixes things (`v0.3.0` to `v0.3.1`).
+
 A release is a pull request with two files. Merging it publishes the release. For version `v0.2.5`:
 
 1. **Build the ROMs.** On a new branch `release/v0.2.5` from `main`, run `tools/release.py rom v0.2.5`. It builds the ROMs with that version
