@@ -87,7 +87,7 @@ int main(void) {
     fr.any_sh = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH;
     debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
     // graphics that change before and while the picture is shown, some KBs of them twice, at any line
-    wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 200; t++) {
+    wrong = 0; int two = 0; extern u8 in_display; for (int t = 0; t < 200; t++) {
         #define SCRIBBLE(k) do { int k_ = k; DIRTY(k_ << 10); for (int q = 0; q < 1024; q += 4) if (!(q >> 5 & 3)) *(u32 *)(vram + k_ * 1024 + q) ^= seed * (q + 1); } while (0)
         mid_begin(); in_display = 0; for (int i = RND(10); i--;) SCRIBBLE(RND(64));
         mid_begin(); in_display = 1; int line = 0; for (int i = RND(14); i--;) { line += RND(30); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; int k = RND(64); if (i & 1) mid_run(mid_t, k << 10, 1024, 4 + RND(60)); SCRIBBLE(k); }      // (every other one at a pace)

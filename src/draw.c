@@ -16,7 +16,7 @@ static u8 *arena, *slayer_mem, *slayer, *copy; static vstrip_t *strips; static v
 static vspr_t *many;                    // 80 for each list
 static u32 vparams[2][VPARAMS / 4] __attribute__((aligned(16))), plans[2][PPARAMS / 4] __attribute__((aligned(16)));     // for the picture, or its upper and its lower part
 static u8 *lcopy, *ccopy, *gcopy, *kept_rows;   // for rsp_plan.S: the lines and the colour changes, and what it knows of the rows
-u8 copying;                             // the RSP may still be reading the console's video memory
+extern u8 copying;                      // the RSP may still be reading the console's video memory
 static int nstrip;
 #define ASKS __attribute__((noinline, section(".text.asks")))     // what few pictures need stays out of the way of the busy code
 

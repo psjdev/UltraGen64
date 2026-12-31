@@ -1,7 +1,7 @@
 // The chip's queue for writes, for vdp.c and fast.c
 #pragma once
 #include "md.h"
-extern u32 sat_base, hs_base, queue[4], queue_line, queue_end; extern int in_display, queue_at, queue_slot, queue_wide;
+extern u32 sat_base, hs_base, queue[4], queue_line, queue_end; extern u8 in_display; extern int queue_at, queue_slot, queue_wide;
 // While the picture is drawn the chip takes a write only in 16 or 18 places of a line, and VRAM needs two for a word;
 // four words can wait, the 68000 has to wait with the fifth. The places were measured on Nuked-MD (tests/beam/slots.s):
 // master clocks from where the horizontal counter is 0, 256 pixels wide and 320.

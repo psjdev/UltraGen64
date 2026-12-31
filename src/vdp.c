@@ -15,7 +15,8 @@ vdp_t vdp; u8 *vram; frame_t *frame;
 #endif
 #define H40 (R(12) & 1)
 #define VDISP (R(1) & 8 ? 240 : 224)
-u32 sat_base, hs_base; int in_display; void draw_sync(void);
+u32 sat_base, hs_base; u8 copying, in_display;             // (copying: the RSP may still be reading the video memory. Every write looks at both: side by side they can't throw each other out of the cache)
+void draw_sync(void);
 
 static void bases(void) {
     sat_base = (R(5) & (H40 ? 0x7e : 0x7f)) << 9; hs_base = (R(13) & 0x3f) << 10;
