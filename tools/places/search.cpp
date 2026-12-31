@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
         if (count < best) {
             best = count; for (size_t i = 0; i < units.size(); i++) found[i] = units[i].place;
             f = fopen(argv[2], "w"); if (!f) { perror(argv[2]); return 1; }
-            for (int i : order) fprintf(f, "%s %d %u %u %lld\n", units[i].name.c_str(), found[i], units[i].at & 31, units[i].size, units[i].visits);
+            for (int i : order) fprintf(f, "%s %d %u %u %lld\n", units[i].name.c_str(), found[i], units[i].at & 31, units[i].size, units[i].visits / turns);
             fclose(f); printf("%5.0f s: %.0f\n", passed(), best / each);
         } else {
             for (size_t i = 0; i < units.size(); i++) if (units[i].place != found[i]) { take_out(units[i]); units[i].place = found[i]; put_in(units[i]); }
