@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UltraGen64 live</title>
+<meta name="claude:search" content="Runs the Genesis emulator UltraGen64 on an emulated Nintendo 64 in the browser and shows what its processor does while a game plays: 68000 and Z80 instructions beside the N64 code made from them, hot and cold code, and both processor caches with hits, misses and evictions. A profiler and cache visualizer with a test program built in; people can open their own game file.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=Kanit:ital,wght@1,700&display=swap">
+<link rel="stylesheet" href="page.css"></head><body>
+<header>
+  <h1>UltraGen64 live</h1>
+  <div class="bar" id="controls">
+    <button id="run" class="main" disabled>Pause</button>
+    <label>Speed <select id="slow"><option value="1">full</option><option value="10">1/10</option><option value="100">1/100</option><option value="1000">1/1,000</option><option value="20000">1/20,000</option></select></label>
+    <span class="group" role="group" aria-label="Go on to">Go on to the next <button id="frame">frame</button><button id="codemiss">code miss</button><button id="datamiss">data miss</button><button id="drop">dropped frame</button></span>
+    <label>Numbers over <select id="span"><option value="1">1 frame</option><option value="15" selected>1/4 second</option><option value="60">1 second</option><option value="0">everything so far</option></select></label>
+  </div>
+</header>
+<main>
+  <section class="top">
+    <div class="screen">
+      <div class="tv"><canvas id="tv" width="320" height="240"></canvas><p id="status" role="status">Starting…</p></div>
+      <div class="bar"><button id="open">Open a game…</button><button id="bench">GENBENCH60</button><input type="file" id="file" hidden>
+        <label><input type="checkbox" id="auto" checked> Plays by itself</label><label><input type="checkbox" id="sound"> Sound</label></div>
+      <p class="quiet">Arrow keys, A S D for the buttons A B C, Enter for Start, or a gamepad. A game stays on this computer.</p>
+    </div>
+    <div class="panel">
+      <h2>Where each frame's time goes</h2>
+      <dl class="figures" id="figures"></dl>
+      <div class="legend" id="legend"></div>
+      <div class="plot"><canvas id="time"></canvas></div>
+      <p class="quiet">Each bar is one frame on the N64's processor. The line is all the time there is, 1/60 second. A red mark below: this frame was dropped.</p>
+    </div>
+  </section>
+  <p id="note" class="note" hidden></p>
+  <section class="panel">
+    <div class="head"><h2>Code, hot to cold</h2>
+      <div class="bar"><span class="seg" id="follow" role="group" aria-label="Shows"><button data-v="hot">The hottest</button><button data-v="hot68">Hottest 68000 code</button><button data-v="now">What runs now</button><button data-v="pin">My choice</button></span></div></div>
+    <div class="code">
+      <div class="list">
+        <div class="bar"><span class="seg" id="tabs" role="group" aria-label="List"><button data-v="all">All</button><button data-v="1">68000</button><button data-v="2">Z80</button><button data-v="0">Emulator</button></span>
+          <label>by <select id="sort"><option value="cycles">time</option><option value="codeMiss">code misses</option><option value="dataMiss">data misses</option><option value="ran">bytes that ran</option><option value="size">size</option></select></label></div>
+        <input id="find" type="search" placeholder="Name or 68000 address" aria-label="Find">
+        <div class="rows" id="list"></div>
+      </div>
+      <div class="listing"><div id="title"></div><div class="scroll" id="listing"></div></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>How much code runs</h2><div id="sizes" class="sizes"></div>
+  </section>
+  <section class="caches">
+    <div class="panel"><div class="head"><h2>Code cache, 16 KB</h2><span class="seg colour" role="group" aria-label="Colour"><button data-v="who">Who is in it</button><button data-v="miss">Misses</button><button data-v="hit">Hits</button></span></div>
+      <p class="quiet">512 places of 32 bytes. An address has only one place it can go to, so code 16 KB apart throws each other out.</p>
+      <canvas id="ic" class="cache"></canvas><div class="legend ramp"></div><h3>Who throws out whom</h3><div class="scroll fights" id="f0"></div></div>
+    <div class="panel"><div class="head"><h2>Data cache, 8 KB</h2></div>
+      <p class="quiet">512 places of 16 bytes. A small corner marks changed data that has to be written back before it can be replaced.</p>
+      <canvas id="dc" class="cache"></canvas><div class="legend ramp"></div><h3>Who throws out whom</h3><div class="scroll fights" id="f1"></div></div>
+  </section>
+  <section class="panel">
+    <h2>Translated just now</h2><p class="quiet">Every stretch of 68000 or Z80 code when it is turned into N64 code, and what that cost. A frame has 1,562,500 cycles.</p><div class="scroll" id="feed"></div>
+  </section>
+  <footer class="quiet"><p>Live, not a recording: the N64 runs here in the page, in a changed version of the emulator <a href="https://ares-emu.net">ares</a>. Its cache sizes and places are the real ones; a code miss costs 48 cycles and a data miss 40 here, a fixed price that real hardware varies. The graphics and sound chip's own code runs too, but isn't shown.</p></footer>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script src="page.js"></script></body></html>
