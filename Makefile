@@ -36,7 +36,7 @@ $(BUILD_DIR)/report.elf: $(BUILD_DIR)/src/report.o  $(patsubst %,$(BUILD_DIR)/%.
 $(BUILD_DIR)/crashtest.elf: $(BUILD_DIR)/src/crashtest.o  $(patsubst %,$(BUILD_DIR)/%.o,$(filter-out src/fmref src/render_ref src/copies src/svp src/svpjit,$(basename $(MACHINE)))) $(RCP) $(CRASH)
 # with meters on the screen, see src/debug.c: some files are built again for it, and it stands around some functions of the others
 DEBUGGED = main lines z80jit jit jit_entry
-WRAPPED = z80_run bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init dp_done
+WRAPPED = z80_sync bus_irq_ack jit_pack rcp_picture snd_frame_end rcp_init dp_done
 $(BUILD_DIR)/debug/src/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -c $(CFLAGS) -DDEBUG $(if $(filter-out main,$*),-DSPIKE) -o $@ $<

@@ -14,6 +14,7 @@
 #define Z_PC 14
 #define Z_R  25
 #define Z_CYC 36
+    .weak z_sync_c               # (some tests are without md.c)
     .macro OUT                  # v1 = &z80 after
     la $3, z80
     sb $16, Z_AF($3); sb $17, Z_AF+1($3); sh $18, Z_BC($3); sh $19, Z_DE($3); sh $20, Z_HL($3)
@@ -25,6 +26,98 @@
     lhu $21, Z_IX($3); lhu $22, Z_IY($3); lhu $23, Z_SP($3); lbu $24, Z_R($3); lw $30, Z_CYC($3)
     la $25, z80_ram
     .endm
+#define MD_ZT 88             // md.z80_t, checked in md.c
+#define MD_UNTIL 92          // md.dma_until
+#define MD_STOP 96           // the word with md.z80_bus and md.z80_reset in the middle
+#define Z_IFF1 27
+#define Z_HALTIRQ 30
+#define Z_EIWAIT 32
+# void z80_sync(u32 t): the Z80 up to t in master clocks, C version in md.c
+    .globl z80_sync, z80_run
+z80_sync:
+    lui $5, %hi(md + MD_ZT)
+    lw $3, %lo(md + MD_ZT)($5)
+    lw $2, %lo(md + MD_STOP)($5)
+    sltu $1, $3, $4
+    beqz $1, 9f
+    sll $2, $2, 8
+    srl $2, $2, 16
+    bnez $2, 8f                 # it is stopped
+    subu $6, $4, $3
+    lui $1, 0x8888              # / 15
+    ori $1, $1, 0x8889
+    multu $6, $1
+    lw $2, %lo(md + MD_UNTIL)($5)
+    sltu $2, $3, $2
+    mfhi $1
+    bnez $2, 6f
+    srl $1, $1, 3
+    beqz $1, 9f
+    sll $2, $1, 4
+    subu $2, $2, $1
+    addu $3, $3, $2
+    sw $3, %lo(md + MD_ZT)($5)  # the clock starts at the target, so that hooks can tell the time from what is left
+    addiu $29, $29, -40
+    sd $31, 32($29)
+    jal z80_run
+    move $4, $1
+    lui $3, %hi(z80 + Z_CYC)
+    lw $3, %lo(z80 + Z_CYC)($3) # 0 or below
+    lui $5, %hi(md + MD_ZT)
+    lw $2, %lo(md + MD_ZT)($5)
+    ld $31, 32($29)
+    addiu $29, $29, 40
+    sll $1, $3, 4
+    subu $1, $1, $3
+    subu $4, $2, $1
+8:  sw $4, %lo(md + MD_ZT)($5)
+9:  jr $31
+    nop
+# void z80_run(s32 n): into translated code if there is some, or on where a twin stopped; all else in z_run_on
+z80_run:
+    la $3, z80
+    lhu $5, Z_HALTIRQ($3)
+    lhu $2, Z_PC($3)
+    sw $4, Z_CYC($3)
+    bnez $5, 4f
+    sltiu $1, $2, 0x2000
+    beqz $1, 4f
+    lw $6, %gp_rel(z_resume)($28)
+    sll $1, $2, 2
+    beqz $6, 1f
+    lw $7, %gp_rel(z_resume_pc)($28)
+    beq $7, $2, 2f
+1:  slti $7, $4, 12
+    bnez $7, 4f
+    lui $6, %hi(z_table)
+    addu $6, $6, $1
+    lw $6, %lo(z_table)($6)
+    lui $1, %hi(z_new)
+    addiu $1, $1, %lo(z_new)
+    bnel $6, $1, 3f
+    addiu $29, $29, -40
+4:  j z_run_on
+    nop
+3:  sd $31, 32($29)
+    sb $0, Z_EIWAIT($3)
+    jal z_enter
+    move $4, $6
+    ld $31, 32($29)
+    bnez $2, 5f                 # too few clocks for the next stretch
+    addiu $29, $29, 40
+    lui $3, %hi(z80 + Z_CYC)
+    lw $3, %lo(z80 + Z_CYC)($3)
+    bgtz $3, 4b
+    move $4, $0
+    jr $31
+    nop
+2:  sw $0, %gp_rel(z_resume)($28)
+    b 3b
+    addiu $29, $29, -40
+5:  j z_run_few
+    nop
+6:  j z_sync_c
+    nop
 # int z_enter(void *code): 0 = go on at z80.pc, 1 = too few cycles left for the next block
     .globl z_enter
 z_enter:
@@ -129,7 +222,6 @@ z_smc:
     li $4, 0
     .section .text.z80_entry, "ax", @progbits
 # memory that isn't the Z80's own: a0 = address (kept), a1 = value (kept), a2 = cycles to add for the time; result v0
-#define MD_ZT 88             // md.z80_t
     .macro NOW                  # a2: the time in master clocks (z80_now() in md.c)
     addu $2, $30, $6
     lui $3, %hi(md + MD_ZT)
