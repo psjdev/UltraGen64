@@ -6,7 +6,7 @@ N64_CFLAGS += -O2 -Wno-error -Wno-unused-function -Wno-missing-braces
 # the functions of every frame lie together, so that they don't push each other out of the instruction cache
 N64_LDFLAGS := $(subst -Tn64.ld,-T$(BUILD_DIR)/gen.ld,$(N64_LDFLAGS))
 $(shell tools/order.sh $(BUILD_DIR)/gen.ld $(N64_LIBDIR)/n64.ld)
-CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/crash_entry.S src/irq.S src/memset.S
+CORE = src/m68k.c src/pages.c src/jit.c src/jit_entry.S src/cold.S src/crash_entry.S src/irq.S src/memset.S
 # the version that the screen after a crash shows (src/crash.c): RELEASE=v0.2.5 names one that has no tag yet (tools/release.py)
 $(shell V='$(RELEASE)'; [ "$$V" ] || V=$$(git describe --tags --always --dirty 2>/dev/null || echo unknown); printf '#define VERSION "%.24s"\n' "$$V" > $(BUILD_DIR)/version.new; cmp -s $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h && rm $(BUILD_DIR)/version.new || mv $(BUILD_DIR)/version.new $(BUILD_DIR)/version.h)
 $(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-constants -fno-function-sections -fno-data-sections
@@ -14,7 +14,7 @@ $(BUILD_DIR)/src/crash.o: N64_CFLAGS += -I$(BUILD_DIR) -Os -G0 -fno-merge-consta
 $(BUILD_DIR)/src/report.o $(BUILD_DIR)/src/replay.o: N64_CFLAGS += -I$(BUILD_DIR)
 
 all: ultragen64.z64
-tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64
+tests: t_jit.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64 t_jit4.z64
 
 $(BUILD_DIR)/t_jit.elf: $(BUILD_DIR)/tests/t_jit.o $(CORE:src/%.c=$(BUILD_DIR)/src/%.o)
 $(BUILD_DIR)/t_jit.elf: $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
@@ -68,5 +68,5 @@ clean:
 	rm -rf $(BUILD_DIR) *.z64
 -include $(shell find $(BUILD_DIR) -name '*.d' 2>/dev/null)
 .PHONY: all tests clean
-$(BUILD_DIR)/t_jit1.elf $(BUILD_DIR)/t_jit2.elf $(BUILD_DIR)/t_jit3.elf: $(BUILD_DIR)/%.elf: $(BUILD_DIR)/tests/%.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
+$(BUILD_DIR)/t_jit1.elf $(BUILD_DIR)/t_jit2.elf $(BUILD_DIR)/t_jit3.elf $(BUILD_DIR)/t_jit4.elf: $(BUILD_DIR)/%.elf: $(BUILD_DIR)/tests/%.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(CORE)))
 $(BUILD_DIR)/t_zjit_1.elf $(BUILD_DIR)/t_zjit_2.elf $(BUILD_DIR)/t_zjit_3.elf: $(BUILD_DIR)/%.elf: $(BUILD_DIR)/tests/%.o $(BUILD_DIR)/src/z80.o $(BUILD_DIR)/src/z80jit.o $(BUILD_DIR)/src/z80_entry.o

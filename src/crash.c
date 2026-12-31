@@ -106,14 +106,17 @@ static void name(u32 at) {
 static void calls(void) {
     void *at[32]; int i = 1; const char *whose; u32 v;
     // The way through assembly is a guess, and may end in another crash: the function itself is there by then
-    if (MEMORY(c->pc)) name(c->pc);
-    int n = backtrace(at, 32); c->ncalls = over = 0;
-    if (!MEMORY(c->pc)) {       // it jumped out of the emulator: ra still tells from where, if that was a call
+    // (not for recompiled code: there is nothing in there that libdragon could go by)
+    int here = MEMORY(c->pc), n = 1; if (here && in_game(c->pc, &whose) != ~0u) i = 0, at[0] = (void *)c->pc, here = 2;
+    if (here == 1) name(c->pc);
+    if (here < 2) n = backtrace(at, 32);
+    c->ncalls = over = 0;
+    if (!here) {       // it jumped out of the emulator: ra still tells from where, if that was a call
         snprintf(c->call[c->ncalls++], 72, "%08lX, CALLED BY", c->pc); i = n = 0;
         // (address 0 is the cartridge, and running through a game's first words can change ra: then the stack knows)
         u32 ra = MEMORY(c->r[31]) ? c->r[31] : crash_caller(c->r[29]);
         if (MEMORY(ra)) at[0] = (void *)(ra - 8), n = __backtrace_from(at, 32, at[0], (u32 *)c->r[29], (u32 *)c->r[30], 0);
-    } else {
+    } else if (here == 1) {
         while (i < n && !((u32 *)at[i - 1] >= inthandler && (u32 *)at[i - 1] < inthandler_end && (u32)at[i] == c->pc)) i++;
         if (i >= n) at[0] = (void *)c->pc, i = 0, n = 1;
     }
