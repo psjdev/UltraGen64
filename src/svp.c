@@ -28,6 +28,7 @@ static u32 own_at(u32 a) {
     return ((strip << tall) + row) * 256 + column * 4 + (a & 3);
 }
 static void svp_catch(int least);
+static u32 asks __attribute__((section(".bss.apart")));      // the word a waiting loop reads; 1: more than one, or where the 68000 writes without asking
 #define LEAST 600                                       // clocks worth starting the processor for
 // A short loop that writes nothing may only wait for the 68000. Then the second time round nothing at all has changed, and the
 // rest of the time can go by at once.
@@ -55,7 +56,7 @@ static u32 svp_peek(u32 a) { u32 o = a < 0x300000 ? ~0u : own_at(a); return o ==
 u32 own_r8(u32 a) { if (a >= TALK) svp_catch(LEAST); return svp_peek(a); }
 void own_w(u32 a, u32 v, int n) {
     if (a < 0x300000 || a >= 0x380000) return;
-    if (a >= TALK) svp_catch(LEAST);
+    if (a >= TALK) { svp_catch(LEAST); if (S.waits && (a >> 1 & 0xffff) == asks) S.waits = 0; }
     a &= 0x1ffff; if (n == 1) own_ram[a] = v; else own_ram[a & ~1] = v >> 8, own_ram[a | 1] = v;
 }
 // Where a copy to the video chip reads. It asks faster than this memory answers and gets the word before each time.
@@ -69,13 +70,13 @@ const u8 *own_source(u32 a) {
 u32 own_port_r(u32 a) {
     if (a >> 4 != 0xa1500) return 0xff;
     svp_catch(0); u32 v = a & 8 ? 0 : (a & 6) < 4 ? S.xst : (a & 6) == 4 ? S.state : 0;
-    if ((a & 0xf) == 5) S.state &= ~1;
+    if ((a & 0xf) == 5) S.state &= ~1, S.waits = 0;
     return a & 1 ? v & 0xff : v >> 8;
 }
 void own_port_w(u32 a, u32 v) {
     if (a >> 4 != 0xa1500) return;
     if (!(a & 1)) { S.high = v; return; }
-    svp_catch(0); v = S.high << 8 | (v & 0xff);
+    svp_catch(0); S.waits = 0; v = S.high << 8 | (v & 0xff);
     if ((a & 0xf) < 4) { S.xst = v; S.state |= 2; } else if ((a & 0xe) == 6) S.stop = (v & 0xff) == 0xa;
 }
 
@@ -96,7 +97,7 @@ u32 svp_port(int n, int write, u32 v) {
         u32 b = (at & 0xfffff) << 1; if (!write && b < md.rom_size) v = SVP16(md.win[b >> 19] + (b & 0x7ffff)); at++;
     } else if ((mode & 0x3ff) == 0x18) {                                    // the memory; with bit 10, empty dots leave what is there
         u8 *m = own_ram + w * 2;
-        if (!write) v = SVP16(m);
+        if (!write) { v = SVP16(m); asks = w < (TALK >> 1 & 0xffff) || (asks && asks != w) ? 1 : w; }
         else {
             if (mode & 0x400) { old = SVP16(m); for (u32 k = 0xf; k & 0xffff; k <<= 4) if (!(v & k)) v |= old & k; }
             m[0] = v >> 8; m[1] = v;
@@ -213,13 +214,13 @@ void svp_step(void) {
 // only if this wrote nothing and everything is as before.
 static void svp_polls(void) {
     static int busy __attribute__((section(".bss.apart"))); u32 to = S.pc; if (busy || !svp_waits(to)) return;
-    busy = 1; int n = 0; do { u32 op = S.pc < 0x400 ? S.fast[S.pc] : SVP16(md.win[0] + S.pc * 2); if ((op & 0xfef0) != 0x4a60 && !svp_quiet(S.pc, S.pc + 1)) break; svp_step(); } while (S.pc != to && ++n < 24);
-    busy = 0; if (S.pc == to && n < 24 && svp_waits(to) && S.left > 0) S.left = 0;
+    busy = 1; asks = 0; int n = 0; do { u32 op = S.pc < 0x400 ? S.fast[S.pc] : SVP16(md.win[0] + S.pc * 2); if ((op & 0xfef0) != 0x4a60 && !svp_quiet(S.pc, S.pc + 1)) break; svp_step(); } while (S.pc != to && ++n < 24);
+    busy = 0; if (S.pc == to && n < 24 && svp_waits(to) && S.left > 0) S.left = 0, S.waits = asks != 1;
 }
 // 23 MHz: three clocks for every seven of the console's
 static void svp_run(u32 t, int least) {
     s32 n = (s32)(t - S.t) * 3 / 7; if (n <= 0 || n < least) return;
-    S.t += n * 7 / 3; if (S.stop) return;
+    S.t += n * 7 / 3; if (S.stop | S.waits) return;
     S.left += n;
 #ifdef N64
     if (jit) { if (S.left > 0) svpjit_run(); return; }

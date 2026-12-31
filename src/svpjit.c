@@ -19,12 +19,12 @@ static const u8 rmap[8] = { R0, R0 + 1, R0 + 2, 0, R0 + 3, R0 + 4, R0 + 5, 0 }; 
 typedef struct { u32 key; u32 *code; int next; } sblock_t;
 static sblock_t *blk; static int nblk; static s16 heads[1024];
 static struct { u32 key; u32 *code; } *seen;                                        // the jumps go through this
-static u32 images[31][2]; static int nimages, image;
+static u64 images[31][2]; static int nimages, image;
 static u32 *(*enter)(u32 *code); static u32 *port_out, *port_in, *port_in3, *set_st, *leave, *leave_step, *link_stub, *body; u32 *svpjit_go;
 #define go svpjit_go            // to the place in A0
 
 // ---- what is known while a stretch is written ----
-static struct state { int fa, half, base_ok, up_ok, clocks, low0, zero, twice, known[8]; } k;
+static struct state { int fa, half, base_ok, up_ok, clocks, low0, zero, twice, known[8], put, shift, by; } k;
 #define fa k.fa                 // the flags are those of A
 #define half k.half             // PMC has its address (1), its mode too (2)
 #define base_ok k.base_ok
@@ -33,6 +33,7 @@ static struct state { int fa, half, base_ok, up_ok, clocks, low0, zero, twice, k
 #define low0 k.low0             // the low half of A is 0
 #define zero_a k.zero           // A is 0, but not yet in its register
 #define twice k.twice           // the register has only half of A: sums of products are doubled at the end
+// put: this word of data memory (its offset in S; 0: none) is known to be 1 << shift; by: X is 1 << by (0: not known)
 #define known k.known           // a pointer's value, times four, that is not yet in its register; or -1
 static int at_pc; static u32 mode;
 static struct later { struct state at; u32 *b, to, back; int calls; } later[128]; static int nlater;       // the taken sides of branches come behind the stretch
@@ -70,6 +71,8 @@ static int svp_place(int j, int f, int t, int *off) {
     if (known[j << 2 | p] >= 0) { *off += known[j << 2 | p]; return BASE; }
     addu(t, BASE, rmap[j << 2 | p]); return t;
 }
+static void svp_put(int r, int off) { if (r == BASE ? off == k.put : off >> 10 == k.put >> 10) k.put = 0; }     // a word is written there; by a pointer: somewhere in that bank
+static void svp_x(int r, int off) { k.by = r == BASE && off == k.put ? k.shift : 0; }        // X comes from there
 static void go_on(int j, int f) {
     int m = f >> 2 & 3, p = f & 3; if (p == 3 || !m) return;
     int r = rmap[j << 2 | p], loop = m == 1 || !(mode & 7) ? 0xff : (1 << (mode & 7)) - 1;
@@ -79,7 +82,7 @@ static void go_on(int j, int f) {
 }
 // a word of data memory to the upper half of a register that is 0 below
 static void svp_upper(int r, int off) { if (!up_ok) move(UP, ZR); up_ok = 1; IT(LWL, UP, r, off); }
-static void svp_half(int t) { w(X << 21 | Y << 16 | 0x18); RT(0x12, t, 0, 0); }       // of the product
+static void svp_half(int t) { if (k.by) { sll(t, Y, k.by); return; } w(X << 21 | Y << 16 | 0x18); RT(0x12, t, 0, 0); }       // of the product
 static void svp_product(int t) { svp_half(t); addu(t, t, t); }
 static void svp_pops(int t) { need_base(); IT(LW, T5, BASE, OFF(sp)); addiu(T5, T5, -8); andi(T5, T5, 56); IT(SW, T5, BASE, OFF(sp)); addu(T5, T5, BASE); IT(LHU, t, T5, OFF(stack) + 6); }
 // the word in T0; code: where a return to it goes on
@@ -97,11 +100,14 @@ static void port_fill(u32 v, int n) {
     if (n) *p++ = v;
     S.pmc = S.to[4] = (to & 0xffff0000) | (p - (u16 *)own_ram);
 }
+typedef struct { u64 v; } __attribute__((packed, aligned(2), may_alias)) four;
 // n words of program memory go to port 4, one after the other: that is how its own memory is filled. Returns the clocks.
 static int port_copy(u16 *from_, int n) {
     int c = 0; u32 at = *from_, to = S.to[4]; *from_ = at + n;
     if (at >= 0x400 && at + n <= 0x10000 && to >> 16 == 0x81c && (to & 0x3ff) + n <= 0x400) {
-        const u16 *p = (const u16 *)(md.win[0] + at * 2); u16 *q = S.fast + (to & 0x3ff), other = 0; for (int i = 0; i < n; i++) { u16 v = p[i]; other |= q[i] ^ v; q[i] = v; }
+        const u16 *p = (const u16 *)(md.win[0] + at * 2); u16 *q = S.fast + (to & 0x3ff); u64 other = 0; int i = 0;
+        for (; i + 4 <= n; i += 4) { u64 v = ((four *)(p + i))->v, w = ((four *)(q + i))->v; other |= w ^ v; ((four *)(q + i))->v = v; }
+        for (; i < n; i++) { u16 v = p[i]; other |= q[i] ^ v; q[i] = v; }
         if (other) svpjit_fresh();
         S.pmc = S.to[4] = (to & 0xffff0000) | ((to + n) & 0xffff); return n * 2 * ROM_CLOCKS;
     }
@@ -140,7 +146,7 @@ static int svp_from_reg(int s, int t) {
 static int svp_into_reg(int d, int t, u32 next) {
     switch (d) {
     case 0: case 7: case 13: return 0;
-    case 1: case 2: svp_sext(X + d - 1, t); return 0;
+    case 1: k.by = 0; case 2: svp_sext(X + d - 1, t); return 0;
     case 3: { int l = low0; a_changes(next); if (l) sll(A, t, 16); else { sll(T6, t, 16); andi(A, A, 0xffff); or_(A, A, T6); } return 0; }
     case 4: move(A1, t); fa = 0; return 2;
     case 5: move(T0, t); svp_pushes(go); return 0;
@@ -165,7 +171,7 @@ static void svp_program(int t) {
     patch(b, cp); li(T5, (u32)S.fast); addu(T6, T6, T5); IT(LHU, t, T6, 0); addiu(LEFT, LEFT, -2); patch(b2, cp);
 }
 static int svp_through(int j, int f, int t) {
-    int o, r = svp_place(j, f, T4, &o); IT(LHU, t, r, o); addiu(T5, t, 1); IT(SH_, T5, r, o); go_on(j, f); svp_program(t); return t;
+    int o, r = svp_place(j, f, T4, &o); svp_put(r, o); IT(LHU, t, r, o); addiu(T5, t, 1); IT(SH_, T5, r, o); go_on(j, f); svp_program(t); return t;
 }
 // everything to where the next stretch, or svp.c, expects it
 static void svp_settle(void) {
@@ -234,16 +240,16 @@ static u32 *svp_translate(u32 pc) {
                     at_pc = pc; if (n > 1) { need_base(); IT(LHU, A0, BASE, j << 10 | (s >> 2) * 4 | 2); addiu(A1, ZR, n); svp_call(port_fill); break; }
                 }
                 if (d == 3) a_changes(pc);
-                r = svp_place(j, s, T4, &off); IT(d == 1 || d == 2 ? LH : d == 3 ? LWL : LHU, d == 1 || d == 2 ? X + d - 1 : d == 3 ? A : t, r, off); go_on(j, s);
+                r = svp_place(j, s, T4, &off); if (d == 1) svp_x(r, off); IT(d == 1 || d == 2 ? LH : d == 3 ? LWL : LHU, d == 1 || d == 2 ? X + d - 1 : d == 3 ? A : t, r, off); go_on(j, s);
                 if (d > 3 || !d) dyn = svp_into_reg(d, t, pc);
                 break;
             case 2: if (d >= 8 && d < 12 && !half && mode & 0x60 && ((svp_fetch(pc) ^ op) & 0xfef0) == 0 && ((svp_fetch(pc + 1) ^ op) & 0xfef0) == 0) {     // points of the 3D models
                     need_base(); jal(port_in3); addiu(A0, BASE, OFF(from) + (d - 8) * 4);
-                    for (int i = 0; ; i++) { r = svp_place(op >> 8 & 1, op & 15, T4, &off); IT(SH_, i ? i == 1 ? 3 : 6 : V0, r, off); go_on(op >> 8 & 1, op & 15); if (i == 2) break; op = svp_fetch(pc); clocks += svp_cost(pc); pc++; }
+                    for (int i = 0; ; i++) { r = svp_place(op >> 8 & 1, op & 15, T4, &off); svp_put(r, off); IT(SH_, i ? i == 1 ? 3 : 6 : V0, r, off); go_on(op >> 8 & 1, op & 15); if (i == 2) break; op = svp_fetch(pc); clocks += svp_cost(pc); pc++; }
                     at_pc = pc; break;
                 }
-                if (d == 3 && !zero_a) { a_there(); r = svp_place(j, s, T4, &off); IT(SWL, A, r, off); go_on(j, s); break; }
-                v = svp_from_reg(d, t); r = svp_place(j, s, T4, &off); IT(SH_, v, r, off); go_on(j, s); break;
+                if (d == 3 && !zero_a) { a_there(); r = svp_place(j, s, T4, &off); svp_put(r, off); IT(SWL, A, r, off); go_on(j, s); break; }
+                v = svp_from_reg(d, t); r = svp_place(j, s, T4, &off); svp_put(r, off); IT(SH_, v, r, off); go_on(j, s); break;
             case 3: need_base(); a_changes(pc); IT(LWL, A, BASE, (op & 0x1ff) * 4 + 2); break;
             case 4: v = svp_fetch(pc); clocks += svp_cost(pc); pc++; if (d == 0) break; if (d == 3) { int l = low0; a_changes(pc); if (l) lui(A, v); else { andi(A, A, 0xffff); if (v) { lui(T6, v); or_(A, A, T6); } } break; } ori(t, ZR, v); dyn = svp_into_reg(d, t, pc); break;
             case 5:
@@ -252,8 +258,8 @@ static u32 *svp_translate(u32 pc) {
                     at_pc = pc; if (n > 1) { need_base(); addiu(A0, BASE, j << 10 | (s >> 2) * 4 | 2); addiu(A1, ZR, n); svp_call(port_copy); subu(LEFT, LEFT, V0); break; }
                 }
                 r = svp_through(j, s, t); dyn = svp_into_reg(d, r, pc); break;
-            case 6: v = svp_fetch(pc); clocks += svp_cost(pc); pc++; if (v) ori(t, ZR, v); r = svp_place(j, s, T4, &off); IT(SH_, v ? t : ZR, r, off); go_on(j, s); break;
-            case 7: need_base(); if (zero_a) IT(SH_, ZR, BASE, (op & 0x1ff) * 4 + 2); else { a_there(); IT(SWL, A, BASE, (op & 0x1ff) * 4 + 2); } break;
+            case 6: v = svp_fetch(pc); clocks += svp_cost(pc); pc++; if (v) ori(t, ZR, v); r = svp_place(j, s, T4, &off); svp_put(r, off); if (r == BASE && v && !(v & (v - 1)) && v < 0x8000) k.put = off, k.shift = __builtin_ctz(v); IT(SH_, v ? t : ZR, r, off); go_on(j, s); break;
+            case 7: need_base(); svp_put(BASE, (op & 0x1ff) * 4 + 2); if (zero_a) IT(SH_, ZR, BASE, (op & 0x1ff) * 4 + 2); else { a_there(); IT(SWL, A, BASE, (op & 0x1ff) * 4 + 2); } break;
             case 9: if ((s & 3) == 3) r = ZR; else if (known[j << 2 | (s & 3)] >= 0) { addiu(t, ZR, known[j << 2 | (s & 3)] / 4); r = t; } else { srl(t, rmap[j << 2 | (s & 3)], 2); r = t; } dyn = svp_into_reg(d, r, pc); break;
             case 10: r = svp_from_reg(d, t); if ((s & 3) != 3) { known[j << 2 | (s & 3)] = -1; andi(T6, r, 0xff); sll(rmap[j << 2 | (s & 3)], T6, 2); } break;
             case 12: case 13: case 14: case 15: if ((op >> 8 & 3) != 3) known[op >> 8 & 7] = (op & 0xff) * 4; break;
@@ -274,7 +280,7 @@ static u32 *svp_translate(u32 pc) {
         }
         if (o != 4 || g == 11) { if (op >> 9 == 0x1b || op >> 9 == 0x4b || op >> 9 == 0x5b) {
             int z = o == 5; if (z) zero_a = low0 = 1, twice = 0; else { z = zero_a && o == 4; low0 = 0; if (z) { zero_a = 0; twice = 1; svp_half(A); } else if (twice) svp_half(t); else { a_there(); svp_product(t); } }
-            r = svp_place(1, d, T4, &off); IT(LH, X, r, off); go_on(1, d); r = svp_place(0, s, T4, &off); IT(LH, Y, r, off); go_on(0, s);
+            r = svp_place(1, d, T4, &off); svp_x(r, off); IT(LH, X, r, off); go_on(1, d); r = svp_place(0, s, T4, &off); IT(LH, Y, r, off); go_on(0, s);
             if (!z) { if (o == 4) addu(A, A, t); else subu(A, A, t); }      // here, because a multiplication right behind LH waits
             fa = 1;
             continue; } }
@@ -339,7 +345,7 @@ static u32 *svp_linked(u32 pc, u32 *ra) {
 }
 void svpjit_fresh(void) { S.fresh = 1; S.key = ~0u; for (int i = 0; i < 8; i++) S.stack[i].code = go; }
 static void which_image(void) {
-    u32 a = 0, b = 0; for (int i = 0; i < 512; i++) { u32 v = ((u32 *)S.fast)[i]; a = (a << 5 | a >> 27) + v; b = (b ^ v) * 0x9e3779b1; }
+    u64 a = 0, b = 0; for (int i = 0; i < 256; i++) { u64 v = ((u64 *)S.fast)[i]; a = (a << 5 | a >> 59) + v; b = (b << 23 | b >> 41) ^ (v + a); }
     S.fresh = 0; for (image = 0; image < nimages; image++) if (images[image][0] == a && images[image][1] == b) goto out;
     if (nimages == 30) { svp_empty(); S.fresh = 0; image = 0; }
     images[nimages][0] = a; images[nimages++][1] = b;

@@ -7,7 +7,7 @@ typedef struct {
     u8 r[8];                    // half_: PMC has its address; set: has its mode too
     u16 xst, state;             // the word between the two processors; bit 1: the 68000 wrote it, bit 0: the SVP did
     s32 left; u32 key;          // clocks to go; key: which translated code fits now
-    u32 was_a, was_xy, was_pc, was_pmc, was_from[8]; u8 ended, high, fresh; u32 t;      // was: at the last jump back; ended: the time is looked at now; fresh: new program memory
+    u32 was_a, was_xy, was_pc, was_pmc, was_from[8]; u8 ended, high, fresh, waits; u32 t;      // was: at the last jump back; ended: the time is looked at now; fresh: new program memory; waits: only the 68000 can end the loop it is in
     u16 *fast;                  // 1 KW of program memory
 } svp_t;
 extern svp_t S;
