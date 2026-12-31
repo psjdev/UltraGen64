@@ -82,7 +82,7 @@ at every refresh, and it must not stop in a long play, in gopher64 as well as in
 The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
 found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
 
-A game starts 1 to 3 seconds late: its code is looked for in the cartridge and translated first, so that new scenes
+A game starts half a second to a second late: its code is looked for in the cartridge and translated first, so that new scenes
 don't stutter.
 
 **Correctness.** Compared with Nuked-MD, a PC emulator rebuilt from photos of Sega's chips: same measured times within a
