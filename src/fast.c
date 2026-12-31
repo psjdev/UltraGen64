@@ -211,7 +211,7 @@ static inline __attribute__((always_inline)) int pad_read(u32 *x, int sign) {
 int fast_plb(u32 *x) { return pad_read(x, 1); }
 int fast_plbu(u32 *x) { return pad_read(x, 0); }
 int fast_psb(u32 *x) {
-    u32 p = PAD_PORT(x[0]), v = x[1] & 0xff, ctrl, n, th; if (p > 1) return fast_bus(x, 0); if (md.tap && (TAP_ON || v & 0x20)) return 0;
+    u32 p = PAD_PORT(x[0]), v = x[1] & 0xff, ctrl, n, th; if (p > 1) return fast_bus(x, 0); if (md.tap && (TAP_ON || (v & 0x6f) == 0x60)) return 0;     // (see tap_ask() in md.c)
     md.pad_data[p] = v; ctrl = md.pad_ctrl[p]; th = ((v & ctrl) | ~ctrl) >> 6 & 1; n = md.pad_th[p];
     if ((n ^ th) & 1 || n > 1) {
         u32 t = pad_time(); if (t - md.pad_t[p] > 90000) n &= 1;
