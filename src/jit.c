@@ -388,9 +388,24 @@ static u32 *marks; static int nmarks;
 static void clock_on(void) { if (cyc_b) addiu(CYC, CYC, -cyc_b); }
 static void clock_off(void) { if (cyc_b) addiu(CYC, CYC, cyc_b); }
 static void io_addr(u32 abs) { li(RA, abs); IT(SW, RA, SP_, X_ADDR); }
-// Address registers that point at the video chip as a stretch in work RAM is made. Games put rows of writes there, new ones each
-// time, and to find out about each write by a fault costs far more than the write. A wrong guess only makes an access slow.
-static u32 chip_regs;
+// Address registers that point at the video chip as a stretch is made for the 68000 that waits for it, or that it sets to that itself.
+// Unrolled code has rows of such accesses, and to find out about each by a fault costs far more than the access. A wrong guess only
+// makes an access slow.
+static u32 chip_regs, chip_at[7]; static int ahead;
+static int on_a_chip(u32 a) { return (a & 0xffffe0) == 0xc00000; }
+static void chips_now(int on) { chip_regs = 0; if (on) for (int k = 0; k < 7; k++) if (on_a_chip(chip_at[k] = cpu68k.r[8 + k])) chip_regs |= 1 << k; }
+static void chips_after(const ins_t *i) {       // MOVEA, LEA
+    u16 op = i->op; int x = op >> 9 & 7; if (((op & 0xe1c0) != 0x2040 && (op & 0xf1c0) != 0x41c0) || x == 7) return;
+    chip_regs &= ~(1 << x); if ((op & 0xf1ff) != 0x207c && (op & 0xf1ff) != 0x41f9) return;
+    u32 a = code32(i->pc + 2); if (on_a_chip(a)) chip_regs |= 1 << x, chip_at[x] = a;
+}
+// As a stretch is made ahead nobody knows the registers, but one through which a command for the video chip is written (where to write
+// in its memory: 01 or 11 on top, nothing in bits 2, 3 and 8 to 15) points there.
+static void chips_guess(const ins_t *i) {       // MOVE.L #command,(An) or 4(An)
+    u16 op = i->op; int x = op >> 9 & 7, far = (op & 0xf1ff) == 0x217c; if (!ahead || (!far && (op & 0xf1ff) != 0x20bc) || x == 7) return;
+    u32 v = code32(i->pc + 2); if (v & 0xff0c || !(v >> 30 & 1) || (far && code16(i->pc + 6) != 4)) return;
+    chip_regs |= 1 << x; chip_at[x] = far ? 0xc00000 : 0xc00004;
+}
 static __attribute__((noinline)) int on_chip(int r, const addr_t *a, int what) {       // what: size, + 4 for a write
     static void (*const go[])(void) = { jit_s_lb, jit_s_lh, jit_s_lw, 0, jit_s_sb, jit_s_sh, jit_s_sw };
     int q = 0; while (q < 7 && !(chip_regs >> q & 1 && a->base == AR(q))) q++;
@@ -518,7 +533,7 @@ static u32 cond(int cc) {
 // Places the game will come to, or came to once: jit_ahead() makes code of them in the time a frame leaves over. Those
 // next to what has run come before those next to what was only made ahead.
 #define SOON 4096
-static struct { u32 pc[SOON]; u32 in, out; } soon[2]; static int ahead;
+static struct { u32 pc[SOON]; u32 in, out; } soon[2];
 static u32 listed[0x4000];                      // places that were on the second list, a bit each
 static int is_new(u32 k) { k = (k ^ k >> 19) & 0x7ffff; u32 *w = &listed[k >> 5], b = 1u << (k & 31); if (*w & b) return 0; *w |= b; return 1; }
 static void later(u32 pc) {
@@ -1208,6 +1223,7 @@ static u32 bulk[34];
 static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it isn't one
     if (!jit_bulk_c || n < 2 || n > 17 || t[n - 1].kind != K_COND || (t[n - 1].op & 0xfff8) != 0x51c8 || t[n - 1].pc + 2 + (s16)code16(t[n - 1].pc + 2) != t[0].pc) return 0;
     int count = t[n - 1].op & 7, from = 0, words = 0, known = 1; u32 *o = bulk + 2;
+    #define DATA_PORT(a) (chip_regs >> (a) & 1 && !(chip_at[a] & 0x1c))
     for (int k = 0; k < n - 1; k++, o += 2) {
         u32 op = t[k].op, m = op >> 3 & 7, a = op >> 9 & 7, x, len = 2; if (t[k].kind != K_NORMAL || t[k].vary || (op >> 12 != 2 && op >> 12 != 3)) return 0;
         int l = op >> 12 == 2; o[1] = 0;
@@ -1215,7 +1231,7 @@ static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it is
         else if (m == 3) { if (from && from != 8 + (op & 7)) return 0; from = 8 + (op & 7); x = 0x100; }
         else if ((op & 0x3f) == 0x3c) { x = 0x200; o[1] = l ? code32(t[k].pc + 2) : code16(t[k].pc + 2); len = l ? 6 : 4; }
         else return 0;
-        if ((op >> 6 & 7) == 2) x |= a, known = 0; else if ((op >> 6 & 7) == 5) x |= a | code16(t[k].pc + len) << 16, known = 0; else if ((op >> 6 & 7) == 7 && a == 1 && (code32(t[k].pc + len) & 0xffffff) == 0xc00000) x |= 0x40; else return 0;
+        if ((op >> 6 & 7) == 2) x |= a, known &= DATA_PORT(a); else if ((op >> 6 & 7) == 5) x |= a | code16(t[k].pc + len) << 16, known = 0; else if ((op >> 6 & 7) == 7 && a == 1 && (code32(t[k].pc + len) & 0xffffff) == 0xc00000) x |= 0x40; else return 0;
         o[0] = x | l << 7; words += 1 + l;
     }
     for (int k = 0; k < n - 1; k++) if (from && !(bulk[2 + k * 2] & 0x40) && 8 + (bulk[2 + k * 2] & 7) == from) return 0;
@@ -1265,7 +1281,7 @@ void jit_flush(void) {
 static u32 enders[1024]; static int nenders;
 static int ends_here(const ins_t *i) {
     u16 op = i->op; int r = op >> 12, x = op >> 9 & 7;
-    if (chip_regs >> x & 1 && (r == 2 || r == 3) && ((op >> 6 & 7) == 2 || (op >> 6 & 7) == 5) && (cpu68k.r[8 + x] + ((op >> 6 & 7) == 5 ? (s16)code16(i->pc + i->len - 2) : 0) & 0x1c) == 4) {
+    if (chip_regs >> x & 1 && (r == 2 || r == 3) && ((op >> 6 & 7) == 2 || (op >> 6 & 7) == 5) && (chip_at[x] + ((op >> 6 & 7) == 5 ? (s16)code16(i->pc + i->len - 2) : 0) & 0x1c) == 4) {
         // (values that only set up a copy or where to write don't end it)
         if ((op & 0x3f) != 0x3c) return 1;
         for (int k = 0; k < (r == 2 ? 2 : 1); k++) { u16 v = code16(i->pc + 2 + k * 2); if ((v & 0xc000) == 0x8000 ? (v & 0x7f00) < 0x200 : v & 0x80) return 1; }
@@ -1366,15 +1382,16 @@ static block_t *compile(u32 pc) {
     again: take_room();
     // an odd address: one that can stop behind any instruction, for when there are too few clocks left for a whole one
     int single = pc & 1; pc &= ~1; int n = 0; u32 p = pc; int max = single ? 12 : most;
-    in_ram = (pc & 0xffffff) >= 0xe00000; chip_regs = 0;
-    if (in_ram && !single) for (int k = 0; k < 7; k++) if ((cpu68k.r[8 + k] & 0xffffe0) == 0xc00000) chip_regs |= 1 << k;
+    in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips);
     // (nothing in the stretch over this one goes back, so there is no loop to look for)
     if (!in_ram && !single && !jit_wary && wait_no(pc) == nwaits) { place_t at; if (middle(pc, &at) && at.of->through && at.of->pc + at.of->len > pc + 24) return small_one(pc, &at); }
     int through = 1;
     while (n < max) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
+        if (!single) chips_guess(&t[n]);
         p += t[n].len; n++;
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || ends_here(&t[n - 1])) break;
+        if (!single) chips_after(&t[n - 1]);
         if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
         // an endless or backward conditional loop ends the stretch
         if (t[n - 1].kind == K_COND) {
@@ -1440,9 +1457,9 @@ static block_t *compile(u32 pc) {
     b->first = first; u32 *miss = cp + (first > 1);
     if (first > 1) { slti(AT, CYC, first); w(BNE(AT, ZR)); } else w(BLEZ(CYC));
     nop();
-    int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
+    chips_now(chips); int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
     for (int k = 0; k < n; k++) {
-        ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0);
+        ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0); if (!single) chips_guess(i);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
         if (row_out && k == row_end) { fence(); last_mem = 0; patch(row_out, cp); row_out = 0; }
         if (label[k]) {
@@ -1465,7 +1482,7 @@ static block_t *compile(u32 pc) {
                 li(AT, (op & 7) | (op >> 9 & 7) << 3 | m << 6 | (op >> 12 == 2) << 12 | i->cyc << 16); jal(jit_row); nop(); clock_off(); row_out = cp; w(BNE(AT, ZR)); nop(); patch(no, cp);
             } else if (k > row_end) row_end = -1;
             vary_now = i->vary; emit(i, k + 1 < n && !single ? &t[k + 1] : 0, cyc); vary_now = mask_now = 0;
-            if ((op & 0xe1c0) == 0x2040 || (op & 0xf1c0) == 0x41c0) chip_regs &= ~(1 << (op >> 9 & 7));     // movea, lea
+            if (!single) chips_after(i);
             break;
         case K_STEP: is_logic = fused = 0; step_interp(i->pc);
             clock_off(); break;
@@ -1654,13 +1671,16 @@ void jit_first(u32 bytes, u32 ticks) {
     debugf("jit: %d stretches, %lu KB ahead in %lu ms, scan at %lx\n", nblocks, jit_code_used() >> 10, (TICKS_READ() - t) / 46875, scan_at);
 }
 static __attribute__((noinline)) void run_cold(void) {        // until translated code is there
+    // Long unrolled code: where a stretch would end is a place to begin too, or each turn would only add one. So is the first instruction of
+    // each 128 bytes, for loops that come in somewhere else each time.
+    int row = jit_max_insns;
     for (u32 pc = cpu68k.pc; cpu68k.cycles > 0; ) {
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
         if (pc & 1) { cpu68k.cycles -= step68k(); return; }
         u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
-        if ((to - pc > 10 || op >> 12 == 6) && (JIT_ENT(to).pc == to || !cold(to))) return;
+        if (!--row || to - pc > 10 || op >> 12 == 6 || (to ^ pc) >> 7) { if (JIT_ENT(to).pc == to || !cold(to)) return; if (!row) row = jit_max_insns; }
         pc = to;
     }
 }
