@@ -28,6 +28,7 @@ That catches mistakes in the translators and in the RSP code. It does not catch 
 | `tests/n64.sh` | the N64 build against the PC build for 100 pictures, and random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | that the log of the screen after a crash says what happened and where, for 16 ways to crash; with `SHOTS=folder` it keeps the pictures to look at | the same |
 | `tests/sound.sh GAME.bin` | the sound of a game against a Genesis' chips, see [below](#sound) | gcc, Python 3 with numpy, network the first time; ares and `genprof.z64` for the N64 build |
+| `tests/replay.sh GAME.bin RECORDING` | that both builds play a [recording](#whole-games) to the same end; with `EMU=ultragen64.z64` that a released file does | gcc, Python 3, ares |
 | `tests/no_games.sh` | that no cartridge images are in the repository | |
 
 GitHub runs the first and the last for every pull request and builds the ROM. `tests/n64.sh` and `tests/crash.sh` are run by hand.
@@ -37,6 +38,28 @@ GitHub runs the first and the last for every pull request and builds the ROM. `t
 **Nuked-MD** simulates the Genesis from photographs of its chips. It is hundreds of times too slow to play on, but the closest thing to a real console that runs on a PC. The test game gives the same results there and here. Measured times agree within a few lines. Settled pictures are equal pixel for pixel, except at the left edge of lines where a colour changes.
 
 **Genesis Plus GX** is fast enough for a whole library. The pictures of about 920 games were compared, 900 of each. In many games every picture is found in both. Where one isn't, it is mostly an animation that started a moment earlier, or something random.
+
+## Whole games
+
+A recording holds the buttons for every picture of a play from power-on, and nothing else. Packed with the game, the emulator plays it by itself:
+
+```bash
+python3 tools/pack.py ultragen64.z64 GAME.bin GAME-replay.z64 GAME.play
+```
+
+After the last button it stops and writes over the picture which version it is, how many pictures it played, how many checks were right, and `Same as recorded` or `NOT as recorded`. The checks go over the game's 64 KB of memory: 256 bytes after every picture, another piece each time, and every eight pictures the sum has to be the one that the PC build had when the play was recorded. So one photo of the screen shows that this emulator took this game from there to there, on whatever it runs. It doesn't show that the pictures looked right or came in time.
+
+A few checks in a thousand may differ in a good play. A picture can end in the middle of a routine, and translated code doesn't stop at quite the same instruction as the interpreter. A play that has gone another way gets nearly all the later ones wrong. "Same" means at least 98 of 100, and of the last 32, which cover the whole memory once, all but two.
+
+Recordings are made from a file with a byte per picture, up, down, left, right, B, C, A and start from bit 0 on:
+
+```bash
+python3 tools/recording.py GAME.bin BUTTONS GAME.play
+REPLAY=GAME.play CHECK=1 ./host GAME.bin 0 /tmp/x     # tests/host.c, adds the checks
+tests/replay.sh GAME.bin GAME.play                    # both builds
+```
+
+They name the game file by its SHA-256 and contain nothing of it. A game that keeps measured times in its memory, as GENBENCH60 does, doesn't come out the same in both builds.
 
 ## Sound
 
