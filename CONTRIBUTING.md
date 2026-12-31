@@ -44,7 +44,7 @@ GitHub runs `tests/pc.sh`, `tests/no_games.sh` and `tests/release.sh` on every p
 Most of the speed depends on the CPU's caches. Even an unrelated change can move code and make a game several percent faster or slower, so
 always measure more than one game.
 
-`src/hot.txt` sets the order of the functions in memory. It is the result of a search over recordings of 151 game scenes, including the busiest
+`src/hot.txt` sets the order of the functions in memory. It is the result of a search over recordings of 157 game scenes, including the busiest
 moments of the most demanding games and GENBENCH60. The `@N` lines keep functions in place when others grow a little.
 
 - After functions have grown or shrunk, run `tools/places/again.sh`. It moves all of them back to the positions found by the search
