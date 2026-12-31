@@ -1,5 +1,5 @@
 // Translated code against the interpreter: random instructions, one at a time and in stretches.
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "../src/jit.h"

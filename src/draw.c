@@ -1,7 +1,7 @@
 // Hands a noted frame to the RSP. rsp_plan.S finds out which rows of which name tables are needed, and where each line of the
 // picture finds its layers; rsp_sprites.S and rsp_vdp.S draw. rsp_cols.S comes first if planes scroll
 // by columns, with rsp_gather.S after the rows if they do that wildly. Double height, which few games have, those programs don't know: for that the same lists are made here (lists_here()).
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "rcp.h"

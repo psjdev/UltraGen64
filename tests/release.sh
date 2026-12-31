@@ -1,6 +1,6 @@
 #!/bin/bash
 # release.sh: that tools/release.py lets a complete version through and refuses all others. With a small stand-in for the emulator, so
-# that it needs neither libdragon nor games.
+# that it needs neither the RDK nor games.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0; export N64_INST=$T/none GITHUB_OUTPUT=$T/output; unset GITHUB_ACTIONS
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p $T/r/{src,tools,bench} $T/games $T/none/bin; cp tools/release.py tools/pack.py $T/r/tools; cp .gitignore $T/r; cd $T/r

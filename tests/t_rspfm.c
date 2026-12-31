@@ -1,5 +1,5 @@
 // FM on the RSP against the C model: random patches, every sample compared, and timed.
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include <stdlib.h>
 #include "../src/jit.h"

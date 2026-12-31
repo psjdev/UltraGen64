@@ -18,7 +18,7 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - run: tests/no_games.sh
       - run: tests/pc.sh
-      - uses: ./.github/actions/libdragon
+      - uses: ./.github/actions/rdk
       - id: check
         run: python3 tools/release.py check /tmp/release/files
       - if: steps.check.outputs.version != ''

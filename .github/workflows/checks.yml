@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/libdragon
+      - uses: ./.github/actions/rdk
       - run: make -j$(nproc) ultragen64.z64 debug.z64 t_md.z64
       - run: python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
       - uses: actions/upload-artifact@v7

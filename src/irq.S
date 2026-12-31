@@ -1,4 +1,4 @@
-# The interrupts of a frame, straight to the functions that take them. libdragon's way takes some 70 lines of the code cache each time.
+# The interrupts of a frame, straight to the functions that take them. The RDK's way takes some 70 lines of the code cache each time.
 # It still gets the cartridge's and the reset button's, those of the picture and the controllers when main.c wants it so (vi_own,
 # pad_own), and all others that come together with one of these; so its own functions are registered as well.
 #define zero $0
@@ -33,9 +33,9 @@
     .set noat
     .section .text.int_fast, "ax", @progbits
     .weak sp_done, dp_done, ai_irq, vblank
-    .comm vi_own, 4, 4          # the picture and the controllers belong to main.c, not to libdragon
+    .comm vi_own, 4, 4          # the picture and the controllers belong to main.c, not to the RDK
     .comm pad_own, 4, 4
-    lui gp, 0                   # (never run: here ends the way back that libdragon's backtrace looks for)
+    lui gp, 0                   # (never run: here ends the way back that the RDK's backtrace looks for)
     .globl int_fast
 int_fast:                       # from jit_vec_gen
     mfc0 k0, C0_CAUSE
@@ -108,7 +108,7 @@ int_fast:                       # from jit_vec_gen
     eret
 9:  j inthandler
     move k1, zero
-# void int_library(void): the picture and the controllers back to libdragon
+# void int_library(void): the picture and the controllers back to the RDK
     .section .text.unlikely.int_library, "ax", @progbits
     .globl int_library
 int_library:

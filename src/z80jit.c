@@ -8,7 +8,7 @@
 // version of the stretch takes over.
 #include <string.h>
 #include <malloc.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include "md.h"
 #include "z80.h"
 
