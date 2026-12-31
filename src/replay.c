@@ -17,7 +17,7 @@ static u8 on; static u32 n, count, check = REPLAY_FIRST; static u16 now;
 static void show(void) {
     char b[4][48]; u32 want = io_read(AT + 16);
     snprintf(b[0], 48, "UltraGen64 %s", VERSION); snprintf(b[1], 48, "Played %lu pictures", count); snprintf(b[2], 48, "Check %08lX", check);
-    snprintf(b[3], 48, want == check ? "Same as recorded" : "NOT as recorded: %08lX", want); debugf("replay: end, %s, %s, %s, %s\n", b[0], b[1], b[2], b[3]);
+    snprintf(b[3], 48, want == check ? "Same as recorded" : "NOT as recorded: %08lX", want); debugf("replay: end, %s, %s, %s, %s\nDONE\n", b[0], b[1], b[2], b[3]);
     for (;;) {     // (pictures that are still waiting come first)
         surface_t s = surface_make_linear((void *)(0xA0000000 | *(volatile u32 *)0xA4400004 & 0x7fffff), FMT_RGBA16, 320, 240);
         for (int i = 0; i < 4; i++) { graphics_set_color(i < 3 ? 0xffffffff : want == check ? graphics_make_color(110, 240, 130, 255) : graphics_make_color(255, 90, 80, 255), graphics_make_color(0, 0, 0, 255)); graphics_draw_text(&s, 24, 24 + i * 10, b[i]); }
@@ -30,7 +30,7 @@ void __wrap_joypad_poll(void) {
     __real_joypad_poll();
     if (!md.ram) { on = io_read(AT) == REPLAY_MAGIC && io_read(AT + 8) == io_read(GAME_AT + 0x18c); count = io_read(AT + 4); return; }      // (what another game has left in a flash cart's memory doesn't count)
     if (!on) return;
-    if (n) { check = replay_check(check, n - 1, md.ram, cpu68k.r[15]); if (n % 1000 == 0 || n == count) debugf("replay: %lu %08lx\n", n, check); }
+    if (n) { check = replay_check(check, n - 1, md.ram, cpu68k.r[15], md.rom_size); if (n % 1000 == 0 || n == count) debugf("replay: %lu %08lx\n", n, check); }
     if (n == count) show();
     now = io_read(AT + REPLAY_HEAD + (n & ~1) * 2) >> (n & 1 ? 0 : 16); n++;
 }

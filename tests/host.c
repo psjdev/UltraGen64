@@ -49,7 +49,7 @@ int main(int c, char **v) {
         }
         while (in && atoi(in) <= i) { md.pad[0] = strtol(strchr(in, ':') + 1, 0, 16); in = strchr(in, ','); if (in) in++; }
         if (rp) { u8 *q = play + REPLAY_HEAD + i * 2; md.pad[1] = q[0]; md.pad[0] = q[1]; }
-        md_frame(); if (rp) { pc = replay_check(pc, i, ramb, cpu68k.r[15]); if ((i + 1) % 1000 == 0 || i + 1 == frames) printf("replay: %d %08x\n", i + 1, pc); }
+        md_frame(); if (rp) { pc = replay_check(pc, i, ramb, cpu68k.r[15], md.rom_size); if ((i + 1) % 1000 == 0 || i + 1 == frames) printf("replay: %d %08x\n", i + 1, pc); }
         int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k); fwrite(snd, 4, k, a);
         if (getenv("RAMLOG") && (atoi(getenv("RAMLOG")) < 2 || i == frames - 1)) { printf("F %d res", i + 1); for (int q = 0, e = atoi(getenv("RAMLOG")) > 1 ? atoi(getenv("RAMLOG")) : 120; q < e; q++) printf(" %02x", ramb[q]); puts(""); }
         if (getenv("PIXHASH")) { int w = fr.h40 ? 320 : 256; u32 h = 2166136261u; for (int y = 0; y < fr.height; y++) for (int x = 0; x < w; x += 4) { u32 v = 0; for (int q = 0; q < 4; q++) v = v << 8 | img[y][x + q]; h = (h ^ v) * 16777619u; } printf("PH %d %08x\n", i, h); }
