@@ -47,17 +47,17 @@
     <h2>How much code runs</h2><div id="sizes" class="sizes"></div>
   </section>
   <section class="caches">
-    <div class="panel"><div class="head"><h2>Code cache, 16 KB</h2><span class="seg colour" role="group" aria-label="Colour"><button data-v="who">Who is in it</button><button data-v="miss">Misses</button><button data-v="hit">Hits</button></span></div>
-      <p class="quiet">512 places of 32 bytes. An address has only one place it can go to, so code 16 KB apart throws each other out.</p>
-      <canvas id="ic" class="cache"></canvas><div class="legend ramp"></div><h3>Who throws out whom</h3><div class="scroll fights" id="f0"></div></div>
+    <div class="panel"><div class="head"><h2>Code cache, 16 KB</h2><span class="seg colour" role="group" aria-label="Colour"><button data-v="who">Contents</button><button data-v="miss">Misses</button><button data-v="hit">Hits</button></span></div>
+      <p class="quiet">512 lines of 32 bytes. An address can only go into one of them, so code 16 KB apart evicts each other.</p>
+      <canvas id="ic" class="cache"></canvas><div class="legend ramp"></div><h3>What evicts what</h3><div class="scroll fights" id="f0"></div></div>
     <div class="panel"><div class="head"><h2>Data cache, 8 KB</h2></div>
-      <p class="quiet">512 places of 16 bytes. A small corner marks changed data that has to be written back before it can be replaced.</p>
-      <canvas id="dc" class="cache"></canvas><div class="legend ramp"></div><h3>Who throws out whom</h3><div class="scroll fights" id="f1"></div></div>
+      <p class="quiet">512 lines of 16 bytes. A small corner marks changed data that has to be written back before it can be replaced.</p>
+      <canvas id="dc" class="cache"></canvas><div class="legend ramp"></div><h3>What evicts what</h3><div class="scroll fights" id="f1"></div></div>
   </section>
   <section class="panel">
     <h2>Translated just now</h2><p class="quiet">Every stretch of 68000 or Z80 code when it is turned into N64 code, and what that cost. A frame has 1,562,500 cycles.</p><div class="scroll" id="feed"></div>
   </section>
-  <footer class="quiet"><p>Live, not a recording: the N64 runs here in the page, in a changed version of the emulator <a href="https://ares-emu.net">ares</a>. Its cache sizes and places are the real ones; a code miss costs 48 cycles and a data miss 40 here, a fixed price that real hardware varies. The graphics and sound chip's own code runs too, but isn't shown.</p></footer>
+  <footer class="quiet"><p>Live, not a recording: the N64 runs here in the page, in a changed version of the emulator <a href="https://ares-emu.net">ares</a>. Its cache sizes and lines are the real ones; a code miss costs 48 cycles and a data miss 40 here, a fixed price that real hardware varies. The graphics and sound chip's own code runs too, but isn't shown.</p></footer>
 </main>
 <div id="tip" role="tooltip" hidden></div>
 <script src="page.js"></script></body></html>
