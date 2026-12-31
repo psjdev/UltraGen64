@@ -91,7 +91,10 @@ static __attribute__((noinline)) void set_incs(int ch) {        // all four
 }
 static void set_tl(int ch, int g) {
     int b = BANK(ch), r = IN_BANK(ch) + g * 4; u32 v = (reg[b][0x40 + r] & 0x7f) << 3;
-    if (lfo.en && reg[b][0x60 + r] & 0x80) {
+    // Mode 2 of channel 3 (CSM): the chip leaves out the total levels (Micro Machines), and each turn of timer A presses the keys.
+    // That starts the waves over; programs that time samples with it do so every few samples, and nothing is heard (Vectorman 2).
+    if (ch == 2 && (reg[0][0x27] & 0xc0) == 0x80) { if (reg[0][0x27] & 1) { poke(FM_TL + g * 16 + ch * 2, 0x3ff); return; } v = 0; }
+    if (reg[b][0x60 + r] & 0x80) {        // (at rest the LFO holds the tremolo at its deepest: ECCO)
         static const u8 as[4] = { 7, 3, 1, 0 }; u32 a = lfo.cnt & 0x40 ? lfo.cnt & 0x3f : lfo.cnt ^ 0x3f; a = (a & 0x3f) << 1;
         v += a >> as[reg[b][0xb4 + IN_BANK(ch)] >> 4 & 3];
     }
@@ -282,7 +285,7 @@ __attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
             timers(t); reg[0][r] = v;
             if (v & 1) { if (!(t_run & 1)) ta_start = base_t + t; } if (v & 2) { if (!(t_run & 2)) tb_start = base_t + t; }
             t_run = v & 3; t_next = 0; if (v & 0x10) t_flag &= ~1; if (v & 0x20) t_flag &= ~2;
-            if ((old ^ v) & 0xc0) { dac_run_to(sample_at(t)); for (g = 0; g < 4; g++) { set_inc(2, g); set_rates(2, g); } }
+            if ((old ^ v) & 0xc0 || ((old ^ v) & 1 && v & 0x80)) { dac_run_to(sample_at(t)); for (g = 0; g < 4; g++) { set_inc(2, g); set_rates(2, g); set_tl(2, g); } }
             return;
         case 0x22: if (old == v) return; dac_run_to(sample_at(t)); reg[0][r] = v; lfo.freq = v & 7; lfo.len = lfo_len[v & 7];
             { int en = v >> 3 & 1; if (lfo.en != en) { lfo.en = en; lfo.cnt = 0; for (ch = 0; ch < 6; ch++) { set_incs(ch); for (g = 0; g < 4; g++) set_tl(ch, g); } } }

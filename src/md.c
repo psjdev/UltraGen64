@@ -241,7 +241,10 @@ u32 z80_read_ext(u32 a) {
     return 0xff;
 }
 void z80_write_ext(u32 a, u32 v) {
-    if (a >= 0x8000) { z80_bus_wait(); u32 p = md.z80_bank | (a & 0x7fff); if (p < 0xe00000) bus_w8(p, v); else md.ram[p & 0xffff] = v; return; }
+    if (a >= 0x8000) {
+        z80_bus_wait(); u32 p = md.z80_bank | (a & 0x7fff); if ((p & 0xe700f8) == 0xc00010) { psg_write(z80_now(), v); return; }       // (the VDP would take the 68000's time: Space Harrier II)
+        if (p < 0xe00000) bus_w8(p, v); else md.ram[p & 0xffff] = v; return;
+    }
     if (a < 0x6000) { fm_write(z80_now(), a & 3, v); return; }
     if (a < 0x6100) { set_bank(v); return; }
     if (a >= 0x7f00) { z80_bus_wait(); if (a & 0x10) psg_write(z80_now(), v); }
