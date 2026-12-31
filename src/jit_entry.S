@@ -170,13 +170,6 @@ jit_short:
     b jit_leave
     xori AT, AT, 1
 
-# where the clocks run out (run_part in jit.c)
-    .globl jit_stop
-jit_stop:
-    lui AT, %hi(jit_stop_pc)
-    b jit_leave
-    lw AT, %lo(jit_stop_pc)(AT)
-
 # an exit that isn't linked yet; ra tells which
     .globl jit_link
 jit_link:
@@ -1080,7 +1073,7 @@ fast_late:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-# the stop that jit_late() put there; it was for another turn if there are clocks left
+# the stop that jit_late() or plan() put there; it was for another turn if there are clocks left
     .globl jit_stop_late
 jit_stop_late:
     SAVET
