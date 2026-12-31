@@ -119,7 +119,7 @@ static COLD void join(span_t *s, const span_t *o) {
 // ---- the pages ----
 static u32 percent(u32 ticks) { u32 q = ticks > 40000000 ? 999 : (ticks * 100 + budget / 2) / budget; return q > 999 ? 999 : q; }
 static u32 cpu68k_time(const pic_t *p) { u32 r = p->z80 + p->lists + p->sound + p->made; return p->cpu > r ? p->cpu - r : 0; }
-static const u8 even[8] = { 8, 12, 16, 20, 24, 28, 32, 36 }, tight[8] = { 12, 16, 19, 22, 25, 29, 33, 36 };      // where the columns end: of the meters, of the table
+static const u8 __attribute__((section(".rodata.ends"))) even[8] = { 8, 12, 16, 20, 24, 28, 32, 36 }, tight[8] = { 12, 16, 19, 22, 25, 29, 33, 36 };      // where the columns end: of the meters, of the table
 static void times(const pic_t *p, int c) {      // a line of the meters
     const u32 v[8] = { p->cpu, cpu68k_time(p), p->z80, p->lists, p->sound, p->made, p->rsp, p->rdp };
     num(5, p->no % 1000000, c == WHITE ? LABEL2 : c); for (int i = 0; i < 8; i++) { u32 q = percent(v[i]); num(even[i], q, q >= 100 ? RED : c); }

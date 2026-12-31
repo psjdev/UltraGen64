@@ -60,7 +60,7 @@ for name, at, size in rows:
             print(f)
             used.add(f)
             at = start + length
-    print('@%d' % (end % CACHE))
+    print('@%d%s' % (end % CACHE, '!' if size > CACHE - 0x400 else ''))      # (!: to the next 16 KB, however near it is)
 for length, f in filler:
     if f in others and f not in used:
         print(f)
