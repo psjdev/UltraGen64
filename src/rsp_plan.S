@@ -19,12 +19,17 @@ IDXS:   .space 16           /* and which it is */
 RA1:    .long 0
 RA2:    .long 0
 SAVE:   .long 0
+FLAGS:  .long 0             /* the last entry's */
 WPIECE: .long 0             /* the window's last piece of a line */
+    .align 4
     .align 3
 
     .text
 #define vz    $v00
 #define vkey  $v01
+#define vinc  $v08          /* what a line has more than the one before if nothing but its height is different */
+#define vnext $v09          /* such a line */
+#define quick $1            /* the line before had no window */
 #define PITCH 896           /* bytes a line: 64 cells and 48; with 128 cells: 1408 */
 
 #define linep   s0          /* in PL_LINEB */
@@ -221,10 +226,17 @@ rows_here:
     nop
     li t0, -1
     sw t0, %lo(KEYS)(zero)
+    sw zero, %lo(IDXS)(zero)
+    sw zero, %lo(IDXS+4)(zero)
     sw t0, %lo(KEYS+4)(zero)
     sw t0, %lo(KEYS+8)(zero)
     sw t0, %lo(WPIECE)(zero)
     li kind, 0
+    li quick, 0
+    li t0, 1
+    vxor vinc, vinc, vinc
+    mtc2 t0, vinc.e2
+    mtc2 t0, vinc.e3
     li outp, PL_OUTB
     lw outr, P_SEGS(zero)
     lw lineno, P_FROM(zero)
@@ -257,8 +269,34 @@ line:
     xori t2, linep, 0x80
     li t3, 127
     COPY_IN t2, t1, t3
+1:  lqv $v02, 0x00, linep
+    veq $v03, $v02, vnext
+    vadd vnext, $v02, vinc
+    beqz quick, 1f
+    andi t1, lineno, 7
+    beqz t1, 1f
+    cfc2 t0, COP2_CTRL_VCC
+    andi t0, 0xff
+    xori t0, 0xff
+    bnez t0, 1f
+    andi t1, nexta, 7
+    beqz t1, 1f
+    andi t1, nextb, 7
+    beqz t1, 1f
+    addu t0, ata, pitcha        # most lines are only one further down
+    addu t1, atb, pitchb
+    move ata, t0
+    move atb, t1
+    addiu nexta, 1
+    addiu nextb, 1
+    lw t3, %lo(FLAGS)(zero)
+    jal out
+    li t2, 0
+    b line_next
+    nop
 1:  lbu t6, 8(linep)            # flags
     lbu t7, 12(linep)           # layout
+    li quick, 0
     andi t0, t6, F_ON>>8
     beqz t0, line_off
     sll t0, t6, 8
@@ -293,9 +331,13 @@ line:
     b 3f
     nop
 slow_b:
-    move hsb, t0
-    jal place
     li t2, 2
+    addiu t3, nextb, -1         # where the line before was
+    move t4, atb
+    move t5, pitchb
+    move v0, hsb
+    jal place
+    move hsb, t0
     move atb, t4
     move pitchb, t5
     lhu t1, 6(linep)
@@ -334,9 +376,13 @@ slow_b:
     b 7f
     nop
 slow_a:
-    move hsa, t0
-    jal place
     li t2, 0
+    addiu t3, nexta, -1         # where the line before was
+    move t4, ata
+    move t5, pitcha
+    move v0, hsa
+    jal place
+    move hsa, t0
     move ata, t4
     move pitcha, t5
     lhu t1, 4(linep)
@@ -366,8 +412,10 @@ slow_a:
     move t0, ata
     move t1, atb
     li t2, 0
-    jal out
+    li quick, 1
     ori t3, SEG_LAST
+    jal out
+    sw t3, %lo(FLAGS)(zero)
 line_next:
     addiu linep, 16
     andi linep, (PL_LINEB|0xff)
@@ -406,6 +454,7 @@ window:
 1:  addu t0, t2
     andi t0, 0xffff
     sltu t3, zero, t3
+    li t6, 0
     jal row
     or t4, t0, t3
     # its pieces
@@ -490,8 +539,25 @@ out_rest:
     li outp, PL_OUTB
 
 # Where a plane's line begins: t0 and t1 its scrolling, t2 0 for plane A and 2 for B. t4: the place of its first pixel,
-# t5: from there to the next line. Uses t0-t7, v0.
+# t5: from there to the next line. Uses t0-t7, v0. Before: v0, t3 the scrolling of the line before (t3 < 0: none), t4, t5 its place.
 place:
+    xor t6, t1, t3
+    srl t6, 3
+    bnez t6, 1f
+    subu t3, t1, t3
+    bne t0, v0, 1f              # another line of the same cells:
+    sll t6, t3, 10              # t5 times so many lines down
+    sll t7, t3, 7
+    addiu t3, t5, -PITCH
+    bnez t3, 2f
+    addu t4, t6
+    jr ra
+    subu t4, t7
+2:  addu t4, t7
+    sll t7, 1
+    jr ra
+    addu t4, t7
+1:
     sw ra, %lo(RA1)(zero)
     addu t6, setp, t2
     lhu t6, 0(t6)               # the name table
@@ -605,18 +671,21 @@ row_at:
     addu t3, t7
 
 # t6: which row has the name t4; if none has, one that this picture and the last one don't show is made that. Uses t3, t5, t7, v0.
+# t6 before: where to look first. (Neighbours were often made one after the other.)
 row:
     mtc2 t4, vkey.e0
-    li t7, PL_NT
+    sll t7, t6, 1
+    andi t7, 0xf0               # (PL_NT is 0)
+    move t5, t7
 1:  lqv $v02, 0x00, t7
+    addiu t6, t7, 16
     veq $v02, $v02, vkey.e0
-    addiu t7, 16
     cfc2 t3, COP2_CTRL_VCC
     andi t3, 0xff
     bnez t3, 3f
-    andi t5, t7, 0xff
-    bnez t5, 1b
-    nop
+    andi t6, 0xf0
+    bne t6, t5, 1b
+    move t7, t6
     # none
     lw v0, P_MOST(zero)
     lw t6, PL_TURN(zero)
@@ -647,8 +716,7 @@ row:
     sw zero, PL_USES(t7)
     jr ra
     sw zero, PL_GOOD(t7)
-3:  addiu t6, t7, -16
-    srl t6, 1
+3:  srl t6, t7, 1
 1:  andi t5, t3, 1
     bnez t5, 2f
     srl t3, 1
