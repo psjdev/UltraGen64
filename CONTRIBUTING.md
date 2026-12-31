@@ -28,7 +28,7 @@ Name your branch after what it does, in a few words with hyphens, starting with 
 
 | Command | What it tests | Requires |
 |---|---|---|
-| `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour and 9,500 frames of its tools, with sound, in the PC build, against `tests/golden` | gcc, Python 3 |
+| `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour, 9,500 of its tools and 4,240 of its slowdown scenes, with sound, in the PC build, against `tests/golden` | gcc, Python 3 |
 | `tests/n64.sh` | the N64 build against the PC build, and 120,000 random blocks of 68000 code, recompiled against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | the crash screen and its log, for 16 types of crash | libdragon, ares, Xvfb |
 | `tests/sound.sh GAME.bin` | a game's sound against simulations of the Genesis' sound chips, by loudness and frequency. Run it for every change to sound | gcc, Python 3 with numpy; ares for the N64 build |

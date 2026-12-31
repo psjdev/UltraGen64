@@ -18,7 +18,7 @@ A finished build of GENBENCH60 is included as `bench/bench.bin`. To build it you
 
 ## Without an N64 toolchain
 
-You can work on much of the emulator with only gcc and Python 3. This command builds it for the PC and checks 14,700 frames with their sound:
+You can work on much of the emulator with only gcc and Python 3. This command builds it for the PC and checks 18,900 frames with their sound:
 
 ```bash
 tests/pc.sh

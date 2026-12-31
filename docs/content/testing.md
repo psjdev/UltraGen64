@@ -9,7 +9,7 @@ Emulation bugs can go unnoticed for months. UltraGen64 is therefore tested in th
 ```mermaid title="What each build is compared with"
 flowchart LR
   N[N64 build<br/>recompilers, RSP]:::rsp -->|same video and audio,<br/>bit for bit| P[PC build<br/>interpreters, plain C]:::cpu
-  P -->|same as before: 5,200<br/>frames of the tour,<br/>9,500 of the tools| G[(Stored results)]:::mem
+  P -->|same as before: 5,200<br/>frames of the tour,<br/>13,700 of the tools| G[(Stored results)]:::mem
   P -->|900 frames each<br/>of about 920 games| X[Genesis Plus GX]:::ext
   P -->|timing and frames| K[Nuked-MD<br/>based on chip photos]:::ext
 ```
@@ -24,7 +24,7 @@ This catches bugs in the recompilers and the RSP code. It can't catch bugs that 
 
 | Command | What it tests | Requires |
 |---|---|---|
-| `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour and 9,500 frames of its tools, with sound, against stored results | gcc, Python 3 |
+| `tests/pc.sh` | 5,200 frames of the GENBENCH60 tour, 9,500 of its tools and 4,240 of its slowdown scenes, with sound, against stored results | gcc, Python 3 |
 | `tests/n64.sh` | 100 frames in the N64 build against the PC build, and random blocks of 68000 code, recompiled against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | whether the crash screen's log names the right error and location, for 16 types of crash. `SHOTS=folder` saves the screenshots | the same |
 | `tests/sound.sh GAME.bin` | a game's sound against the Genesis' sound chips, see [below](#sound) | gcc, Python 3 with numpy, network access the first time; ares and `genprof.z64` for the N64 build |

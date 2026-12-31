@@ -12,7 +12,7 @@ enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, B_ = 16, C_ = 32, A_ = 64, START =
 enum { WHITE = P0 | PRIO, RED = P1 | PRIO, GREEN = P3 | PRIO };        // on the tools' own pages
 extern void hcount(void), hplace(void), hsome(void), leave_(void), start(void);
 extern const u8 z80_count[], z80_count_end[], z80_irq[], z80_irq_end[], z80_rom[], z80_rom_end[], tone_code[], tone_code_end[];
-KEEP volatile u16 hits, left; KEEP u16 trap_got, maxat, pick, shows; KEEP u32 crash_regs[16]; KEEP void *trap_to, *trap_sp; KEEP u8 rows;
+KEEP res_t slow_res[SLOWS]; KEEP static u8 slow_n64[SLOWS]; KEEP volatile u16 hits, left; KEEP u16 trap_got, maxat, pick, shows; KEEP u32 crash_regs[16]; KEEP void *trap_to, *trap_sp; KEEP u8 rows;
 
 // A letter box for the N64's meters (debug.z64), found through out.vram. The first three words are the game's, the rest the N64's:
 // loads in thousandths of a picture's time, counts since `reset` last changed.
@@ -116,11 +116,13 @@ static void wait_(u16 n) { while (n--) next(); }
 static void rest(u16 n) { while (n--) if (press() & A_) out_of(A_); }
 
 // ---- the 17 tests, by number, and what they come to on a real Genesis
-static void one(int n) { if (n < PARTS) curtain(); else while (rdpad() & START) ; t_pad = t_padold = 0xff; pick = n; tests(); }       // (the level begins only once START is up, and waits for that with the picture on)
+static void one(int n) { if (!tuned) tune(); if (n >= SLOW) tuned = 0; if (n != 17) curtain(); else while (rdpad() & START) ; t_pad = t_padold = 0xff; pick = n; tests(); }       // (the level begins only once START is up, and waits for that with the picture on)
 static const res_t refs[PARTS] = {
 #include "refs.h"
+}, slow_refs[SLOWS] = {
+#include "slowrefs.h"
 };
-static res_t *result(int n) { return n < OLD ? &out.r[n] : &out.x[n - OLD]; }
+static res_t *result(int n) { return n >= SLOW ? &slow_res[n - SLOW] : n < OLD ? &out.r[n] : &out.x[n - OLD]; }
 static int near_(u16 a, u16 b, u16 d) { return a - b + d <= d * 2u && a + d >= b && b + d >= a; }
 static u16 against(int n, const res_t *w) {
     const res_t *r = result(n); if (r->lost > w->lost) return LATE;
@@ -128,7 +130,7 @@ static u16 against(int n, const res_t *w) {
     if (r->check != w->check || (r->score != w->score && n != 1)) return RESULT;      // the copying test's score is a time as well
     return near_(r->avg, w->avg, 3) && near_(r->max, w->max, 6) && (n != 1 || near_(r->score, w->score, 3)) ? PASS : TIME;
 }
-static u16 verdict(int n) { u16 v = against(n, &refs[n]); return v == TIME && CTRL & 1 ? FIFTY : v; }      // (in Europe there is more time for a picture)
+static u16 verdict(int n) { u16 v = against(n, n >= SLOW ? &slow_refs[n - SLOW] : &refs[n]); return v == TIME && CTRL & 1 ? FIFTY : v; }      // (in Europe there is more time for a picture)
 static void picker(int n) {
     tune(); rows = 3; can = 1; tool = 0; doing = 0; verdict_ = PASS; mail.reset++;
     for (loop_ = 1;; loop_ = loop_ == 999 ? 2 : loop_ + 1) { one(n); verdict_ = verdict(n); if (loop_ == 1) mail.reset++; }      // (UltraGen64 translates the tools only now, so its first loop is slower)
@@ -280,9 +282,40 @@ static void sounds(void) {
     }
 }
 
+// ---- the slowdown scenes: all of them in a row, then a table, from which each can be opened alone
+static void slow_line(int i, int here) {
+    const res_t *r = &slow_res[i]; int y = 5 + i; u16 c = here ? GREEN : WHITE; put(0, y, here ? ">" : " ", GREEN); number(1, y, i + 1, 2, c); put(4, y, slow_names[i], c); if (!r->avg) return;
+    u16 v = verdict(SLOW + i); number(19, y, r->avg, 3, c); number(23, y, r->max, 3, c); number(28, y, r->lost, 3, r->lost ? RED : c); if (n64) number(32, y, slow_n64[i], 3, slow_n64[i] ? RED : c); put(36, y, v == PASS ? "PASS" : v == FIFTY ? "50HZ" : v == LATE ? "LATE" : v == TIME ? "TIME" : "FAIL", v == FIFTY ? WHITE : v ? RED : GREEN);
+}
+static void slow_all(void) {       // (frames dropped while UltraGen64 recompiles the scene count too: a player sees them)
+    doing = n64 ? "SLOWDOWNS    B:MENU" : "SLOWDOWNS    A:MENU"; for (int i = 0; i < SLOWS; i++) {
+#ifdef CASE     // only this one, counted from 1
+        if (i != CASE - 1) continue;
+#endif
+        rows = 3; can = 1; tool = 0; mail.reset++; one(SLOW + i); u16 lost = n64_lost(); slow_n64[i] = lost > 255 ? 255 : lost; } can = 0; doing = 0;
+}
+static void slow_item(int i, int here) {      // 0: all of them
+    if (i) { slow_line(i - 1, here); return; } put(0, 4, here ? ">" : " ", GREEN); put(1, 4, "ALL OF THEM", here ? GREEN : WHITE);
+}
+KEEP static u8 slow_in;       // a scene was started here, so A comes back to here
+static void slowdowns(int redo) {
+    KEEP static u8 row;
+    for (;; redo = 0) {
+        if (!redo) {
+            slow_in = 0; page("SLOWDOWNS", 6); put(19, 4, "AVG MAX DROP", WHITE); if (n64) put(32, 4, "N64", WHITE); for (int i = 0; i <= SLOWS; i++) slow_item(i, i == row);
+            put(1, 19, "WHAT SLOWED REAL GAMES DOWN ON THE N64.", WHITE); put(1, 20, "A REAL GENESIS DROPS NO FRAMES HERE.", WHITE); put(1, 23, "START: GO", WHITE); a_menu(24);
+            for (;;) {
+                u16 h = press(), old = row; if (h & A_) return; if (h & (START | B_ | C_)) break;
+                if (h & UP) row = row ? row - 1 : SLOWS; if (h & DOWN) row = row == SLOWS ? 0 : row + 1; if (row != old) { slow_item(old, 0); slow_item(row, 1); }
+            }
+        }
+        slow_in = 1; if (row) picker(SLOW + row - 1); slow_all();
+    }
+}
+
 // ---- the menu
-static const char *const items[7] = { "PLAY THE LEVEL", "SELF-CHECK", "LONG RUN", "LOAD SLIDERS", "SOUND AND SYNC", "BACK TO TITLE" };
-#define TOOLN 6
+static const char *const items[8] = { "PLAY THE LEVEL", "SELF-CHECK", "LONG RUN", "LOAD SLIDERS", "SOUND AND SYNC", "BACK TO TITLE", "SLOWDOWNS" };
+#define TOOLN 7
 static void item(int i, int on) {
     u16 c = on ? GREEN : WHITE; if (i < TOOLN) { put(1, 4 + i * 2, on ? ">" : " ", c); put(2, 4 + i * 2, items[i], c); } else { int y = 4 + i - TOOLN; put(19, y, on ? ">" : " ", c); number(20, y, i - TOOLN + 1, 2, c); put(23, y, names[i - TOOLN], c); }
 }
@@ -290,7 +323,7 @@ static int menu(void) {
     tune(); page("TOOLS", 5); for (int i = 0; i < TOOLN + PARTS; i++) item(i, i == cur);
     put(1, 22, "START: GO    IN A TEST: START STOPS IT,", WHITE); put(1, 23, n64 ? "A ONE PICTURE, R AGAIN, B BACK TO HERE" : "B ONE PICTURE, C AGAIN, A BACK TO HERE", WHITE); keep(0); if (run_.rounds) { put(1, 25, "THE LAST LONG RUN:", WHITE); first(26); }
     for (u16 f = 0;; f++) {
-        hero_(40, 124, WAVE + modu(f >> 3, 6), 0); u16 hit = press(), old = cur; static u16 held; held = pad & 15 ? held + 1 : 0; if (held > 20 && !(held & 3)) hit |= pad & 3;
+        hero_(100, 124, WAVE + modu(f >> 3, 6), 0); u16 hit = press(), old = cur; static u16 held; held = pad & 15 ? held + 1 : 0; if (held > 20 && !(held & 3)) hit |= pad & 3;
         if (hit & (START | A_ | B_ | C_)) return cur;
         if (hit & UP) cur = cur ? cur - 1 : TOOLN + PARTS - 1; if (hit & DOWN) cur = cur == TOOLN + PARTS - 1 ? 0 : cur + 1;
         if (hit & RIGHT && cur < TOOLN) cur = TOOLN + cur * 2; else if (hit & LEFT && cur >= TOOLN) cur = cur - TOOLN >> 1 < TOOLN ? cur - TOOLN >> 1 : TOOLN - 1;
@@ -302,10 +335,10 @@ void tools_main(void) {
     KEEP static u8 begun; if (!begun) { begun = 1; again = 1; cur = AUTO; }
 #endif
     rows = 2; SR(0x2700); reg(0, 4); reg(10, 255); handler(hint); out.vram = (u16)(u32)&mail; mail.magic = 0x4442; doing = 0; can = 0; tool = 5; trap_to = 0; vints = 0; SR(0x2300);
-    u16 n = again ? cur : (u16)menu(); again = 0;
+    u16 redo = again, n = redo || slow_in ? cur : (u16)menu(); again = 0;
     if (n >= TOOLN) picker(n - TOOLN);
     if (n == 5) { SR(0x2700); start(); }
-    rows = 2; if (n == 0) { tool = 0; one(17); } if (n == 1) selfcheck(); if (n == 2) longrun(); if (n == 3) sliders(); if (n == 4) sounds();
+    rows = 2; if (n == 0) { tool = 0; one(17); } if (n == 1) selfcheck(); if (n == 2) longrun(); if (n == 3) sliders(); if (n == 4) sounds(); if (n == 6) slowdowns(redo);
     leave_();
 }
 
