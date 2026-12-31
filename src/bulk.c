@@ -19,11 +19,14 @@ static u32 clear_of(u32 a, u32 inc, u32 most, u32 base, u32 size) {
 // pal: into the colours, with what is there already, so that only the time passes
 static __attribute__((noinline)) u32 shown(const u32 *d, const u16 *s, u32 m, u32 inc, int pal) {
     u32 a = vdp.addr, turn = d[0] >> 16, words = d[1] >> 16, step = words, sat = sat_base, hs = hs_base, left = m, base = md.slice_end - md.held, clk = md.clk; u16 same[2];
+    // Loops that ask whether the queue is full never wait there but with the next word (branch_exit() in jit.c), so that is only time.
+    u32 lead = d[1] & 0x8000 ? d[5] : 0;        // from the start of a turn to its word
     s32 most = base - (d[0] & 0xffff) - turn * 2 - words - 1, now = base - cpu68k.cycles; if (most <= now) return 0;
     u32 end = (u32)most * clk >> 10, last_line = queue_end - MCLK_LINE; if (end > last_line) end = last_line;
     if (!s) { u32 v = KIND(d[2]) ? d[3] : cpu68k.r[d[2] >> 3 & 7]; if (words == 1) same[0] = v; else same[0] = v >> 16, same[1] = v; s = same; step = 0; }
     int at = queue_at, k = queue_slot, wide = R(12) & 1, slots_a_line = wide ? 18 : 16; const u16 *row = slots[wide]; if (wide != queue_wide) k = -1;
     u32 q0 = queue[at], q1 = queue[(at + 1) & 3], q2 = queue[(at + 2) & 3], q3 = queue[(at + 3) & 3], line = queue_line; u64 per = md.per_clk; u8 *to = vram + a, *sats = vram + sat, *hss = vram + hs;
+    now += lead;
     for (; left; left--) {
         u32 t = (u32)now * clk >> 10; if (t >= end || (words == 1 ? q0 : q1) >= end || q3 >= last_line) break;      // (it waits for the oldest words only)
         for (u32 w = 0; w < words; w++) {       // (nothing has happened yet when this finds something new)
@@ -47,14 +50,14 @@ static __attribute__((noinline)) u32 shown(const u32 *d, const u16 *s, u32 m, u3
     }
 out:
     if (left == m) return 0;
-    queue[0] = q0; queue[1] = q1; queue[2] = q2; queue[3] = q3; queue_at = 0; queue_slot = k; queue_line = line; queue_wide = wide; cpu68k.cycles = base - now; vdp.addr = to - vram;
+    queue[0] = q0; queue[1] = q1; queue[2] = q2; queue[3] = q3; queue_at = 0; queue_slot = k; queue_line = line; queue_wide = wide; cpu68k.cycles = base - now + (s32)lead; vdp.addr = to - vram;
     return m - left;
 }
 // The same for the colours: Crusader of Centy clears them 1024 times over at a change of scene, 16 pictures long. And for words
 // that go nowhere, because the address was set for reading (World Heroes).
 static __attribute__((noinline)) void to_colors(const u32 *d, const u16 *s, u32 m, u32 inc) {
     u32 *r = cpu68k.r, at = vdp.addr, words = d[1] >> 16, count = d[1] & 7, from = d[1] >> 3 & 31, over = (0x10000 - at + inc - 1) / inc / words; if (m > over) m = over;
-    if ((d[1] >> 8 & 0xff) != 1) return;
+    if ((d[1] >> 8 & 0x7f) != 1) return;
     int none = (vdp.code & 15) != CRAM_WORD; u32 w = m * words, few = none ? 0 : w < 64 ? w : 64, v = from ? 0 : KIND(d[2]) ? d[3] : r[d[2] >> 3 & 7]; if (words == 1) v = (v & 0xffff) * 0x10001;
     if (!in_display) {
         if (none) ; else if (from) for (u32 k = 0, a = at; k < w; k++, a += inc) vdp.cram[a >> 1 & 63] = s[k] & 0xeee;
@@ -68,12 +71,13 @@ static __attribute__((noinline)) void to_colors(const u32 *d, const u16 *s, u32 
 }
 // d: see bulk_find. Everything the 68000 has is in cpu68k.
 static inline __attribute__((always_inline)) void bulk_c(const u32 *d) {
-    u32 *r = cpu68k.r, turn = d[0] >> 16, inc = R(15), at = vdp.addr; int count = d[1] & 7, n = d[1] >> 8 & 0xff, words = d[1] >> 16, from = d[1] >> 3 & 31;
+    u32 *r = cpu68k.r, turn = d[0] >> 16, inc = R(15), at = vdp.addr; int count = d[1] & 7, n = d[1] >> 8 & 0x7f, words = d[1] >> 16, from = d[1] >> 3 & 31;
     int to = vdp.code & 15; if ((to == VRAM_WORD && copying) || to == VSRAM_WORD || vdp.fill || at & 1 || inc & 1 || !inc) return;
     s32 left = cpu68k.cycles - (s32)(d[0] & 0xffff); if (left < (s32)turn * 4) return;
     u32 m = left / turn, have = r[count] & 0xffff; if (m > have) m = have;
     d += 2;
     for (int k = 0; k < n; k++) if (((r[8 + (d[k * 2] & 7)] + ((s32)d[k * 2] >> 16)) & 0xffffff) != 0xc00000 && !(d[k * 2] & 0x40)) return;
+    if (d[-1] & 0x8000 && ((r[8 + (d[n * 2] & 7)] + ((s32)d[n * 2] >> 16)) & 0xfffffd) != 0xc00004 && !(d[n * 2] & 0x40)) return;
     const u16 *s = 0; u32 step = 0;
     if (from) {
         u32 a = r[from] & 0xffffff, room; step = 0; for (int k = 0; k < n; k++) if (KIND(d[k * 2]) == 1) step += d[k * 2] & 0x80 ? 4 : 2;

@@ -1340,24 +1340,73 @@ static int row_of(const ins_t *t, int n) {
 extern void jit_bulk_c(const u32 *d) __attribute__((weak)); extern void jit_bulk(void);
 static u32 bulkers[256]; static int nbulkers;
 static int is_bulker(u32 pc) { for (u32 h = pc >> 1 & 255; bulkers[h]; h = (h + 1) & 255) if (bulkers[h] == pc) return 1; return 0; }
-static u32 bulk[34];
+static u32 bulk[36]; static int bulk_more; static u32 bulk_to;       // the clocks of what is in front of the stretch
+// Many games ask before each word whether the chip's queue is full: btst #0,status / bne back, or with the status in a data register
+// first. How many instructions that is, 0: none. *word: where the status is read from, as in the words of bulk[].
+static int asks_full(const ins_t *t, int n, u32 *word, int *reg) {
+    u32 op = t->op; int m = op >> 3 & 7, k = 1; *reg = -1; if (n < 2 || t->vary) return 0;
+    if ((op & 0xffc0) == 0x800) { if (code16(t->pc + 2) & 7) return 0; }
+    else if ((op & 0xf1c0) == 0x3000 && m) {
+        *reg = op >> 9 & 7; k = 2; u32 q = t[1].op; if (t[1].vary) return 0;
+        if (!(q == 0x800 + *reg && (code16(t[1].pc + 2) & 31) == 8) && !(q == 0x240 + *reg && code16(t[1].pc + 2) == 0x100)) return 0;
+    } else return 0;
+    u32 off = t->pc + (k == 1 ? 4 : 2); if (k >= n || t[k].kind != K_COND || t[k].op >> 8 != 0x66 || t[k].pc + 2 + (t[k].op & 0xff ? (s8)t[k].op : (s16)code16(t[k].pc + 2)) != t->pc) return 0;
+    if (m == 2) *word = op & 7; else if (m == 5) *word = (op & 7) | code16(off) << 16; else if ((op & 63) == 0x39 && (code32(off) & 0xfffffc) == 0xc00004 && !(k == 1 && code32(off) & 1)) *word = 0x40; else return 0;
+    return k + 1;
+}
+// If such a loop starts here, or goes on here behind its question: where it ends. It has to be one stretch, whatever is there already.
+static u32 asking_loop(u32 pc) {
+    u32 op = code16(pc); if ((op >> 12 != 2 && op >> 12 != 3) || ((op >> 6 & 7) != 2 && (op >> 6 & 7) != 5 && (op & 0xfc0) != 0x3c0)) return 0;       // (no word written)
+    static ins_t t[12]; u32 p = pc, ask; int n = 0, asks = 0, reg;
+    do { look(p, &t[n]); t[n].vary = 0; p += t[n].len; if (t[n].kind > K_COND) return 0; } while ((t[n++].op & 0xfff8) != 0x51c8 && n < 12);
+    if ((t[n - 1].op & 0xfff8) != 0x51c8) return 0;
+    u32 to = p - 2 + (s16)code16(p - 2);
+    if (to != pc) {
+        if (to > pc || to < pc - 14) return 0;
+        u32 q = to; int k = 0; for (ins_t f[3]; k < 3 && q < pc; k++) { look(q, &f[k]); f[k].vary = 0; q += f[k].len; if (q == pc) asks = asks_full(f, k + 1, &ask, &reg) == k + 1; }
+    } else for (int k = 1; k < n - 1 && !asks; k++) asks = asks_full(t + k, n - k, &ask, &reg);
+    return asks ? p : 0;
+}
+#define KIND_OF(x) ((x) >> 8 & 3)
 static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it isn't one
-    if (!jit_bulk_c || n < 2 || n > 17 || t[n - 1].kind != K_COND || (t[n - 1].op & 0xfff8) != 0x51c8 || t[n - 1].pc + 2 + (s16)code16(t[n - 1].pc + 2) != t[0].pc) return 0;
-    int count = t[n - 1].op & 7, from = 0, words = 0, known = 1; u32 *o = bulk + 2;
+    if (!jit_bulk_c || n < 2 || n > 17 || t[n - 1].kind != K_COND || (t[n - 1].op & 0xfff8) != 0x51c8 || t[0].vary) return 0;
+    u32 to = t[n - 1].pc + 2 + (s16)code16(t[n - 1].pc + 2); static ins_t front[3]; int before = 0;
+    bulk_to = to; if (to != t[0].pc) {                // the question is in front: a stretch of its own, as it goes back to itself
+        u32 q = to; if (to >= t[0].pc || to < t[0].pc - 14) return 0;
+        while (before < 3 && q < t[0].pc) look(q, &front[before]), front[before].vary = 0, q += front[before++].len;
+        if (q != t[0].pc) return 0;
+    }
+    bulk_more = 0; int count = t[n - 1].op & 7, from = 0, words = 0, known = 1, asks = 0, all = 0, wrote_at = -1, reg = -1; u32 *o = bulk + 2, ask = 0;
+    if (before) {
+        if ((asks = asks_full(front, before, &ask, &reg)) != before || reg == count) return 0;
+        known = ask & 0x40 || (chip_regs >> (ask & 7) & 1 && ((chip_at[ask & 7] + ((s32)ask >> 16)) & 0x1d) == 4);
+        for (int k = 0; k < before; k++) all += front[k].cyc;
+    }
     #define DATA_PORT(a) (chip_regs >> (a) & 1 && !(chip_at[a] & 0x1c))
-    for (int k = 0; k < n - 1; k++, o += 2) {
-        u32 op = t[k].op, m = op >> 3 & 7, a = op >> 9 & 7, x, len = 2; if (t[k].kind != K_NORMAL || t[k].vary || (op >> 12 != 2 && op >> 12 != 3)) return 0;
+    for (int k = 0; k < n - 1; k++) {
+        if (!asks && (asks = asks_full(t + k, n - k, &ask, &reg))) {
+            if (reg == count) return 0;
+            if (!(ask & 0x40)) known &= chip_regs >> (ask & 7) & 1 && ((chip_at[ask & 7] + ((s32)ask >> 16)) & 0x1d) == 4;
+            for (int q = 0; q < asks; q++) all += t[k + q].cyc;
+            k += asks - 1; continue;
+        }
+        if (wrote_at < 0) wrote_at = all;
+        all += t[k].cyc; u32 op = t[k].op, m = op >> 3 & 7, a = op >> 9 & 7, x, len = 2; if (t[k].kind != K_NORMAL || t[k].vary || (op >> 12 != 2 && op >> 12 != 3)) return 0;
         int l = op >> 12 == 2; o[1] = 0;
         if (m == 0) { if ((op & 7) == count) return 0; x = (op & 7) << 3; }
         else if (m == 3) { if (from && from != 8 + (op & 7)) return 0; from = 8 + (op & 7); x = 0x100; }
         else if ((op & 0x3f) == 0x3c) { x = 0x200; o[1] = l ? code32(t[k].pc + 2) : code16(t[k].pc + 2); len = l ? 6 : 4; }
         else return 0;
         if ((op >> 6 & 7) == 2) x |= a, known &= DATA_PORT(a); else if ((op >> 6 & 7) == 5) x |= a | code16(t[k].pc + len) << 16, known = 0; else if ((op >> 6 & 7) == 7 && a == 1 && (code32(t[k].pc + len) & 0xffffff) == 0xc00000) x |= 0x40; else return 0;
-        o[0] = x | l << 7; words += 1 + l;
+        o[0] = x | l << 7; words += 1 + l; o += 2;
     }
+    n = (o - bulk) / 2; if (n < 2) return 0;
+    for (int k = 0; k < n - 1; k++) if (reg >= 0 && KIND_OF(bulk[2 + k * 2]) == 0 && (int)(bulk[2 + k * 2] >> 3 & 7) == reg) return 0;
     for (int k = 0; k < n - 1; k++) if (from && !(bulk[2 + k * 2] & 0x40) && 8 + (bulk[2 + k * 2] & 7) == from) return 0;
     if (!known && !is_bulker(t[0].pc)) return 0;
-    bulk[1] = words << 16 | (n - 1) << 8 | from << 3 | count; return 2 * n;
+    bulk[1] = words << 16 | (n - 1) << 8 | from << 3 | count; if (!asks) return 2 * n;
+    bulk[1] |= 0x8000; o[0] = ask; o[1] = wrote_at; if (before) for (int k = 0; k < before; k++) bulk_more += front[k].cyc;
+    return 2 * n + 2;
 }
 static int hidden = -1;       // see jit_hide()
 const u8 *jit_window_at(u32 a) { const u8 *w = win[a >> 19]; return w && (int)(a >> 19) != hidden ? w + (a & 0x7ffff) : 0; }
@@ -1533,12 +1582,14 @@ static block_t *compile(u32 pc) {
     // (nothing in the stretch over this one goes back, so there is no loop to look for)
     if (!in_ram && !single && !jit_wary && wait_no(pc) == nwaits) { place_t at; if (middle(pc, &at) && at.of->through && at.of->pc + at.of->len > pc + 24) return small_one(pc, &at); }
     int through = 1;
+    u32 row = single || in_ram || jit_wary ? 0 : asking_loop(pc);
     while (n < max) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) if (vary_can(&t[n])) t[n].vary = 1; else { t[n].kind = t[n].kind == K_NORMAL || t[n].kind == K_STEP ? K_STEP : K_STEPEND; t[n].uses = t[n].sets = fALL; t[n].cyc = t[n].dyn = 0; }
         if (!single) chips_guess(&t[n]);
         p += t[n].len; n++;
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || stops_here(&t[n - 1])) break;
         if (!single) chips_after(&t[n - 1]);
+        if (row) { if (p >= row) break; continue; }
         if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
         // an endless or backward conditional loop ends the stretch
         if (t[n - 1].kind == K_COND) {
@@ -1688,7 +1739,7 @@ static block_t *compile(u32 pc) {
     look_at(pend, AT, t[n - 1].pc + t[n - 1].len);
     if (tail == K_NORMAL || tail == K_STEP || tail == K_COND) emit_exit(p, cyc);
     int idle = b->idle = tail != K_STEP && !single && idle_loop(t, n);      // (b->idle without an exit to the start too: md_looks() asks)
-    int nbulk = tail == K_COND && !single ? bulk_find(t, n) : 0; if (nbulk) bulk[0] = (cyc - 2) << 16 | first;
+    int nbulk = tail == K_COND && !single ? bulk_find(t, n) : 0; if (nbulk) bulk[0] = (cyc - 2 + bulk_more) << 16 | (first + bulk_more);
     for (int k = 0; k < nexits; k++) {
         if (!exits[k].at) continue;
         FITS(0); patch(exits[k].at, cp);
@@ -1696,8 +1747,9 @@ static block_t *compile(u32 pc) {
             addiu(CYC, CYC, -exits[k].cyc); li(V1, idle_mask); if (idle_reg) addiu(AT, idle_reg, idle_off); else li(AT, idle_off);
             if (idle_with) andi(V0, DR(idle_with - 1), 0xffff), or_(V1, V1, V0);
             jal(jit_idle); li(V0, exits[k].cyc); branch_exit(pc, 0);
-        } else if (exits[k].pc == pc && nbulk && !single) {
-            FITS(nbulk + 16); addiu(CYC, CYC, -exits[k].cyc); u32 *d = cp + 6; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); jal(jit_bulk); nop(); jmp(block_code); nop();
+        } else if (exits[k].pc == (bulk_more ? bulk_to : pc) && nbulk && !single) {
+            FITS(nbulk + 16); addiu(CYC, CYC, -exits[k].cyc); u32 *a = cp; nop(); nop(); jal(jit_bulk); nop(); if (bulk_more) emit_exit(bulk_to, 0); else jmp(block_code), nop();
+            u32 *d = cp; cp = a; lui(AT, (u32)d >> 16); ori(AT, AT, (u32)d & 0xffff); cp = d;
             for (int q = 0; q < nbulk; q++) w(bulk[q]);
         } else branch_exit(exits[k].pc, exits[k].cyc);
     }
