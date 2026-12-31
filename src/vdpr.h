@@ -15,7 +15,7 @@
 #define VP_STRIPS 0xE90     /* list and count */
 #define VP_NSTRIP 0xE94
 #define VP_CLEAN  0xE98     /* how far a KB that didn't change is passed over in the video memory: 1024, or 0 if it has only the others */
-                            /* 0xE9C: 4 bytes unused */
+#define VP_COLORS 0xE9C     /* what rsp_colors.S gets that comes next, 0 if nothing does */
 #define VP_SMASK  0xEA0     /* which strips of 8 lines have sprites, bit 0 on top */
 #define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of 336 */
 #define VP_SEGS   0xEA8
@@ -68,10 +68,38 @@
 #define P_VCODE   0xD58
 #define P_MOST    0xD5C     /* rows there is room for */
 #define P_SETS    0xD60     /* 8 planes_t */
-#define PPARAMS   0xC0
+#define P_CHANGES 0xDC0     /* frame_t's colour changes, their copy, and how many pieces of 960 bytes */
+#define P_CCOPY   0xDC4
+#define P_NCOPY   0xDC8
+#define PPARAMS   0xD0
 #define PLAN_LISTS 1        /* make the lists; else draw.c has */
 #define PLAN_DROP  2        /* no row is good any more */
 #define PLAN_WIDE  4        /* rows have room for 128 cells */
+// And for rsp_colors.S, which comes last. Its memory:
+#define PC_CODE    0x000    /* that program */
+#define PC_LINES   0x004    /* the copies of the lines and of the colour changes, and how many changes */
+#define PC_CHANGES 0x008
+#define PC_N       0x00C
+#define PC_HEIGHT  0x010
+#define PC_WIDE    0x014    /* (width - 1) * 4 */
+#define PC_Y0      0x018    /* lines of the border above */
+#define PC_SHADES  0x01C    /* 3 with shadow and highlight, or 1 */
+#define PC_LIST    0x020    /* where the commands go (at a multiple of 8), and the palettes */
+#define PC_TLUT    0x024
+#define PC_END     0x028    /* where the address of the commands' end goes: 8 bytes */
+#define PC_PIX     0x02C    /* the colour numbers */
+#define PC_HEAD    0x030    /* the first 5 commands */
+#define PC_TOP     0x058    /* the upper border's colour */
+#define PC_PAL0    0x060    /* the first palette */
+#define PC_K       0x0E0    /* constants */
+#define PCOLORS    0x110
+#define PC_CRAM    0x180    /* the palette now, 9 bits a colour, and the same as it is shown */
+#define PC_SHOWN   0x200
+#define PC_RGB     0x280    /* 3 x 64 colours for the RDP */
+#define PC_CHB     0x400    /* 2 x 64 changes (at a multiple of 512) */
+#define PC_TAB     0x500    /* palette << 8 | backdrop of each line */
+#define PC_CMD     0x800    /* 2 x 32 commands (at a multiple of 1024) */
+#define PC_LINEB   0xA00
 #ifndef __ASSEMBLER__
 #include "m68k.h"
 typedef struct { u32 dst; u16 nt, mask, first; u8 again, count; u16 skip, len; } vstrip_t;    // first and mask in bytes; len: bytes a line; again: written a second time so many * 8 bytes further on

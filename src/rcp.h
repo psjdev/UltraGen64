@@ -18,9 +18,9 @@ void rcp_wait_rdp(void);            // and the RDP neither
 void rcp_fm(s16 *stereo, int n);    // the frame's FM samples; stereo has room for n rounded up to 32, plus 32
 void rcp_fm_queue(s16 *stereo, int n);  // the same, but it waits its turn; then rcp_fm_done is called
 extern void (*rcp_fm_done)(void);
-void rcp_colors(void);
 // what the RDP does once the drawing is over: pix through the palettes into fb (240 lines)
-void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw);
+void rcp_picture(const frame_t *f, const u8 *pix, u16 *fb, int fbw);    // before draw_frame()
+u32 rcp_colors_job(const u8 *lines, const u8 *changes);     // for draw_frame(): what rsp_colors.S gets, 0 if the RDP's commands are there already
 void rcp_draw_start(const u32 *plan, const u32 *more);     // what rsp_plan.S gets; more: the same for a second part, or 0
 void draw_init(u32 strip_bytes);
 void draw_frame(const frame_t *f, u8 *out);     // starts the RSP: 8-bit pixels as render_ref's, lines of 320

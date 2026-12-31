@@ -772,7 +772,20 @@ l_end:
     j line
     nop
 1:  WAIT_IDLE t0
-    break
+    # what makes the palettes, with the piece of rsp_plan.S that has loaded this program
+    lw t1, VP_COLORS(zero)
+    beqz t1, 1f
+    li t2, 0
+    li t3, PCOLORS-1
+    mtc0 t2, COP0_DMA_SPADDR
+    mtc0 t1, COP0_DMA_RAMADDR
+    mtc0 t3, COP0_DMA_READ
+    WAIT_IDLE t0
+    lw s0, PC_CODE(zero)
+    li t3, 0x7ff
+    j 0x1fe0
+    li t2, 0x1000
+1:  break
 
 # brings the next segment's lines into set seta; nflags = 0 at the end of the list
 seg_load:

@@ -257,7 +257,7 @@ static inline void vram_w16(u32 a, u32 v) {
 }
 static __attribute__((noinline)) void color(int i, u32 v) {
     V->cram[i] = v; if (!in_display) return;
-    before_change(S_NOW); int n = frame->nchanges; if (n == MAXCHANGE) return;
+    before_change(S_NOW); int n = frame->nchanges; if (n == MAXCHANGE) return; if (!n) TOUCH();       // (the RSP may still be reading the last picture's)
     frame->change[n] = (V->pal_dirty ? 0 : CHANGE_NEW) | CHANGE(i, v); V->pal_dirty = 1; frame->nchanges = n + 1;
 }
 static inline void queue_write(void) { if (in_display && R(1) & 0x40) queue_put(H40 != 0, (V->code & 15) == 1); }

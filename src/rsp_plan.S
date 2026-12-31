@@ -1,6 +1,6 @@
 ############################################################
 # What comes before the drawing (rsp_vdp.S), in a program of its own that loads that one at its end:
-#   lines    a copy of the picture's lines (md.h, line_t), since the next picture's are written over them
+#   lines    a copy of the picture's lines (md.h, line_t) and colour changes, since the next picture's are written over them
 #   copy     brings the copy of the video memory up to date and notes which 32 bytes of it are new, then sets signal 0
 #   segs     finds where each line has its layers: which rows of the name tables it shows, unpacked (8 lines of 8-bit pixels each).
 #            They are kept from picture to picture
@@ -86,6 +86,7 @@ _start:
     beqz s0, copy
     lw s1, P_LCOPY(zero)
     li t1, 4
+    lw t3, P_NCOPY(zero)
     li t2, PL_BUFA
 1:  WAIT_FULL t0
     COPY_IN t2, s0, t9
@@ -96,6 +97,11 @@ _start:
     addiu t1, -1
     bnez t1, 1b
     xori t2, PL_BUFA^PL_BUFB
+    move t1, t3                 # the same with the changes
+    li t3, 0
+    lw s0, P_CHANGES(zero)
+    bnez t1, 1b
+    lw s1, P_CCOPY(zero)
 # ---- copy ----
 copy:
     li t9, 1024-1

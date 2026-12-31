@@ -46,7 +46,7 @@ int main(void) {
     data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
     jit_init(352 * 1024); jit_map(rom, size, ram);
     frame = &fr; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
-    rcp_init(); rcp_colors(); draw_init(928 * 1024); u32 tot = 0, max = 0, cpu = 0; int bad = 0, parts = 0; struct { u32 n, tot, max; } part[20] = { 0 };     // by part of the test game (bench/)
+    rcp_init(); draw_init(928 * 1024); u32 tot = 0, max = 0, cpu = 0; int bad = 0, parts = 0; struct { u32 n, tot, max; } part[20] = { 0 };     // by part of the test game (bench/)
     for (int i = -SKIP; i < FRAMES; i++) {
         // the play of the PROF build (src/main.c)
         if (SKIP) { u32 n = i + SKIP + 1, k = n & 127; md.pad[0] = n < 1500 ? k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0 : (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0); }

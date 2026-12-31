@@ -9,12 +9,13 @@
 extern rsp_ucode_t rsp_vdp;
 static u32 arena_size;                  // for the strips
 #define MAXSTRIP 4096
+#define CCOPY ((MAXCHANGE * 2 + 959) / 960 * 960)
 #define SLAYER_LINES 248
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
 #define LISTS 15                        // of sprites, for 16 lines each
 static vspr_t *many;                    // 80 for each list
 static u32 vparams[2][VPARAMS / 4] __attribute__((aligned(16))), plans[2][PPARAMS / 4] __attribute__((aligned(16)));     // for the picture, or its upper and its lower part
-static u8 *lcopy, *kept_rows;           // for rsp_plan.S: the lines, and what it knows of the rows
+static u8 *lcopy, *ccopy, *kept_rows;   // for rsp_plan.S: the lines and the colour changes, and what it knows of the rows
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
 #define ASKS __attribute__((noinline, section(".text.asks")))     // what few pictures need stays out of the way of the busy code
@@ -114,7 +115,7 @@ ASKS static void rows_build(u64 old) {          // lists what is missing. old: K
 void draw_init(u32 bytes) {
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
-    lcopy = memalign(16, 4096); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
+    lcopy = memalign(16, 4096); ccopy = memalign(16, CCOPY); data_cache_hit_writeback_invalidate(ccopy, CCOPY); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && ccopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
     data_cache_hit_writeback_invalidate(strips, MAXSTRIP * sizeof *strips); data_cache_hit_writeback_invalidate(segs, 3 * MAXH * sizeof *segs);      // (the RSP writes them; nothing old may come out of the cache over it)
     arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
     data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer, SLAYER_LINES * ROWLEN); data_cache_hit_writeback_invalidate(copy, 65536);
@@ -397,13 +398,14 @@ void draw_frame(const frame_t *f, u8 *out) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
     }
+    u32 colors = rcp_colors_job(lcopy, ccopy); P(VP_COLORS) = show ? 0 : colors;
     // for what comes before it
     u32 *q = UncachedAddr(plans[0]);
     #define Q(x) q[((x) - PDATA) / 4]
     if (!tall) for (int k = 0; k < 64; k++) if (dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
     if (tall) halves(dirty), dirty = 0;
-    if (!here) data_cache_hit_writeback(f->line, H * sizeof(line_t));
-    Q(P_LINES) = here ? 0 : PhysicalAddr(f->line); Q(P_LCOPY) = PhysicalAddr(lcopy); Q(P_VRAM) = PhysicalAddr(vram); Q(P_COPY) = PhysicalAddr(copy);
+    data_cache_hit_writeback(f->line, H * sizeof(line_t)); if (f->nchanges) data_cache_hit_writeback(f->change, f->nchanges * 2);
+    Q(P_LINES) = PhysicalAddr(f->line); Q(P_CHANGES) = PhysicalAddr(f->change); Q(P_CCOPY) = PhysicalAddr(ccopy); Q(P_NCOPY) = colors ? (f->nchanges * 2 + 959) / 960 : 0; Q(P_LCOPY) = PhysicalAddr(lcopy); Q(P_VRAM) = PhysicalAddr(vram); Q(P_COPY) = PhysicalAddr(copy);
     Q(P_DIRTY) = dirty >> 32; Q(P_DIRTY + 4) = dirty; Q(P_MARK) = show >> 32; Q(P_MARK + 4) = show; Q(P_CLEAN) = 1024;
     Q(P_WHAT) = here ? 0 : PLAN_LISTS | (drop ? PLAN_DROP : 0) | (w ? PLAN_WIDE : 0); Q(P_ROWS) = PhysicalAddr(kept_rows); Q(P_ARENA) = PhysicalAddr(arena);
     Q(P_FROM) = 0; Q(P_TO) = show ? cut : H; Q(P_W) = W; Q(P_SLAYER) = PhysicalAddr(slayer); Q(P_SMASK) = j.mask; Q(P_OPS) = j.ops; Q(P_SEGS) = PhysicalAddr(segs); Q(P_STRIPS) = PhysicalAddr(strips);
@@ -414,7 +416,7 @@ void draw_frame(const frame_t *f, u8 *out) {
         u32 upper = j.mask & ((2u << ((cut - 1) >> 3)) - 1), lower = j.mask & ~0u << (cut >> 3), *a = p, *b = q;
         P(VP_SMASK) = upper; P(VP_NSEG) = j.nseg;
         p = UncachedAddr(vparams[1]); q = UncachedAddr(plans[1]); for (int i = 0; i < VPARAMS / 4; i++) p[i] = a[i]; for (int i = 0; i < PPARAMS / 4; i++) q[i] = b[i];
-        P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower;
+        P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower; P(VP_COLORS) = colors;
         P(VP_SEGS) = PhysicalAddr(here ? j.list + j.nseg : segs); P(VP_NSEG) = j.all - j.nseg; if (!here) P(VP_STRIPS) = PhysicalAddr(strips);
         Q(P_LINES) = 0; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
         Q(P_WHAT) &= ~PLAN_DROP; Q(P_FROM) = cut; Q(P_TO) = H; Q(P_VPARAMS) = PhysicalAddr(vparams[1]);
