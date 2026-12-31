@@ -1537,8 +1537,12 @@ static block_t *compile(u32 pc) {
                 int cc = op >> 8 & 15, d = DR(op & 7); u32 *skip = 0;
                 if (cc != 1) { u32 c = cond(cc); fence(); skip = cp; w(c); nop(); }
                 // the low word counts down; the branch looks at the word before it
-                andi(V0, d, 0xffff); addiu(V1, d, -1); to_dreg(op & 7, V1, 1);
-                exits[nexits++] = (exit_t){ cp, tgt, cyc - 2, k }; w(BNE(V0, ZR)); nop();
+                andi(V0, d, 0xffff);
+                if (tgt > i->pc) { addiu(V1, d, -1); to_dreg(op & 7, V1, 1); exits[nexits++] = (exit_t){ cp, tgt, cyc - 2, k }; w(BNE(V0, ZR)); nop(); }        // (its slot may be needed)
+                else {              // a word that isn't 0 leaves the upper half alone; when it is, that is put right behind the branch
+                    fence(); exits[nexits++] = (exit_t){ cp, tgt, cyc - 2, k }; w(BNE(V0, ZR)); addiu(d, d, -1);
+                    lui(V1, 1); addu(d, d, V1);
+                }
                 addiu(CYC, CYC, -2);            // it has run out
                 if (skip) patch(skip, cp);
             }
