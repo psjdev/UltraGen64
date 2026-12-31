@@ -564,7 +564,7 @@ void jit_div0_c(void) { cpu68k.fc = cpu68k.fv = cpu68k.fn = 0; cpu68k.fz = 1; cp
 static void go_wary(void) { jit_wary = jit_want_flush = 1; memset(tagged, 0, sizeof tagged); ntagged = 0; }
 static void look_c(int l) {
     if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff;
-    for (int q = 0; q < 7; q++) if (l >> q & 1 && cpu68k.r[8 + q] >> 30 == 2) go_wary();
+    if (l) for (int q = 0; q < 7; q++) if (l >> q & 1 && cpu68k.r[8 + q] >> 30 == 2) go_wary();
 }
 void jit_interp_c(void) {
     u32 op = code16(cpu68k.pc); jit_steps++; jit_step_ops[op >> 12]++;
@@ -1245,7 +1245,7 @@ void jit_flush(void), jit_next(void);
 // still says where it goes). Lowest bit: whether the part he lies in has been cleared an odd number of times.
 struct links { struct links *next; u32 n, at[30]; }; static struct links *link_pool, *link_free; static u32 link_room;
 static void links_reset(void) { link_free = 0; for (u32 k = 0; k < link_room; k++) link_pool[k].next = link_free, link_free = &link_pool[k]; }
-static int is_newer(int a, int b) { return around ? (here - a + nparts) % nparts < (here - b + nparts) % nparts : a > b; }     // (will be cleared later)
+static int is_newer(int a, int b) { int x = here - a, y = here - b; return around ? (x < 0 ? x + nparts : x) < (y < 0 ? y + nparts : y) : a > b; }     // (will be cleared later)
 static int note_link(u32 *from, const void *to) {       // 0: no room
     int f = PART_OF(from), p = PART_OF(to); if (!is_newer(f, p)) return 1;
     struct links *l = parts[p].links; if (!l || l->n == 30) { if (!(l = link_free)) { jit_want_flush = 1; return 0; } link_free = l->next; l->next = parts[p].links; l->n = 0; parts[p].links = l; }
@@ -1689,7 +1689,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
         if (pc & 1) { cpu68k.cycles -= step68k(); return; }
-        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
+        u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
         u32 to = cpu68k.pc; if (jit_want_flush) return;
         if (!--row || to - pc > 10 || op >> 12 == 6 || (to ^ pc) >> 7) { if (JIT_ENT(to).pc == to || !cold(to)) return; if (!row) row = jit_max_insns; }
         pc = to;
@@ -1977,7 +1977,7 @@ static void no_stop(void) {
 }
 // Pieces of the cartridge (a bit for each) show something else: what was made of them isn't found any more.
 void jit_forget(int which) {
-    int n = 0; no_stop(); changed = 0; memset(insides, 0, INSIDES * sizeof *insides);
+    int n = 0; no_stop(); changed = 0; memset(insides, 0, INSIDES * sizeof *insides); memset(lived, 0xff, sizeof lived);     // (which flags the code there reads)
     for (int p = 0; p < nparts; p++) for (block_t *b = &blocks[parts[p].first], *e = end_of(p), *q, *nx; b < e; b++) {
         u32 pc = b->pc & 0xfffffe; if (pc >= 0x400000 || !((which >> (pc >> 19) | which >> ((pc + b->len) >> 19)) & 1)) continue;
         for (q = hash[b->pc >> 1 & (HASH - 1)]; q && q != b; q = q->next);

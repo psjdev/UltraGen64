@@ -142,7 +142,7 @@ z_rd16:
     nop
 z_wr:
     srl $1, $4, 14
-    beqz $1, 3f                 # the RAM's mirror: as if at home
+    beqz $1, 4f                 # the RAM's mirror: as if at home
     srl $1, $4, 8
     li $3, 0x60
     bne $1, $3, 1f
@@ -173,7 +173,7 @@ z_wr16:
     andi $2, $4, 0x1fff
     xori $1, $2, 0x1fff
     beqz $1, 9b                 # both ends at once: the long way
-    nop
+4:  andi $2, $4, 0x1fff
     move $4, $2
     addiu $31, $31, 8
     jr $31                      # returns two instructions further on

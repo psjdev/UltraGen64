@@ -787,16 +787,24 @@ last_half:
     jal fast_w
     sw fp, CYC(sp)
 fast_out:
-    beqz v0, 9f
+    beqz v0, 8f
     lw fp, CYC(sp)
     lw ra, X_RET(sp)
 fast_done:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-9:  j jit_sh_cart
+8:  j jit_sh_cart
     nop
+9:  addiu v0, v0, -1                # the command port
+    bne v0, v1, 8b
     nop
+    jal fast_ctl
+    nop
+    bnez v0, fast_out
+    lui AT, %hi(jit_c_sh)
+    b slow_in
+    addiu AT, AT, %lo(jit_c_sh)
 jit_s_sw:
     FAST_IN 0xfffc, "usw $3, 0($2)"
     lw a0, X_VAL(sp)

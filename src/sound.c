@@ -164,13 +164,21 @@ static int lfo_left(void) {
     return n;
 }
 // order samples up to this one; the vibrato and tremolo steps on the way are changes too
+static u32 lfo_hear;       // which channels listen to it: a bit each for the vibrato, eight further up for the tremolo
+static void lfo_listens(int ch, u32 v) { lfo_hear = (lfo_hear & ~(0x101 << ch)) | (v & 7 ? 1 << ch : 0) | (v & 0x30 ? 0x100 << ch : 0); }
 static __attribute__((noinline)) void lfo_run_to(int s) {
+    if (!lfo_hear) {        // nobody: one piece, and only the count
+        int n = s - cur, left = lfo_left(); if (n <= 0) return;
+        run(n); cur = s; if (n < left) { lfo.quo += n; return; }
+        n -= left; lfo.cnt = (lfo.cnt + 1 + n / lfo.len) & 127; lfo.quo = n % lfo.len; return;
+    }
     while (cur < s) {
         int n = s - cur, left = lfo_left(); if (n > left) n = left;
         if (n) { run(n); cur += n; lfo.quo += n; }
         if (n == left) {
             lfo.quo = 0; lfo.cnt = (lfo.cnt + 1) & 127;
-            for (int ch = 0; ch < 6; ch++) {
+            for (int ch = 0, h = lfo_hear & (lfo.cnt & 3 ? 0x3f00 : 0x3f3f); h; ch++, h = h >> 1 & 0x1f1f) {
+                if (!(h & 0x101)) continue;
                 u32 v = reg[ch / 3][0xb4 + ch % 3];
                 if (v & 7 && !(lfo.cnt & 3)) for (int g = 0; g < 4; g++) set_inc(ch, g);
                 if (v & 0x30) for (int g = 0; g < 4; g++) if (reg[ch / 3][0x60 + ch % 3 + g * 4] & 0x80) set_tl(ch, g);
@@ -256,7 +264,7 @@ static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
     case 6: if ((old ^ v) & 0x80) set_tl(ch, g); if ((old ^ v) & 0x7f) set_rates(ch, g); break;
     case 8: { pokeb(FM_SL + (g << 3 | ch), ssg.o[g << 3 | ch].sl = sl_of(v)); set_rates(ch, g); break; }
     case 9: ssg_set(ch, g, v); break;
-    case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
+    case 11: if (r < 0xb4) set_alg(ch); else { set_pan(ch); if ((old ^ v) & 0x37) lfo_listens(ch, v); if ((old ^ v) & 0x37) for (g = 0; g < 4; g++) { set_inc(ch, g); set_tl(ch, g); } } break;
     }
 }
 static inline void dac_to(int s) { s16 *p = fm_stream + 2 * dac_at, *e = fm_stream + 2 * s; for (; p < e; p += 2) { FRESH(p); *p = dac_v; } if (dac_at < s) dac_at = s; }
@@ -275,7 +283,7 @@ static void fm_init_state(void) {
     if (fm_ncmd > FM_CMDS - 400) is_full(0); if (full_on) full.reset = 1, memset(full.keyon, 0, 6);
     memset(inc_was, 255, sizeof inc_was);
     memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); lfo.len = lfo_len[0]; memset(&ssg, 0, sizeof ssg); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; addr_latch = bank_latch = 0;
-    poke(FM_DACEN + 10, 0);
+    poke(FM_DACEN + 10, 0); lfo_hear = 0;
     for (int ch = 0; ch < 6; ch++) {
         reg[ch / 3][0xb4 + ch % 3] = 0xc0; set_alg(ch); set_pan(ch);
         for (int g = 0; g < 4; g++) {

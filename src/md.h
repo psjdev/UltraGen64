@@ -40,7 +40,7 @@ typedef struct {
     // Double height: patterns have 16 lines, of which a picture shows every second one. Everything is noted as if
     // there were 2048 patterns of 8 lines, the lower lines of each pair being the second 1024: a plane's line has
     // that in bit 15, a sprite in bit 10 of its attributes. 2 more if it is the lower lines' picture.
-    int interlace;
+    u8 interlace, one_bg;       // one_bg: the backdrop is the same colour number on all lines
     int field;          // which half of an interlaced picture: 0 not interlaced, 1 the upper lines, 2 the lower
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
     u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
