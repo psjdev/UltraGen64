@@ -1694,7 +1694,17 @@ int jit_ahead(void) {                // one stretch; 0: nothing to do
     return odd_step();
 }
 // before the game starts: what can be found of it
+// Games that keep something in the upper byte of an address register: they are translated for that from the start (see
+// jit_wary). Without this all code is made again when it is noticed, and if a new scene begins just then that costs up to 20
+// pictures (F1 World Championship, HardBall 3). By the checksum in the header; another game with the same one only gets slightly slower.
+static const u16 with_flags[] = {
+    0x0585, 0x0762, 0x0e9b, 0x0f81, 0x2191, 0x2c04, 0x2ddc, 0x3183, 0x3a03, 0x3de6, 0x3e67, 0x49ba, 0x4e4d, 0x5dda,
+    0x5e34, 0x7270, 0x727b, 0x7596, 0x7e65, 0x8093, 0x80f5, 0x8109, 0x84a4, 0x8705, 0x8900, 0x8da9, 0x9a5c, 0x9b77,
+    0x9f57, 0xa557, 0xa8d2, 0xad22, 0xb1aa, 0xb2e9, 0xb4fa, 0xc0af, 0xc23b, 0xc2db, 0xd723, 0xd92d, 0xde77, 0xe9b1,
+    0xed16, 0xf2b7, 0xf403, 0xf93a, 0xfdad
+};
 void jit_first(u32 bytes, u32 ticks) {
+    for (int k = 0; k < sizeof with_flags / 2; k++) if (code16(0x18e) == with_flags[k]) jit_wary = 1;
     hunt = 1; rom_end = bytes < 0x400000 ? bytes : 0x400000; scan_at = 0x200; u32 t = TICKS_READ(); ahead = 1;
     later(code32(4)); for (int k = 2; k < 64; k++) if (code32(k * 4) < rom_end) later(code32(k * 4)); ahead = 0;
     while (TICKS_READ() - t < ticks && jit_ahead());

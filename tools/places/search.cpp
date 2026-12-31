@@ -3,7 +3,10 @@
 // (32 bytes) in the order they ran. The cache is 16 KB with one place for each line, so a miss is a visit after another line's at
 // that place. Each function in turn is taken out and put where that costs least, which is counted exactly for all 512 places;
 // then a few are moved at random and it goes on from there. START=OUT begins with places found before; with SECONDS 0 it only
-// counts those. CAP: how many visits of each recording to use.
+// counts those. CAP: how many visits of each recording to use. SHAKE: how many times each is used (4), with the translated code from
+// jit_hot_end on at another place each time: where it lies is chance, and a function that is called from it must do with any.
+// RISK: what a visit to a place behind jit_hot_end counts on top, in misses (0.25). The game's busiest code is moved there while it runs
+// (jit_pack()), and one function that is called on every line cost OutRunners a fifth of a picture there.
 // Learn from many games, and check with some that weren't used: with 26 the result was worthless for others, with 90 it wasn't.
 #include <algorithm>
 #include <atomic>
@@ -24,6 +27,7 @@ struct Unit { std::string name; u32 at, size; bool fixed; std::vector<int> offse
 struct Visit { u32 time; int line; };
 static std::vector<Unit> units;
 static std::vector<std::vector<u32>> times;     // when each line is visited
+static int window = PLACES; static double risk;      // from this place on lies the busiest translated code: what a visit there costs on top
 static std::vector<Visit> at[PLACES];           // who visits each place, in order
 
 static s64 misses(const std::vector<Visit> &v) { s64 n = 0; int last = -1; for (auto &x : v) if (x.line != last) n++, last = x.line; return n; }
@@ -70,6 +74,7 @@ static std::vector<s64> cost_of_places(const Unit &u) {
     for (int w = 1; w < nt; w++) threads.emplace_back(work, w);
     work(0); for (auto &t : threads) t.join();
     for (int w = 1; w < nt; w++) for (int p = 0; p < PLACES; p++) sum[0][p] += sum[w][p];
+    for (size_t k = 0; k < u.line.size(); k++) for (int p = window; p < PLACES; p++) sum[0][(p - u.offset[k]) & (PLACES - 1)] += s64(risk * times[u.line[k]].size());
     return sum[0];
 }
 
@@ -86,13 +91,18 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < units.size(); i++) for (u32 l = units[i].at >> 5; l <= (units[i].at + units[i].size - 1) >> 5; l++) {
         auto o = owner.find(l); if (o == owner.end() || share(units[i], l) > share(units[o->second], l)) owner[l] = i;
     }
+    u32 top = 0; for (auto &u : units) top = std::max(top, (u.at + u.size) >> 5);          // translated code lies behind all functions
     std::vector<u32> number; std::vector<bool> moves; u32 now = 0; int files = argc - 4;
-    for (int i = 4; i < argc; i++) {
+    int turns = getenv("SHAKE") ? atoi(getenv("SHAKE")) : 4, from = PLACES;
+    for (auto &u : units) if (u.name == "jit_hot_end") from = window = u.place;
+    risk = getenv("RISK") ? atof(getenv("RISK")) : .25;
+    for (int i = 4; i < argc; i++) for (int turn = 0; turn < turns; turn++) {
         f = fopen(argv[i], "rb"); if (!f) { perror(argv[i]); return 1; }
         u32 l, last = ~0u; size_t n = 0;
         while (n < cap && fread(&l, 4, 1, f) == 1) {
             if (l == last) continue;
-            last = l; n++; auto [k, is_new] = known.try_emplace(l, (int)number.size());
+            last = l; if (l % PLACES >= (u32)from && l > top) l = (l - l % PLACES + from + (l % PLACES - from + (PLACES - from) * turn / turns) % (PLACES - from)) | (u32)turn << 28;
+            n++; auto [k, is_new] = known.try_emplace(l, (int)number.size());
             if (is_new) {
                 number.push_back(l); times.emplace_back(); auto o = owner.find(l); bool m = o != owner.end() && !units[o->second].fixed; moves.push_back(m);
                 if (m) { Unit &u = units[o->second]; u.line.push_back(k->second); u.offset.push_back(l - (u.at >> 5)); }
@@ -112,8 +122,10 @@ int main(int argc, char **argv) {
         if (u.visits > LEAST) order.push_back(i);
     }
     for (auto &v : at) std::sort(v.begin(), v.end(), earlier);
-    s64 count = all_misses(), best = count; double each = files;
-    printf("%d recordings, %u visits, %zu functions to move: %.0f misses a recording\n", files, now, order.size(), count / each);
+    s64 count = all_misses(), best = count, risky = 0;
+    for (auto &u : units) if (u.visits > LEAST) for (size_t k = 0; k < u.line.size(); k++) if ((u.place + u.offset[k]) % PLACES >= window) risky += s64(risk * times[u.line[k]].size());
+    best = count += risky; double each = files * turns;
+    printf("%d recordings, %d times each, %u visits, %zu functions to move: %.0f misses a recording, %.0f of them only a risk\n", files, turns, now, order.size(), count / each, risky / each);
     if (seconds <= 0) return 0;
 
     std::vector<int> found; for (auto &u : units) found.push_back(u.place);
