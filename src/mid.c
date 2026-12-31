@@ -22,7 +22,8 @@ u32 mid_t, mid_from;                    // a DMA's start, and the address it beg
 // (What follows runs a few times a picture at most and stays out of the way of the busy code: ASKS.)
 #define ASKS __attribute__((noinline, section(".text.asks")))
 #define RUNS 24
-static struct { u32 from, len, t, rate; } runs[RUNS]; static int nruns;
+static struct { u32 from, len, t, rate; } runs[RUNS + 1];        // runs[RUNS].len: how many
+#define nruns runs[RUNS].len
 static struct { u32 at, t, rate; } was;    // the last KB that the 68000 began to write: when it goes on into the next one, the pace is known
 u32 mid_early[64];                      // which of a KB's cells the upper part of the picture shows new already, the first in bit 0
 
@@ -79,8 +80,8 @@ ASKS static void cell_lines(int H, u64 which) {
         }
     }
 }
-static const u8 *olds[64], *copy_;         // the same, looked up once a picture
-static const u8 *old_of(int k) { return olds[k] ? olds[k] : (olds[k] = mid_old(k, copy_)); }
+static const u8 *olds[65];         // the same, looked up once a picture; the last one is `copy`
+static const u8 *old_of(int k) { return olds[k] ? olds[k] : (olds[k] = mid_old(k, olds[64])); }
 // those that change after line l; *next: the first line that has fewer
 ASKS static u64 after(int l, int *next) {
     u64 s = 0; int n = MAXH; for (int i = 0; i < nlist; i++) { int k = list[i], at = done[k]; if (at > l) { s |= BIT(k); if (at < n) n = at; } }
@@ -126,10 +127,10 @@ ASKS static int best_cut(const frame_t *f, const seen_t *seen, int n, u64 *show)
     int H = f->height; const u64 all = *show; cell_lines(H, all);
     #define SHOWN(c) (*show >> (63 - ((c) >> 5)) & 1)
     for (int i = 0; i < n; i++) {
-        const seen_t *s = &seen[i]; int to = i + 1 < n && s[1].of == s->of ? s[1].line : s->of == 2 ? s->line + 8 : H;
+        const seen_t *s = &seen[i]; int to = s->mask & SEEN_WIN ? s->line + 8 : i + 1 < n && s[1].line > s->line && !(s[1].mask & SEEN_WIN) ? s[1].line : H, mask = s->mask & 127;
         const u8 *o = *show & BIT(s->nt >> 10) ? old_of(s->nt >> 10) : 0; int was = -1, l = s->line, t = 0;       // o: up to its change the old map
         for (int c = 0, e; c < s->count; c = e) {              // by fours: most name nothing that changed
-            int at = (s->first + c) & s->mask; u32 a = (s->nt + at * 2) & 0xffff; e = c + 4 - (at & 3); if (e > s->count) e = s->count;
+            int at = (s->first + c) & mask; u32 a = (s->nt + at * 2) & 0xffff; e = c + 4 - (at & 3); if (e > s->count) e = s->count;
             if (o) { if ((int)(a >> 5) != was) { was = a >> 5; cell_seen(was, l, to); t = cells[was].at; if (t > to) t = to; } }
             u64 any = kbs(*(const u64 *)(vram + (a & ~7u)), all); if (l < t) any |= kbs(*(const u64 *)(o + (a & 1016)), all);
             if (any & 1) for (; c < e; c++, a += 2) {
@@ -161,12 +162,12 @@ ASKS static int best_cut(const frame_t *f, const seen_t *seen, int n, u64 *show)
 // news: which fours of a row's cells, 32 bits, have anything new since the last picture; 0 if nobody knows.
 ASKS static u64 look(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)) {
     if (was.at < 0x10000 && was.rate) mid_run(was.t, was.at, 1024 - (was.at & 1023), was.rate), was.rate = 0;       // the last one, at the same pace
-    copy_ = copy; memset(olds, 0, sizeof olds); fresh = news; kb_lines(f->height);
+    memset(olds, 0, sizeof olds); olds[64] = copy; fresh = news; kb_lines(f->height);
     // a row that scrolls from line to line counts once, with all of its cells that it shows
     int m = 0; for (int i = 0; i < n; i++) {
-        seen_t *p = &seen[m - 1]; const seen_t s = seen[i]; int all = s.mask + 1, c = s.count < all ? s.count : all;
-        if (m && c && p->count && p->nt == s.nt && p->of == s.of && p->mask == s.mask) {
-            int d = (s.first - p->first) & s.mask, e; if (d <= s.mask >> 1) e = d + c; else e = p->count + all - d, p->first = s.first, e = e < c ? c : e;
+        seen_t *p = &seen[m - 1]; const seen_t s = seen[i]; int all = (s.mask & 127) + 1, c = s.count < all ? s.count : all;
+        if (m && c && p->count && p->nt == s.nt && p->mask == s.mask && s.line > p->line) {
+            int d = (s.first - p->first) & (all - 1), e; if (d < all >> 1) e = d + c; else e = p->count + all - d, p->first = s.first, e = e < c ? c : e;
             if (e > p->count) p->count = e < all ? e : all;
         } else seen[m] = s, seen[m++].count = c;
     }
@@ -175,7 +176,7 @@ ASKS static u64 look(const frame_t *f, seen_t *seen, int n, const u8 *copy, int 
     for (; n--; seen++) {
         if (seen->line >= next || seen->line < from) wait = after(from = seen->line, &next);
         if (!(wait & ~show)) continue;
-        show |= seen->count ? wait & row(seen->nt, seen->first, seen->count, seen->mask) : columns(f, seen->first, seen->line, show);
+        show |= seen->count ? wait & row(seen->nt, seen->first, seen->count, seen->mask & 127) : columns(f, seen->first, seen->line, show);
         if (!seen->count) next = 0;
     }
     int end = 0; for (int i = 0; i < nlist; i++) if (done[list[i]] > end) end = done[list[i]];

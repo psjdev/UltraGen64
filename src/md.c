@@ -95,10 +95,14 @@ static void io_w(u32 a, u32 v) {
 }
 
 // ---- the 68000's bus, all but what the fast path takes ----
+static __attribute__((noinline, section(".text.asks"))) u32 fm_68k(u32 a) { return a & 3 ? fm_echo() : fm_status_68k(now_mclk()); }
+static u32 last_word(void);
+// The 68000 gets here only while it has the Z80's bus (0xa11100). If not, writes are lost and reads give what is on its own bus.
 static u32 z80_area_r(u32 a) {
+    if (!md.z80_bus) return last_word() >> (a & 1 ? 0 : 8) & 0xff;
     cpu68k.cycles--; z80_sync(now_mclk()); a &= 0x7fff;
     if (a < 0x4000) return z80_ram[a & 0x1fff];
-    if (a < 0x6000) return a & 3 ? fm_echo() : fm_status_68k(now_mclk());
+    if (a < 0x6000) return fm_68k(a);
     return 0xff;
 }
 #ifdef N64
@@ -107,10 +111,9 @@ static u32 z80_area_r(u32 a) {
 #define POKE(a, v) (z80_ram[a] = (v))
 #endif
 void z80_area_w(u32 a, u32 v) {
-    if (md.z80_bus && !(a & 0x4000)) { cpu68k.cycles--; a &= 0x1fff; POKE(a, v); return; }      // it stands still: programs and samples are put there
+    if (!md.z80_bus) return; if (!(a & 0x4000)) { cpu68k.cycles--; a &= 0x1fff; POKE(a, v); return; }      // it stands still: programs and samples are put there
     cpu68k.cycles--; z80_sync(now_mclk()); a &= 0x7fff;
-    if (a < 0x4000) { a &= 0x1fff; POKE(a, v); }
-    else if (a < 0x6000) fm_write(now_mclk(), a & 3, v);
+    if (a < 0x6000) fm_write(now_mclk(), a & 3, v);
     else if (a < 0x6100) set_bank(v);
     else if (a >= 0x7f00) { if (a & 0x10) psg_write(now_mclk(), v); else vdp_write(a & 0x1f, v * 0x101); }
 }

@@ -133,10 +133,11 @@ void sram_show(int on); void sram_settle(void);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
 int copy_init(void); void copy_reset(void); u32 copy_r8(u32 a); void copy_w8(u32 a, u32 v);      // boards of unlicensed cartridges (copies.c)
 extern u8 *own_ram; int own_init(void); void own_memory(const u8 *rom), own_reset(void), own_frame(void); u32 own_r8(u32 a), own_port_r(u32 a); const u8 *own_source(u32 a); void own_w(u32 a, u32 v, int n), own_port_w(u32 a, u32 v);      // a board with its own processor (svp.c)
-u32  mdcart_end(const u8 *rom);               // last address by the header
+void mdcart_small(u8 *rom, u32 size); u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
-typedef struct { u8 line, mask, first, count; u16 nt, of; } seen_t;   // a row of cells in the picture: from which line on, which cells, of plane A or B (0, 1) or for the 8 lines of a window's row (2)
+typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells. Plane A's come first, then B's, then the window's
+#define SEEN_WIN 0x80       // in mask: 8 lines of the window
 #define MAXSEEN (2 * MAXH + 40)
 u64 mid_show(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
 u32  now_mclk(void);                        // 68000 time in this frame

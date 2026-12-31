@@ -153,7 +153,7 @@ static void plane(const frame_t *f, int b, where_t *w) {
         // nothing of plane A shows on a line full of window
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 * 8 >= (t->flags & LF_H40 ? 320 : 256))) { w[l].a = PhysicalAddr(arena); l++; continue; }
         if (t->flags & LF_COLS) {       // as one if all columns stand at the same height
-            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, b, 0, 0, b); }
+            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, b, 0, 0); }
             if (t->cols != hf) { int c = b; while (c < 40 && v[c] == vs) c += 2; if (c >= 40) hf = t->cols; }
             if (t->cols != hf || (hs & 15 && (t->flags & LF_H40 ? v[38] & v[39] : 0) != vs)) { l = columns(f, b, l, w); continue; }
             vs += l;
@@ -162,7 +162,7 @@ static void plane(const frame_t *f, int b, where_t *w) {
         const planes_t *p = &f->set[t->set];
         u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
-        if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt, b); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
+        if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
         u32 at = r->at + (vs & 7) * r->pitch + x; w[l++].a = at;
         // the lines below it in the same row of cells, as long as they are scrolled alike: 64 bits at a time
         typedef u64 __attribute__((may_alias)) four; const four *q = (const four *)t; const u64 here = b ? 0xffff0000ffffull : 0xffff0000ffff0000ull, one = b ? 1 : 0x10000, what = 0xff00ffffff000000ull; u32 pitch = r->pitch;
@@ -247,7 +247,7 @@ restart:
         }
         if (hi > lo) {
             u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
-            SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt, 2); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
+            SEEN(l, ((1 << (sh - 1)) - 1) | SEEN_WIN, lo, hi - lo, r->nt); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
         }
         l = e;
     }

@@ -212,7 +212,12 @@ static inline int sample_at(u32 t) { int s = place_of(t) / MCLK_SAMPLE; return s
 static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3))) * MCLK_SAMPLE; }
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
 static u32 t_next;          // nothing happens to the timers before this time of the frame
-static u32 busy_end, told;  // when the chip has taken the last byte; its last answer, and << 8 for how many pictures it stays on the pins
+#ifdef N64           // (not among the small variables: that would move the busiest ones to other lines of the data cache)
+#define APART __attribute__((section(".bss.apart")))
+#else
+#define APART
+#endif
+static s32 busy APART; static u32 told APART;  // when the last byte came, the chip needs MCLK_BUSY for it; its last answer, and << 8 for how many pictures it stays on the pins
 #define LINGERS 14
 static __attribute__((noinline)) void timers_step(u64 t) {
     if (t_run & 1 && t >= ta_start + ta_len()) { u32 l = ta_len(); ta_start += (t - ta_start) / l * l; if (reg[0][0x27] & 4) t_flag |= 1; }
@@ -222,7 +227,8 @@ static __attribute__((noinline)) void timers_step(u64 t) {
 }
 static inline void timers(u32 t) { if (t >= t_next) timers_step(base_t + t); }
 #define MCLK_BUSY (32 * 6 * 7)     // after a byte of data the chip needs 32 of its steps
-static inline u32 answer(u32 t) { u32 v = t_flag | (t < busy_end) << 7; told = v | LINGERS << 8; return v; }
+#define BUSY(t) ((s32)(t) - busy < MCLK_BUSY)
+static inline u32 answer(u32 t) { u32 v = t_flag | BUSY(t) << 7; told = v | LINGERS << 8; return v; }
 static __attribute__((noinline, section(".text.asks"))) u32 fm_status_late(u32 t) { timers_step(base_t + t); return answer(t); }
 u32 fm_status(u32 t) { return __builtin_expect(t >= t_next, 0) ? fm_status_late(t) : answer(t); }       // (some programs ask a thousand times a picture)
 u32 fm_status_68k(u32 t) { u32 v = fm_status(t); told += 256; return v; }     // (the Z80 may have heard something else before: fm_wait() has to know)
@@ -230,8 +236,8 @@ u32 fm_echo(void) { return told >> 8 ? told & 255 : 0; }      // the other three
 
 // master clocks from t until the status can change by itself
 u32 fm_wait(u32 t) {
-    u8 f = t_flag; timers(t); if (t_flag != f || (t >= busy_end && (told & 0x80 || (told >> 8 > LINGERS && t - busy_end < 4000)))) return 0;     // it changed after the last look, or may have
-    u64 at = base_t + t, n = at + (t < busy_end ? busy_end - t : 1000000);
+    u8 f = t_flag; timers(t); if (t_flag != f || (!BUSY(t) && (told & 0x80 || (told >> 8 > LINGERS && (s32)t - busy < 4000 + MCLK_BUSY)))) return 0;     // it changed after the last look, or may have
+    u64 at = base_t + t, n = at + (BUSY(t) ? busy + MCLK_BUSY - t : 1000000);
     if (t_run & 1 && ta_start + ta_len() < n) n = ta_start + ta_len(); if (t_run & 2 && tb_start + tb_len() < n) n = tb_start + tb_len();
     return n - at;
 }
@@ -321,9 +327,10 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
     }
     for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
 }
+static __attribute__((noinline, section(".text.asks"))) void fm_off(u32 t) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); }        // the reset line
 void fm_write(u32 t, int port, u32 v) {
-    if (port < 0) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); return; }
-    if (port & 1) busy_end = t + MCLK_BUSY, wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
+    if (port < 0) { fm_off(t); return; }
+    if (port & 1) busy = t, wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
 }
 
 // ---- PSG ----
@@ -414,12 +421,13 @@ void snd_reset(void) {
     if (!fm_cmd) fm_cmd = cmds[0], fm_stream = stream;
     memset(&psg, 0, sizeof psg); for (int i = 0; i < 4; i++) { psg.vol[i] = 15; psg.left[i] = 1; } psg.lfsr = 0x8000;
     memset(psg_amp, 0, sizeof psg_amp); memset(psg_over, 0, sizeof psg_over); psg_t = 0; psg_sum = psg_rest = 0;
-    cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; busy_end = told = 0; full_on = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
+    cur = dac_at = fm_ncmd = 0; frac = more = slope = 0; base_t = 0; busy = -MCLK_BUSY; told = 0; full_on = 0; most = LINES ? LINES * MCLK_LINE / MCLK_SAMPLE : SND_MAX - 1; fm_init_state();
     lists_begin(fm_cmd != cmds[0]);
 }
+static __attribute__((noinline, section(".text.asks"))) void frame_over(u32 t) { timers(t); base_t += t; t_next = 0; busy = busy - (s32)t > -8000 ? busy - (s32)t : -8000; if (told >> 8) told -= 256; }
 int snd_frame_end(void) {
     u32 t = LINES * MCLK_LINE; int n = most;
-    timers(t); base_t += t; t_next = 0; busy_end = busy_end > t ? busy_end - t : 0; if (told >> 8) told -= 256;
+    frame_over(t);
     dac_run_to(n); fm_ran += n; if (full_on && full.rest) put(FMC_RUN | full.rest); put(FMC_END); psg_run(n * MCLK_SAMPLE);
     if (psg_rest) snd_lists.edge[snd_lists.nedge++] = (n - 1) << 16 | (psg_rest & 0xffff), psg_sum += psg_rest, psg_rest = 0;
     snd_lists.edge[snd_lists.nedge++] = snd_lists.word[snd_lists.nword++] = SND_END; dac_at = n;

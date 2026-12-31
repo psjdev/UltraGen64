@@ -320,12 +320,15 @@ static __attribute__((noinline)) u32 dma_steps(const u8 *p, u32 run, u32 inc) {
     if (a < sat_base + 640 && a + all > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
     V->addr += run * inc; return run;
 }
-// for mid.c: a copy or fill of len bytes begins at t
-static __attribute__((noinline, section(".text.asks"))) void at_pace(u32 t, u32 len, u32 inc) { mid_t = t + 1; mid_from = V->addr; if (in_display && len && R(15) == inc) mid_run(t, mid_from, len, R(1) & 0x40 ? H40 ? 18 : 16 : H40 ? 204 : 166); }
+// for mid.c: a copy of n words to memory tgt, or a fill of n bytes (tgt 0), begins at t
+static __attribute__((noinline, section(".text.asks"))) void at_pace(u32 t, u32 n, u32 tgt) {
+    if (!tgt && (!in_display || (V->code & 15) != 1 || R(15) != 1)) return;        // (a fill that isn't in one piece writes at its start)
+    mid_t = t + 1; mid_from = V->addr; if (in_display && (!tgt || (tgt == 1 && R(15) == 2))) mid_run(t, mid_from, n << tgt, R(1) & 0x40 ? H40 ? 18 : 16 : H40 ? 204 : 166);
+}
 static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
-    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took); at_pace(t0, tgt == 1 ? len * 2 : 0, 2);
+    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took); at_pace(t0, len, tgt);
     if (md.sram_light && src >> 19 == md.sram_start >> 19) sram_settle();
     // the source counter wraps in 128 KB
     while (n) {
@@ -351,7 +354,7 @@ static int fills(u32 at, u32 n, u32 len, u32 inc) { u32 a = V->addr, e = a + len
 static void dma_fill(u32 v) {
     u32 len = R(19) | R(20) << 8, inc = R(15); if (!len) len = 0x10000;
     V->fill = 0; V->dma_end = now_mclk() + dma_time(len, 1);
-    if (in_display && (V->code & 15) == 1 && inc == 1) at_pace(now_mclk(), len, 1);
+    at_pace(now_mclk(), len, 0);
     data_w(v);
     if ((V->code & 15) == 1) {
         u8 b = v >> 8; before_change(S_HS); if (in_display && fills(sat_base, 640, len, inc)) sprites_before(); TOUCH();
@@ -504,7 +507,7 @@ static __attribute__((noinline)) u32 queue_next(u32 mask, u32 t, u32 n) {
 static u32 status(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE, s = 0x3600;
     // (a read takes until the end of its instruction: the last one before the interrupt sees its flag already, and Tyrants waits for just that)
-    if (V->vint || queue_end - t - 1 < TO_MCLK(8)) s |= 0x80;
+    if (V->vint || queue_end - t - 1 < TO_MCLK(12)) s |= 0x80;
     if (((int)l >= frame->height && l < LINES - 1) || !(R(1) & 0x40)) s |= 8;
     if (x < X_BLANK_END || x >= X_BLANK) s |= 4;                               // horizontal blank
     if (t < V->dma_end) s |= 2;

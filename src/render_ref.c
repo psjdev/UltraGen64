@@ -71,13 +71,13 @@ static int rows_seen(const frame_t *f, seen_t *o) {
     for (int b = 0; b < 2; b++) for (int l = 0, cols = 0, last = -1; l < H; l++) {
         const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int W = t->flags & LF_H40 ? 40 : 32;
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 >= W)) continue;
-        if (t->flags & LF_COLS) { if (!cols) cols = 1, o[n++] = (seen_t){ .line = l, .first = b, .of = b }; continue; }
+        if (t->flags & LF_COLS) { if (!cols) cols = 1, o[n++] = (seen_t){ .line = l, .first = b }; continue; }
         cols = 0; int x = (b ? t->hs_b : t->hs_a) >> 3 & p->wmask, nt = ((b ? p->nt_b : p->nt_a) + ((((b ? t->vs_b : t->vs_a) >> 3) & p->hmask) << (p->wsh + 1))) & 0xffff;
-        if (last != (nt << 8 | x)) last = nt << 8 | x, o[n++] = (seen_t){ l, p->wmask, x, W + 1, nt, b };
+        if (last != (nt << 8 | x)) last = nt << 8 | x, o[n++] = (seen_t){ l, p->wmask, x, W + 1, nt };
     }
     for (int l = 0; l < H; l += 8) {
         const line_t *t = &f->line[l]; int lo = 99, hi = 0; for (int k = l; k < l + 8 && k < H; k++) { const line_t *q = &f->line[k]; if (q->win1 > q->win0 && q->flags & LF_ON) { if (q->win0 < lo) lo = q->win0; if (q->win1 > hi) hi = q->win1; if (hi == q->win1) t = q; } }
-        if (hi > lo) { int sh = t->flags & LF_H40 ? 7 : 6; o[n++] = (seen_t){ l, (1 << (sh - 1)) - 1, lo, hi - lo, f->set[t->set].nt_w + ((l >> 3) << sh), 2 }; }
+        if (hi > lo) { int sh = t->flags & LF_H40 ? 7 : 6; o[n++] = (seen_t){ l, ((1 << (sh - 1)) - 1) | SEEN_WIN, lo, hi - lo, f->set[t->set].nt_w + ((l >> 3) << sh) }; }
     }
     return n;
 }
