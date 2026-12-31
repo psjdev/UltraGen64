@@ -1023,7 +1023,7 @@ vram_go_on:
 
     .section .text.jit_slow, "ax", @progbits
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, and the controllers
-    .macro FAST_Z name, fn, pad, slow, ld, st, cart
+    .macro FAST_Z name, fn, pad, slow, ld, st, cart, beam
     .globl \name
 \name:
     sw AT, X_AT(sp); sw v0, X_V0(sp); sw v1, X_V1(sp)
@@ -1048,6 +1048,21 @@ vram_go_on:
     addiu a0, sp, X_ADDR
     bnez v0, fast_out
     nop
+    .ifnb \beam
+    b 7f
+    nop
+9:  xori v0, v0, 0xc0 - 1       # the video chip's place of the beam
+    bnez v0, 7f
+    nop
+    jal \beam
+    addiu a0, sp, X_ADDR
+    bnez v0, fast_out
+    nop
+7:  lui AT, %hi(\slow)
+    b slow_in
+    addiu AT, AT, %lo(\slow)
+    .exitm
+    .endif
     .ifnb \cart
 9:  j \cart
     nop
@@ -1058,8 +1073,8 @@ vram_go_on:
     addiu AT, AT, %lo(\slow)
     .endif
     .endm
-    FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)"
-    FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)"
+    FAST_Z jit_s_lb,  fast_zlb, fast_plb, jit_c_lb, "lb $3, 0($2)", beam=fast_vlb
+    FAST_Z jit_s_lbu, fast_zlbu, fast_plbu, bus_r8, "lbu $3, 0($2)", beam=fast_vlbu
     FAST_Z jit_s_sb,  fast_zsb, fast_psb, jit_c_sb, "", "sb $3, 0($2)", jit_sb_cart
 
     .macro QUIET                    # a write to the cartridge's ROM: nothing happens (cart_quiet in cart.c)

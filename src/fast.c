@@ -185,6 +185,13 @@ __attribute__((noinline)) int fast_bus(u32 *x, int bit) {
     if ((md.z80_bus || md.z80_reset) && (s32)(t - md.z80_t) > 0) md.z80_t = t;
     md.z80_bus = x[1] >> bit & 1; return 1;
 }
+// The place of the beam (C00008 to C0000F): some games ask on every line, in a wait or for an effect
+static inline __attribute__((always_inline)) int beam_read(u32 *x, int sign) {
+    if ((x[0] & 0xf8) != 8) return 0;
+    u32 v = hv_at(clocks_now()); v = x[0] & 1 ? v & 0xff : v >> 8; x[1] = sign ? (u32)(s8)v : v; return 1;
+}
+int fast_vlb(u32 *x) { return beam_read(x, 1); }
+int fast_vlbu(u32 *x) { return beam_read(x, 0); }
 // The controllers, as pad_r() and io_w() in md.c have them, but for four on an adapter: some games ask for them all the time.
 static inline __attribute__((always_inline)) u32 pad_time(void) { return md.frames * (u32)(LINES * MCLK_LINE) + TO_MCLK(md.slice_end - md.held - cpu68k.cycles); }
 #define PAD_PORT(a) (((a) >> 1 & 0x7fff) - 1)       // 0, 1: a pad's lines
