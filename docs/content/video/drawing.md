@@ -48,7 +48,9 @@ Colour 0 is transparent and is stored as a zero byte. With that, "is there somet
 
 The picture is drawn at its end, but some games write tiles while the TV is still showing it: most often they load the next ones a little too early or late, and a few do it on purpose. `src/mid.c` notes the line of the first such write to each kilobyte, and what was there before if no copy has it. When the picture is over, it looks up which of these kilobytes are seen above their line. Mostly none is, and nothing more happens.
 
-If one is, the picture is drawn in two parts. The RSP runs once for the lines above the change, with the old contents, and once for the rest. There is only one cut: when graphics change at several places, it is at the last of them. In a trial with the 22 games that do this most, that was better than the first or the middle one, and only a few of them gained from more than one cut.
+If one is, the picture is drawn in two parts. The RSP runs once for the lines above the change, with the old contents, and once for the rest. There is only one cut. A long copy or a loop of the 68000 changes one cell after the other, 16 to 18 bytes a line, so `mid.c` works out the line of each cell's change, and where the picture shows the cell. The cut goes to the line that is right for most of them. A cell that is seen only after its change, but lies above the cut, is given its new contents there too. What a copy writes after the end of the picture does not show in it.
+
+Tested with the 190 games that do this at all, 600 pictures each, against a picture drawn line by line: the dots that are wrong fell from 944,000 to 428,000 compared with one line for each KB.
 
 ## The RDP adds the colours
 

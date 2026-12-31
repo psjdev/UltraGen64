@@ -153,7 +153,7 @@ static void plane(const frame_t *f, int b, where_t *w) {
         // nothing of plane A shows on a line full of window
         if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 * 8 >= (t->flags & LF_H40 ? 320 : 256))) { w[l].a = PhysicalAddr(arena); l++; continue; }
         if (t->flags & LF_COLS) {       // as one if all columns stand at the same height
-            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, b, 0, 0); }
+            const u16 *v = f->cols[t->cols]; vs = v[b]; if (!cols) { cols = 1; SEEN(l, 0, b, 0, 0, b); }
             if (t->cols != hf) { int c = b; while (c < 40 && v[c] == vs) c += 2; if (c >= 40) hf = t->cols; }
             if (t->cols != hf || (hs & 15 && (t->flags & LF_H40 ? v[38] & v[39] : 0) != vs)) { l = columns(f, b, l, w); continue; }
             vs += l;
@@ -162,7 +162,7 @@ static void plane(const frame_t *f, int b, where_t *w) {
         const planes_t *p = &f->set[t->set];
         u32 nt = (((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff) | lower(vs); int x = hs & (p->wmask * 8 + 7);
         if (nt != lnt) { lnt = nt; r = row_get(nt, p->wsh); lx = -1; }
-        if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
+        if (x >> 3 != lx) { lx = x >> 3; if (!cols) SEEN(l, p->wmask, lx, t->flags & LF_H40 ? 41 : 33, nt, b); r->need |= pieces(r, x | 7, t->flags & LF_H40 ? 320 : 256); }
         u32 at = r->at + (vs & 7) * r->pitch + x; w[l++].a = at;
         // the lines below it in the same row of cells, as long as they are scrolled alike: 64 bits at a time
         typedef u64 __attribute__((may_alias)) four; const four *q = (const four *)t; const u64 here = b ? 0xffff0000ffffull : 0xffff0000ffff0000ull, one = b ? 1 : 0x10000, what = 0xff00ffffff000000ull; u32 pitch = r->pitch;
@@ -218,6 +218,14 @@ static __attribute__((noinline)) int sprites_many(const frame_t *f, int held, u3
     *smask = mask; *sops = ops; return nr;
 }
 
+// Changed KBs, for a picture in two parts: `to` gets what they hold now, the RSP's copy what the upper part shows
+static __attribute__((noinline, section(".text.asks"))) void two_parts(u64 show, u8 *to) {
+    for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
+        mid_keep(to, vram + k * 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
+        u32 early = mid_early[k]; int old = mid_kept(k); if (old) mid_keep(c, mid_old(k, copy)); for (int i = 0; early; i++, early >>= 1) if (early & 1) memcpy(c + i * 32, vram + k * 1024 + i * 32, 32), old = 1;
+        if (old) data_cache_hit_writeback(c, 1024);
+    }
+}
 void draw_frame(const frame_t *f, u8 *out) {
     static u32 ww[MAXH]; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
@@ -234,7 +242,7 @@ restart:
         int lo = 99, hi = 0; for (int k = l; k < e; k++) if (f->line[k].win1 > f->line[k].win0 && f->line[k].flags & LF_ON) { if (f->line[k].win0 < lo) lo = f->line[k].win0; if (f->line[k].win1 > hi) hi = f->line[k].win1; if (hi == f->line[k].win1) t = &f->line[k]; }
         if (hi > lo) {
             u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
-            SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
+            SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt, 2); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
         }
         l = e;
     }
@@ -245,11 +253,7 @@ restart:
     if (show) {
         u32 n = __builtin_popcountll(show) * 1024; if (kept + n > top) show = 0;
         else {
-            top -= n; news = arena + top; u8 *to = news; dirty &= ~show;
-            for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
-                mid_keep(to, vram + k * 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
-                if (mid_kept(k)) mid_keep(c, mid_old(k, copy)), data_cache_hit_writeback(c, 1024);
-            }
+            top -= n; news = arena + top; dirty &= ~show; two_parts(show, news);
             for (int i = 0; i < nrows; i++) if (rows[i].ntbit & show) rows[i].good = 0, uses[i] = 0;
         }
     }
@@ -300,6 +304,7 @@ restart:
             if (w1 < W) *g++ = (vseg_t){ a + w1, b + w1, w1, fl | SEG_LAST, l, spr };
         }
     }
+    if (cut == H) nseg = g - list;      // (all of the picture is above it: the second run only copies)
     u32 *p = params; memset(p, 0, sizeof params);
     #define P(x) p[((x) - VDATA) / 4]
     P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = dirty >> 32; P(VP_DIRTY + 4) = dirty; P(VP_CLEAN) = 1024;

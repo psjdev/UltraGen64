@@ -59,6 +59,7 @@ vdp_write32
 rompak_version_parse
 @13728
 mid_show
+@15936
 jit_slow
 @992
 op_ed
@@ -272,6 +273,7 @@ rsp_load_code
 wait_regs
 @12000
 draw_frame
+@1824
 find
 idle_loop
 rd
@@ -305,6 +307,7 @@ unlikely
 joypad_read_async
 dma_wait_and_disable_interrupts
 vram_first
+@6880
 sp_done
 small_one
 do_sub
@@ -419,8 +422,7 @@ jit_forget
 graphics_draw_box
 close
 walkfn
-@12384
-row
+@12896
 irq_changed
 joypad_read_callback
 joypad_read_n64_inputs

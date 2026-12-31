@@ -72,7 +72,7 @@ typedef struct {
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
 // what changes in it while the picture is shown (mid.c)
-extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
+extern u64 vram_dirty; extern u32 mid_t, mid_from, mid_early[64]; void mid_run(u32 t, u32 from, u32 len, u32 rate); void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
 #define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
@@ -136,9 +136,9 @@ extern u8 *own_ram; int own_init(void); void own_memory(const u8 *rom), own_rese
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
-typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells
+typedef struct { u8 line, mask, first, count; u16 nt, of; } seen_t;   // a row of cells in the picture: from which line on, which cells, of plane A or B (0, 1) or for the 8 lines of a window's row (2)
 #define MAXSEEN (2 * MAXH + 40)
-u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
+u64 mid_show(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 

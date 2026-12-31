@@ -22,7 +22,7 @@ Several ways to stop for good were fixed in 0.2.5. Most games have only been pla
 | What | Who notices |
 |---|---|
 | Changes within a line | effects that change a colour or register in the middle of a line show from the next one |
-| Tiles rewritten at several places of one picture: all of them change at the last of these lines | a few special effects |
+| Tiles or maps rewritten just behind the line being drawn: a picture has one cut, so a few cells near it show too early or too late | a few games, mostly some dozen dots |
 | 50 pictures a second on an old TV | European games run at their own 50 pictures a second on every console; an old NTSC TV may not be able to show that |
 | Saves on flash chips | rare |
 | Fills of colour or scroll memory by the video chip: they write the word that started them, where a Genesis takes an older one | 3 of 947 game files in their first 10 seconds |

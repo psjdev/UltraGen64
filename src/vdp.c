@@ -314,10 +314,12 @@ static __attribute__((noinline)) u32 dma_steps(const u8 *p, u32 run, u32 inc) {
     if (a < sat_base + 640 && a + all > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
     V->addr += run * inc; return run;
 }
+// for mid.c: a copy or fill of len bytes begins at t
+static __attribute__((noinline, section(".text.asks"))) void at_pace(u32 t, u32 len, u32 inc) { mid_t = t + 1; mid_from = V->addr; if (in_display && len && R(15) == inc) mid_run(t, mid_from, len, R(1) & 0x40 ? H40 ? 18 : 16 : H40 ? 204 : 166); }
 static void dma_68k(void) {
     u32 len = R(19) | R(20) << 8, src = (R(21) | R(22) << 8 | (R(23) & 0x7f) << 16) << 1, inc = R(15); if (!len) len = 0x10000;
     u32 n = len, tgt = V->code & 15; const u8 *p = 0;
-    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took); mid_t = t0 + 1; mid_from = V->addr;
+    u32 t0 = now_mclk(), took = dma_time(tgt == 1 ? len * 2 : len, 0); z80_sync(t0); md.dma_until = t0 + took; cpu68k.cycles -= TO_68K(took); at_pace(t0, tgt == 1 ? len * 2 : 0, 2);
     if (md.sram_light && src >> 19 == md.sram_start >> 19) sram_settle();
     // the source counter wraps in 128 KB
     while (n) {
@@ -343,6 +345,7 @@ static int fills(u32 at, u32 n, u32 len, u32 inc) { u32 a = V->addr, e = a + len
 static void dma_fill(u32 v) {
     u32 len = R(19) | R(20) << 8, inc = R(15); if (!len) len = 0x10000;
     V->fill = 0; V->dma_end = now_mclk() + dma_time(len, 1);
+    if (in_display && (V->code & 15) == 1 && inc == 1) at_pace(now_mclk(), len, 1);
     data_w(v);
     if ((V->code & 15) == 1) {
         u8 b = v >> 8; before_change(S_HS); if (in_display && fills(sat_base, 640, len, inc)) sprites_before(); TOUCH();
@@ -354,7 +357,7 @@ static void dma_fill(u32 v) {
         }
         for (u32 i = 0; i < len; i++) { DIRTY(V->addr); vram[V->addr ^ 1] = b; if ((u32)(V->addr - sat_base) < 640) sat_write(V->addr & 0xfffe); V->addr += inc; }
     } else for (u32 i = 0; i < len; i++) data_w(v);
-    R(19) = R(20) = 0;
+    mid_t = 0; R(19) = R(20) = 0;
 }
 static void dma_copy(void) {
     u32 len = R(19) | R(20) << 8, src = R(21) | R(22) << 8, inc = R(15); if (!len) len = 0x10000;
