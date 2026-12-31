@@ -5,17 +5,17 @@ description: Known problems, missing features, and features that have had little
 
 # Known issues
 
-This page lists what is known to be broken or missing in version 0.2.7, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
+This page lists what is known to be broken or missing in version 0.2.8, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
 
 ## Problems
 
 | Problem | Where it was seen |
 |---|---|
-| Dropped frames, mostly together with audio dropouts | 39 of the 106 game files that were tested with 0.2.7 for 33 seconds each in ares. 5 of them dropped 1% of their frames or more |
+| Dropped frames, mostly together with audio dropouts | 39 of the 108 game files that were tested with 0.2.8 for 33 seconds each in ares. 4 of them dropped 1% of their frames or more |
 | Crackling audio and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. The causes that were found were fixed in 0.2.4, but the games haven't been tested there again |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is unknown |
 
-Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. The only game played from power-on to the end so far is Sonic the Hedgehog, with 0.2.6 in ares.
+Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. Three games have been played from power-on to the end in ares, with 0.2.7: Sonic the Hedgehog, Sonic the Hedgehog 2 and Dr. Robotnik's Mean Bean Machine.
 
 ## Missing features
 
@@ -35,7 +35,7 @@ UltraGen64 passes every check in the [GENBENCH60 self-check](test-tools.md#self-
 
 - **Games larger than 4 MB** have only been tested with a 5 MB cartridge image made for this project (`tests/banks.py`), because no real game of that size was available. 5 MB is the maximum.
 - **EEPROM saves:** 14 games wrote the same data as in Genesis Plus GX, apart from 4 bytes in one of them, which are random numbers that depend on when a button is pressed. The N64 build wrote the same data in 5 of these games, one for each type of wiring, and 4 of them were seen to load the save again in ares.
-- **Three and four player adapters:** after version 0.2.7, UltraGen64 recognizes which adapter a game supports by the way it looks for one, and no longer by the header. This was tested on a PC with 151 game files. The adapters themselves were compared with Genesis Plus GX on a PC, and three games were tried on the N64 build in ares. Nobody has played with four real controllers yet.
+- **Three and four player adapters:** since version 0.2.8, UltraGen64 recognizes which adapter a game supports by the way it looks for one, and no longer by the header. This was tested on a PC with 151 game files. The adapters themselves were compared with Genesis Plus GX on a PC, and three games were tried on the N64 build in ares. Nobody has played with four real controllers yet.
 - **Virtua Racing** plays as in Genesis Plus GX. Its cartridge contains an extra processor, the SVP, which is emulated in `src/svp.c`. The logo, menus and rankings run at full speed on the N64, but the busiest races only reach about two thirds of it. The cycle counts for each instruction follow measurements from a real cartridge. Time spent waiting for the cartridge's memory is not counted.
 
 ## Not planned for now
