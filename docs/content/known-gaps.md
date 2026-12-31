@@ -21,7 +21,7 @@ Version 0.2.5 fixed several freezes. Most games have only been tested for a few 
 
 | Missing | What it affects |
 |---|---|
-| Changes in the middle of a line | when a game changes a colour or register partway through a line, the change shows from the next line on |
+| Changes in the middle of a line | when a game changes a colour or register partway through a line, UltraGen64 changes the whole line or starts with the next one, whichever is closer. In 947 game files, 900 frames each, about 20 show this in more than 20 frames. It affects one or two lines of a frame, mostly fewer than 200 pixels |
 | Tiles rewritten at several points during one frame: the frame is split only once, so a few tiles near these lines change too early or too late | a few games, mostly some dozen pixels |
 | European games on old NTSC TVs | these games run at their original 50 frames per second on every console, and an old NTSC TV may not be able to display that |
 | Saves on flash chips | homebrew only: none of the 947 game files used for testing writes to a flash chip in its first 30 seconds |
