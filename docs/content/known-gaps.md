@@ -24,7 +24,7 @@ Version 0.2.5 fixed several freezes. Most games have only been tested for a few 
 | Changes in the middle of a line | when a game changes a colour or register partway through a line, the change shows from the next line on |
 | Tiles rewritten at several points during one frame: the frame is split only once, so a few tiles near these lines change too early or too late | a few games, mostly some dozen pixels |
 | European games on old NTSC TVs | these games run at their original 50 frames per second on every console, and an old NTSC TV may not be able to display that |
-| Saves on flash chips | very few games |
+| Saves on flash chips | homebrew only: none of the 947 game files used for testing writes to a flash chip in its first 30 seconds |
 | Colour or scroll memory filled by the video chip: the value that started the fill is written, where a Genesis takes an older one | 3 of 947 game files in their first 10 seconds |
 | Sprite collision and overflow flags, when read in an unusual way | a few games, and test 3 of GENBENCH60 |
 | Address error exceptions in recompiled code when the odd address comes from a register (fixed addresses are detected) | programs with bugs, and some copy protection |
@@ -34,8 +34,8 @@ UltraGen64 passes every check in the [GENBENCH60 self-check](test-tools.md#self-
 ## Features with little testing
 
 - **Games larger than 4 MB** have only been tested with a 5 MB cartridge image made for this project (`tests/banks.py`), because no real game of that size was available. 5 MB is the maximum.
-- **EEPROM saves:** 14 games wrote the same data as in Genesis Plus GX, apart from 4 bytes in one of them. The N64 build wrote the same data in 5 of these games, one for each type of wiring, and 4 of them were seen to load the save again in ares.
-- **Three and four player adapters** were compared with Genesis Plus GX on a PC, and two games were tried on the N64 build in ares. Nobody has played with four real controllers yet.
+- **EEPROM saves:** 14 games wrote the same data as in Genesis Plus GX, apart from 4 bytes in one of them, which are random numbers that depend on when a button is pressed. The N64 build wrote the same data in 5 of these games, one for each type of wiring, and 4 of them were seen to load the save again in ares.
+- **Three and four player adapters:** after version 0.2.7, UltraGen64 recognizes which adapter a game supports by the way it looks for one, and no longer by the header. This was tested on a PC with 151 game files. The adapters themselves were compared with Genesis Plus GX on a PC, and three games were tried on the N64 build in ares. Nobody has played with four real controllers yet.
 - **Virtua Racing** plays as in Genesis Plus GX. Its cartridge contains an extra processor, the SVP, which is emulated in `src/svp.c`. The logo, menus and rankings run at full speed on the N64, but the busiest races only reach about two thirds of it. The cycle counts for each instruction follow measurements from a real cartridge. Time spent waiting for the cartridge's memory is not counted.
 
 ## Not planned for now
