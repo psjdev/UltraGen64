@@ -154,14 +154,14 @@ static int paid;
 // the byte that was written has a mark. Where one of those is sprung is looked up here, by address. A place that has met something
 // else goes by way of a piece of code of its own from then on (zc_trap()).
 #define MAXSITES 6000
-typedef struct { u32 *at; s16 cyc; u16 pc, d; u8 r, kind, a, s; } site_t; static site_t sites[MAXSITES]; static int nsites, nfar;
+typedef struct { u32 *at; s16 cyc; u16 pc, d; u8 r, kind, a, s; } site_t; static site_t sites[MAXSITES]; static int nsites;
 enum { S_RD, S_RD16, S_POP, S_WR, S_WR16, S_SMC };
 #define FAR_WORDS 14
 int z_keep_r;           // the refresh counter is kept up: only for programs that read it
 static int waits_for;   // for the cartridge's bus, at the most
 static void defer(int kind, int pc, int cy, int r) { later[nlater].at = cp; later[nlater].kind = kind; later[nlater].pc = pc; later[nlater].cyc = cy; later[nlater].r = r; nlater++; }
 static void site(int kind, int a, int r) {
-    site_t *q = &sites[nsites++]; q->at = cp; q->kind = kind; q->a = a; q->s = r; q->cyc = kind == S_SMC ? paid - after : paid - before; q->pc = next_pc; q->d = 0; q->r = count; if (kind != S_SMC) nfar++, waits_for += kind == S_RD || kind == S_WR ? 3 : 6;
+    site_t *q = &sites[nsites++]; q->at = cp; q->kind = kind; q->a = a; q->s = r; q->cyc = kind == S_SMC ? paid - after : paid - before; q->pc = next_pc; q->d = 0; q->r = count; if (kind != S_SMC) waits_for += kind == S_RD || kind == S_WR ? 3 : 6;
 }
 #define TGEIU(s, i) w(1u << 26 | (s) << 21 | 9 << 16 | (i))
 #define TNEZ(s) w((s) << 21 | 0x36)
@@ -434,7 +434,7 @@ static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); i
 void z80_flush(void) {
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
     if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
-    cp = base; far_cp = end; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = nfar = 0;
+    cp = base; far_cp = end; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = 0;
     for (int i = 0; i < 0x1fff; i++) if (z80_ram[i] == 0xed && (z80_ram[i + 1] & 0xef) == 0x4f) z_keep_r = 1;
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
@@ -479,7 +479,7 @@ void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_
 static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
-    if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 1000 + nfar * FAR_WORDS || nsites > MAXSITES - LONGEST * 4) z80_flush();
+    if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) z80_flush();
     int n = 0; u32 p = pc; total = 0;
     while (n < LONGEST) {
         zi_t *i = &t[n]; look(p, i); if (p + i->len > 0x2000) break;
@@ -592,7 +592,7 @@ site_t *zc_trap(u32 *at) {
     site_t *q = &sites[lo]; assertf(nsites && q->at == at, "z80: trap at %p %08lx, %d places", at, *at, nsites);
     if (q->kind == S_SMC) { z_trap_regs[A0] = q->a ? z_trap_regs[q->a] : q->d; return q; }
     // this place gets at other things too: by way of here from now on. (The word behind the trap is in the jump's slot and does no harm.)
-    int wide = q->kind != S_RD && q->kind != S_WR; u32 *save = cp, *to = cp = far_cp, *over = at + (q->kind == S_RD ? 3 : q->kind == S_WR ? 5 : q->kind == S_WR16 ? q->d ? 9 : 5 : 6);
+    int wide = q->kind != S_RD && q->kind != S_WR; u32 *save = cp, *to = far_cp; int full = far_end - to < 2 * FAR_WORDS; if (full) to = far_end - FAR_WORDS; cp = to; u32 *over = at + (q->kind == S_RD ? 3 : q->kind == S_WR ? 5 : q->kind == S_WR16 ? q->d ? 9 : 5 : 6);
     if (q->a == SP) andi(SP, SP, 0xffff); andi(A0, q->a, 0xffff);
     if (q->kind >= S_WR) {
         move(A1, q->s); jal(wide ? z_wr16 : z_wr); li(A2, q->cyc); jmp(over); nop(); jmp(at + 2); addu(AT, BASE, A0);     // (the RAM, or its mirror: z_wr comes back two further on)
@@ -600,7 +600,8 @@ site_t *zc_trap(u32 *at) {
         sltiu(AT, A0, wide ? 0x1fff : 0x2000); u32 *b = cp; w(BEQ(AT, ZR)); addu(AT, BASE, A0); jmp(at + 2); nop(); patch(b, cp);
         jal(wide ? z_rd16 : z_rd); li(A2, q->cyc); if (q->kind == S_POP) { move(q->s, V0); addiu(SP, SP, 2); jmp(over + 1); andi(SP, SP, 0xffff); } else { jmp(over); move(q->s, V0); if (q->s == V0) nop(); }
     }
-    assertf(cp - to <= FAR_WORDS, "z80: far"); flush_icache(to, (u8 *)cp - (u8 *)to); far_cp = cp; cp = save; *at = 3u << 26 | ((u32)to >> 2 & 0x3ffffff); flush_icache(at, 4); return 0;
+    assertf(cp - to <= FAR_WORDS, "z80: far"); flush_icache(to, (u8 *)cp - (u8 *)to); if (full) { cp = save; z_trap_regs[31] = (u32)to; return 0; }      // (only this time: no room to keep it)
+    far_cp = cp; cp = save; *at = 3u << 26 | ((u32)to >> 2 & 0x3ffffff); flush_icache(at, 4); return 0;
 }
 _Static_assert(__builtin_offsetof(site_t, cyc) == 4 && __builtin_offsetof(site_t, pc) == 6 && __builtin_offsetof(site_t, r) == 10, "z_trap in z80_entry.S has these");
 // marked bytes from a on were written, one or two
