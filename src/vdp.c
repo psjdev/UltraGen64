@@ -324,6 +324,7 @@ static void dma_68k(void) {
         u32 run = (0x20000 - (src & 0x1ffff)) >> 1; if (run > n) run = n;
         if (src >= 0xe00000) { u32 o = src & 0xffff; p = md.ram + o; if (run > (0x10000 - o) >> 1) run = (0x10000 - o) >> 1; }
         else if (src < 0x400000 && md.win[src >> 19]) { u32 o = src & 0x7ffff; p = md.win[src >> 19] + o; if (run > (0x80000 - o) >> 1) run = (0x80000 - o) >> 1; }
+        else if (own_ram && src >> 19 == 6 && src & 0x1ffff) p = own_ram + (src & 0x1ffff) - 2;       // it gets the word before, see own_dma()
         else p = 0;
         if (p && tgt == 1 && inc == 2 && !(V->addr & 1)) {
             u32 a = V->addr; if (run > (0x10000 - a) >> 1) run = (0x10000 - a) >> 1;

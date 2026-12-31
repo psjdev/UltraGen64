@@ -2235,6 +2235,10 @@ static void tlb_set(int i, u32 mask, u32 hi, u32 lo0, u32 lo1) {
 }
 #define LO(p, w) ((u32)(p) >> 6 | 3 << 3 | (w) << 2 | 2 | 1)
 // a piece of the cartridge shows something else from now on; 0: accesses go to bus_r8 and the like
+// a cartridge's own memory (svp.c): 48 KB from 300000 on for the 68000 to read and write as its RAM. What lies behind is asked for by calls.
+static __attribute__((noinline, section(".text.asks"))) void own_window(void) {
+    u32 p = PhysicalAddr(own_ram); tlb_set(8, 0x6000, 0x300000, LO(p, 1), LO(p + 0x4000, 1)); tlb_set(10, 0x6000, 0x308000, LO(p + 0x8000, 1), 1);
+}
 void jit_window(int w, const void *at) {
     if (win_blocks[w] && at != win[w]) jit_want_flush |= 2, changed |= 1 << w;
     for (int k = 0; k < TURNS + 2; k++) turn[k].w.len = 0;
@@ -2242,6 +2246,7 @@ void jit_window(int w, const void *at) {
     u32 p = at ? PhysicalAddr(at) : 0; disable_interrupts();
     tlb_set(2 + w, 0x7e000, w * 0x80000, at ? LO(p, 0) : 1, at ? LO(p + 0x40000, 0) : 1);
     for (int i = 10; i < 32; i++) tlb_set(i, 0, 0x80000000 + i * 0x2000, 1, 1);
+    if (own_ram) own_window();
     C0_WRITE_PAGEMASK(0); enable_interrupts();
 }
 // accesses to the piece go to bus_r8 and the like for a while, but its code stays: battery memory lies in front of a part of it (sram_show)

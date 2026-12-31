@@ -3,6 +3,7 @@
 // there to the video chip. Written from the published descriptions of the chip and from what the game's own program does.
 #include <string.h>
 #include <stdlib.h>
+#include <malloc.h>
 #include "svp.h"
 
 u8 *own_ram;                    // the 128 KB, big endian
@@ -43,10 +44,13 @@ int svp_waits(u32 to) {
     return same;
 }
 static u32 svp_peek(u32 a) { u32 o = a < 0x300000 ? ~0u : own_at(a); return o == ~0u ? 0xff : own_ram[o]; }
-u32 own_r8(u32 a) { svp_catch(LEAST); return svp_peek(a); }
+// Up to 30c000 the 68000 has it as plain memory (own_window() in jit.c). Behind, where the two talk to each other, the SVP catches up first.
+#define TALK 0x30c000
+u32 own_r8(u32 a) { if (a >= TALK) svp_catch(LEAST); return svp_peek(a); }
 void own_w(u32 a, u32 v, int n) {
     if (a < 0x300000 || a >= 0x380000) return;
-    svp_catch(LEAST); a &= 0x1ffff; if (n == 1) own_ram[a] = v; else own_ram[a & ~1] = v >> 8, own_ram[a | 1] = v;
+    if (a >= TALK) svp_catch(LEAST);
+    a &= 0x1ffff; if (n == 1) own_ram[a] = v; else own_ram[a & ~1] = v >> 8, own_ram[a | 1] = v;
 }
 // a copy to the video chip asks faster than this memory answers: it gets the word before
 u32 own_dma(u32 a) { if (!own_ram) return 0xffff; a -= 2; return svp_peek(a) << 8 | svp_peek(a + 1); }
@@ -206,7 +210,8 @@ void own_frame(void) { svp_run(LINES * MCLK_LINE, 0); S.t -= LINES * MCLK_LINE; 
 void own_reset(void) { memset(own_ram, 0, 0x20000); u16 *f = S.fast; memset(&S, 0, sizeof S); S.fast = f; S.key = ~0u; S.fresh = 1; S.pc = md.rom[0x1ce] << 8 | md.rom[0x1cf]; }
 // Its memory, asked for before the translator of the 68000's code takes what is left
 void own_memory(const u8 *rom) {
-    if (own_ram || rom[0x1c8] != 'S' || rom[0x1c9] != 'V' || !(own_ram = calloc(1, 0x20000 + 0x800))) return;
+    if (own_ram || rom[0x1c8] != 'S' || rom[0x1c9] != 'V' || !(own_ram = memalign(0x4000, 0x20000 + 0x800))) return;
+    memset(own_ram, 0, 0x20800);
     S.fast = (u16 *)(own_ram + 0x20000);
 #ifdef N64
     jit = svpjit_init();
