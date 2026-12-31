@@ -2474,9 +2474,9 @@ void jit_init(u32 bytes) {
     for (int i = 0; i < 3; i++) {
         int pg = jit_paged(); u32 *s = (u32 *)(i < 2 ? pg ? jit_vec_page : jit_vec_tlb : pg ? jit_vec_gen_page : jit_vec_gen);
         u32 len = i < 2 ? pg ? jit_vec_page_end - jit_vec_page : jit_vec_tlb_end - jit_vec_tlb : pg ? jit_vec_gen_page_end - jit_vec_gen_page : jit_vec_gen_end - jit_vec_gen;
-        assertf(len <= 128, "vector too long"); u32 *d = v[i];
+        assertf(len <= (i < 2 ? 128 : 256), "vector too long"); u32 *d = v[i];
         for (u32 k = 0; k < len / 4; k++) d[k] = s[k];
-        flush_icache(d, 128);
+        flush_icache(d, 256);
     }
     enable_interrupts();
 }

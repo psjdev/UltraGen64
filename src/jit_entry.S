@@ -1193,9 +1193,21 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
     xori k1, k1, 0x8000
     beqz k1, 3f
     andi k0, k0, 0x7c
-    beqz k0, 2f             # an interrupt
-    xori k1, k0, 13 << 2
-    beqz k1, 4f
+    xori k1, k0, 13 << 2        # a stretch hasn't enough clocks left (its first instruction, see HEAD in jit.c): on at the code
+    bnez k1, 5f                 # that the word in front of it names. That happens hundreds of times a picture in some games
+    mfc0 k1, C0_EPC
+    lw AT, -4(k1)
+    lui k0, %hi(__bss_end)
+    sltu k0, k1, k0             # a division by zero in C?
+    bnez k0, 4f
+    andi k0, AT, 1
+    bnez k0, 4f
+    mtc0 AT, C0_EPC
+    bgez AT, 4f
+    nop
+    nop
+    eret
+5:  beqz k0, 2f             # an interrupt
     xori k1, k0, 12 << 2
     sltiu k1, k1, 1
     addiu k0, k0, -4
@@ -1212,31 +1224,15 @@ jit_vec_gen:                # (12: the adds of look_at() in jit.c)
 3:  j jit_sampler
     nop
 4:  j jit_trap
-    nop
+    move k0, k1
 jit_vec_gen_end:
-# A stretch hasn't enough clocks left (its first instruction, see jit_heads in jit.c), or a division by zero in C
+# k0: where a stretch hasn't enough clocks left, and nothing is linked yet, or a division by zero in C
     .globl jit_trap
 jit_trap:
-    mfc0 k0, C0_EPC
-    lui k1, %hi(jit_code_lo)
-    lw k1, %lo(jit_code_lo)(k1)
-    lui AT, %hi(jit_code_hi)
+    lui k1, %hi(__bss_end)
     sltu k1, k0, k1
     bnez k1, 3f
-    lw AT, %lo(jit_code_hi)(AT)
-    sltu k1, k0, AT
-    beqz k1, 3f
-    lw AT, -4(k0)               # (jit.c, HEAD)
-    bgez AT, 1f
-    andi k1, AT, 1
-    bnez k1, 1f
-    nop
-    mtc0 AT, C0_EPC
-    nop
-    nop
-    nop
-    eret
-1:  move ra, k0
+    move ra, k0
     lui k1, %hi(jit_short)
     addiu k1, k1, %lo(jit_short)
     mtc0 k1, C0_EPC
@@ -1330,12 +1326,24 @@ jit_vec_gen_page:
     xori k1, k1, 0x8000
     beqz k1, 4f
     andi k0, k0, 0x7c
-    beqz k0, 2f             # an interrupt
+    xori k1, k0, 13 << 2        # (as in jit_vec_gen)
+    bnez k1, 7f                
+    mfc0 k1, C0_EPC
+    lw AT, -4(k1)
+    lui k0, %hi(__bss_end)
+    sltu k0, k1, k0
+    bnez k0, 5f
+    andi k0, AT, 1
+    bnez k0, 5f
+    mtc0 AT, C0_EPC
+    bgez AT, 5f
+    nop
+    nop
+    eret
+7:  beqz k0, 2f             # an interrupt
     addiu k0, k0, -48
     beqz k0, 3f
-    addiu k0, k0, -4
-    beqz k0, 5f
-    addiu k0, k0, 48
+    addiu k0, k0, 44
     sltiu k0, k0, 20
     beqz k0, 1f
     nop
@@ -1350,7 +1358,7 @@ jit_vec_gen_page:
 4:  j jit_sampler
     nop
 5:  j jit_trap
-    nop
+    move k0, k1
 jit_vec_gen_page_end:
 jit_page_fault:
     mfc0 k0, C0_BADVADDR
