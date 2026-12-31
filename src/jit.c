@@ -316,9 +316,10 @@ static addr_t mk_abs(u32 a, int tmp) {
     return r;
 }
 static void load(int rd, addr_t *a, int sz);
+static int top_is_0(int d, int sz);
 static void index_reg(int base, u32 ext, int tmp) {     // tmp = base + Xn (word or long)
     int x = XR(ext >> 12);
-    if (ext & 0x800) addu(tmp, base, x);
+    if (ext & 0x800 || top_is_0(x, 0)) addu(tmp, base, x);
     else { sll(tmp, x, 16); sra(tmp, tmp, 16); addu(tmp, base, tmp); }
 }
 static int vary_now;        // the operand's words are read as the code runs: the game changes them
@@ -387,9 +388,12 @@ static addr_t ea_addr1(int ea, int sz, int tmp) {
         case 1: a = code32(xpc); xpc += 4; return mk_abs(a, tmp);
         case 2: a = xpc + (s16)code16(xpc); xpc += 2; return mk_abs(a, tmp);
         default: a = xpc; x = code16(xpc); xpc += 2;
-            li(tmp, a + (s8)x);
-            { int xr = XR(x >> 12); if (x & 0x800) addu(tmp, tmp, xr); else { sll(RA, xr, 16); sra(RA, RA, 16); addu(tmp, tmp, RA); } }
-            r.base = tmp; return r;
+            a += (s8)x; int xr = XR(x >> 12); r.base = tmp;
+            if (x & 0x800 || (s16)a > 32000) { li(tmp, a); if (x & 0x800) addu(tmp, tmp, xr); else { sll(RA, xr, 16); sra(RA, RA, 16); addu(tmp, tmp, RA); } return r; }
+            r.off = (s16)a; a = (a - r.off) >> 16;
+            if (top_is_0(xr, 0)) { if (a) { lui(tmp, a); addu(tmp, tmp, xr); } else r.base = xr; }
+            else if (!a) { sll(tmp, xr, 16); sra(tmp, tmp, 16); } else { lui(tmp, a); sll(RA, xr, 16); sra(RA, RA, 16); addu(tmp, tmp, RA); }
+            return r;
         }
     } }
 }
@@ -531,7 +535,8 @@ static void to_dreg(int dn, int r, int sz) {            // the low part of r int
 
 // ---- flags ----
 static int is_logic;        // V and C are known to be 0
-static int fused, fa, fb;   // a compare whose operands are still in registers
+static int fused, fa, fb, fk;   // a compare whose operands are still in registers; 2: the second one is the number fk (and in no register)
+static int both_sext;           // for do_sub(): both operands' upper bits are copies of their highest one
 static void set_nz(int r, int sz, int ext, int need) {
     if (!(need & (fN | fZ))) return;
     int t = need & fZ ? FZ : FN;
@@ -558,7 +563,7 @@ static void do_add(int d, int a, int b, int sz, int need) {
 static void do_sub(int d, int a, int b, int sz, int need) {
     if (need & (fC | fX)) {
         int t = need & fC ? FC : FX;
-        if (sz == 2) sltu(t, a, b); else { sll(AT, a, SHL[sz]); sll(t, b, SHL[sz]); sltu(t, AT, t); }
+        if (sz == 2 || both_sext) sltu(t, a, b); else if (a == ZR) { sll(t, b, SHL[sz]); sltu(t, ZR, t); } else { sll(AT, a, SHL[sz]); sll(t, b, SHL[sz]); sltu(t, AT, t); }
         if ((need & (fC | fX)) == (fC | fX)) or_(FX, FC, ZR);
     }
     if (need & (fV | fN | fZ) || d != AT) subu(d, a, b);
@@ -575,6 +580,12 @@ static int moves_behind(u32 x, u32 before, u32 branch) {     // may the word x g
 static u32 cond(int cc) {
     if (fused) {
         int a = fa, b = fb;
+        if (fused == 2) switch (cc) {       // (a > n: not a < n + 1)
+        case 2: sltiu(AT, a, fk + 1); return BEQ(AT, ZR);  case 3: sltiu(AT, a, fk + 1); return BNE(AT, ZR);
+        case 4: sltiu(AT, a, fk); return BEQ(AT, ZR);      case 5: sltiu(AT, a, fk); return BNE(AT, ZR);
+        case 12: slti(AT, a, fk); return BEQ(AT, ZR);      case 13: slti(AT, a, fk); return BNE(AT, ZR);
+        case 14: slti(AT, a, fk + 1); return BEQ(AT, ZR);  case 15: slti(AT, a, fk + 1); return BNE(AT, ZR);
+        }
         switch (cc) {
         case 2: sltu(AT, b, a); return BNE(AT, ZR);  case 3: sltu(AT, b, a); return BEQ(AT, ZR);
         case 4: sltu(AT, a, b); return BEQ(AT, ZR);  case 5: sltu(AT, a, b); return BNE(AT, ZR);
@@ -632,7 +643,7 @@ static void emit_exit(u32 pc, int cyc) {
     if (pc == block_pc) { jmp(block_code); addiu(CYC, CYC, -cyc); }     // (never the one-instruction kind)
     else { way(pc); jal(jit_link); addiu(CYC, CYC, -cyc); later(pc); }
 }
-static void exit_jump(int cyc) { addiu(CYC, CYC, -cyc); fence(); jmp(jit_jump); nop(); }   // target in AT
+static void exit_jump(int cyc) { fence(); jmp(jit_jump); addiu(CYC, CYC, -cyc); }   // target in AT
 static void push_const(u32 v) { later(v); addiu(AR(7), AR(7), -4); li(AT, v); IT(SWL, AT, AR(7), 0); IT(SWR, AT, AR(7), 3); }
 
 static void step_interp(u32 pc) { li(AT, pc); fence(); clock_on(); jal(jit_interp); IT(SW, AT, SP_, CTX_PC); }
@@ -791,12 +802,18 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         }
         {   // immediate to operand
             u32 im; if (sz == 2) { im = code32(xpc); xpc += 4; } else { im = code16(xpc); xpc += 2; im = sz ? (u32)(s16)im : (u32)(s8)im; }
-            if (m == 0) { if (sz == 2) d = DR(n); else if (rx == 6) { sext(V0, DR(n), sz); d = V0; } else d = DR(n); a.post = -1; }
+            int cc = rx == 6 && FUSABLE ? next->op >> 8 & 15 : 0;
+            if (m == 0) {
+                d = DR(n); a.post = -1;
+                if (sz < 2 && cc && cc < 8 && !need) { if (!top_is_0(d, sz)) andi(V0, d, sz ? 0xffff : 0xff), d = V0; im &= sz ? 0xffff : 0xff; }       // (equal or not, or without a sign)
+                else if (sz < 2 && rx == 6) { sext(V0, d, sz); d = V0; }
+            }
             else { a = ea_addr(ea, sz, A0); load(V0, &a, sz); d = V0; }
             if (rx == 6) {
-                post(&a); v = im ? V1 : ZR; if (im) li(V1, im);
-                if (need) do_sub(AT, d, v, sz, need);
-                if (FUSABLE) { fused = 1; fa = d; fb = v; }
+                post(&a); v = im ? V1 : ZR; int as_is = cc && !need && im && cc != 6 && cc != 7 && (s32)im >= -32768 && (s32)im < 32767 && im != ~0u;
+                if (im && !as_is) li(V1, im);
+                if (need) both_sext = sz < 2, do_sub(AT, d, v, sz, need), both_sext = 0;
+                if (cc) { fused = 1 + as_is; fa = d; fb = v; fk = im; }
                 return;
             }
             int small = (rx == 0 || rx == 1 || rx == 5) && (im & 0xffff) == im;     // logical immediates are not extended
@@ -995,14 +1012,19 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
         if ((op & 0x138) == 0x108) {            // CMPM
             a = ea_addr(3 << 3 | n, sz, 0); load(V1, &a, sz); post(&a);
             a = ea_addr(3 << 3 | rx, sz, 0); load(V0, &a, sz); post(&a);
-            if (need) do_sub(AT, V0, V1, sz, need);
+            if (need) both_sext = sz < 2, do_sub(AT, V0, V1, sz, need), both_sext = 0;
             if (FUSABLE) { fused = 1; fa = V0; fb = V1; }
             return;
         }
         if (!(op & 0x100)) {
             int fz = FUSABLE; v = value(ea, sz, V1, !fz); d = DR(rx);
-            if (sz < 2 && fz) { sext(V0, d, sz); d = V0; }
+            if (sz < 2 && fz) {
+                if (m == 0 && !need && (next->op >> 8 & 15) < 8) { cp -= 2; andi(V1, DR(n), sz ? 0xffff : 0xff); v = V1; andi(V0, d, sz ? 0xffff : 0xff); }
+                else sext(V0, d, sz);
+                d = V0; both_sext = 1;
+            }
             if (need) do_sub(AT, d, v, sz, need);
+            both_sext = 0;
             if (fz) { fused = 1; fa = d; fb = v; }
             return;
         }
@@ -1579,7 +1601,7 @@ static block_t *compile(u32 pc) {
             if (!fused) for (int q = 0; q < nexits; q++) if (exits[q].pc == i->pc && cyc >= exits[q].cyc && exits[q].at) { u32 *e = exits[q].at; exits[q].at = 0; *e += *e >> 26 == 1 ? 2 << 16 : 16u << 26; e[1] = 9u << 26 | CYC << 21 | CYC << 16 | (cyc - exits[q].cyc); patch(e, cp); marks[-(b->mark + exits[q].nth)] |= (k - exits[q].nth) << 21; }
         }
         nth_ins = k; tops = !single; const u32 *ins_at = cp;
-        xpc = i->pc + 2; cyc_b = cyc; int mid = fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
+        xpc = i->pc + 2; cyc_b = cyc; int mid = !!fused; if (is_logic) for (int q = k; q < n && !mid; q++) if (t[q].uses) mid = 1; else if (t[q].sets) break;
         marks[-nmarks] = (pend & 0x7f ? 1u << 31 : 0) | (!i->dyn && (i->kind == K_NORMAL || (i->kind == K_COND && op >> 12 == 6))) << 20 | i->len / 2 << 16 | mid << 15 | (k && !single ? t[k - 1].cyc << 7 : 0) | (cp - at); assertf(k == 0 || (cp - at < 256 && !(t[k - 1].cyc & 1)), "mark %d %d", cp - at, t[k - 1].cyc); at = cp; nmarks++; cyc += i->cyc;
         if (single && jit_wary) pend &= 0x80; look_at(pend, 0, i->pc); seen |= pend; pend = 0;
         if (i->kind == K_NORMAL) {
