@@ -9,7 +9,7 @@ static ym3438_t chip; static int rnd_i; static char desc[64][200]; static u32 se
 static int nl[200000],nr[200000],nn; static s16 mine[400000]; static int nm;
 static void clk(int samples){while(samples--){int l=0,r=0;for(int i=0;i<24;i++){Bit16s b[2];OPN2_Clock(&chip,b);l+=b[0];r+=b[1];}nl[nn]=l;nr[nn++]=r;}}
 static int alg[64],beg[64]; static u32 t; // samples in frame
-static void adv(int s){ clk(s); t+=s; while(t>=889){ int n=snd_frame_end(); fmref_run(mine+2*nm,n); nm+=n; snd_frame_next(n); t-=n; } }
+static void adv(int s){ clk(s); t+=s; while(t>=889){ int n=snd_frame_end(); snd_expand(n); fmref_run(mine+2*nm,n); nm+=n; snd_frame_next(n); t-=n; } }
 static void w(int port,int r,int v){ if(!port&&(r&3)==0&&getenv("ONLY")&&(r>=0xa0||(r>=0x30&&(r>>2&3)==atoi(getenv("ONLY"))))) sprintf(desc[rnd_i]+strlen(desc[rnd_i]),"%02x:%02x ",r,v); OPN2_Write(&chip,port*2,r); clk(1); OPN2_Write(&chip,port*2+1,v); clk(1); t+=2; u32 m=t*1008>896039?896039:t*1008; fm_write(m,port*2,r); fm_write(m,port*2+1,v); adv(0);}
 int main(int c,char**v){ int feat=atoi(v[1]); seed=atoi(v[2])*7919+1; OPN2_SetChipType(ym3438_mode_ym2612); OPN2_Reset(&chip); {Bit16s b[2]; for(int i=atoi(getenv("OFF")?getenv("OFF"):"0");i--;)OPN2_Clock(&chip,b);} md.lines=262; snd_reset(); fmref_reset();
   for(int i=0;i<6;i++) w(i/3,0xb4+i%3,0xc0);

@@ -31,7 +31,7 @@ int main(void) {
     u32 tot = 0;
     for (int i = 0; i < FRAMES; i++) {
         u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; tot += t;
-        int k = snd_frame_end(); fmref_run(snd, k); snd_frame_next(k);
+        int k = snd_frame_end(); snd_expand(k); fmref_run(snd, k); snd_frame_next(k);
 
         debugf("F %d %08lx %08lx %d\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000));
     }

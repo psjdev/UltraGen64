@@ -23,9 +23,9 @@ extern u8 z80_ram[0x2000] __attribute__((alias("z_mem")));
 #define SZT  0x2000
 #define SZPT 0x2100
 void *z_table[0x2000]; const u8 *z_bankp;
-extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_idle(void);
+extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_stop(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
-typedef struct { u16 lo, hi; u32 *code, *other; } zblock_t;     // other: where it goes if the first instruction is another now
+extern u32 *z_resume, z_resume_pc;       // see z_translate()
 #define MAXB 1500
 #define CODE_BYTES (192 * 1024)
 #define LONGEST 20
@@ -143,7 +143,7 @@ static int live_at(u32 pc, int depth) {
 
 // ---- emitting ----
 static struct { u32 *at, *back; u8 kind; u16 pc; s16 cyc, r; u8 a, val; } later[LONGEST * 9]; static int nlater; static u8 toomany[0x2000];
-enum { L_NEXT = 9, L_STEP = 10, L_RD = 0, L_RD16, L_WR, L_WR16, L_SMC, L_EXIT, L_JUMP };
+enum { L_NEXT = 9, L_STEP = 10, L_RD = 0, L_RD16, L_WR, L_WR16, L_SMC, L_EXIT, L_JUMP, L_STOP };
 static int total, before, after, count, next_pc;        // clocks of the stretch, and up to this instruction
 static void defer(int kind, int pc, int cy, int r) { later[nlater].at = cp; later[nlater].kind = kind; later[nlater].pc = pc; later[nlater].cyc = cy; later[nlater].r = r; nlater++; }
 static int hl;      // HL, IX or IY: what 4 and 5 are halves of
@@ -410,7 +410,7 @@ static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); i
 void z80_flush(void) {
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
     if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
-    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++;
+    cp = base; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0;
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
 // with, which then lies anywhere in the instruction cache. When nothing new has come up for a second, all is made again: only
@@ -426,7 +426,7 @@ static void forget(u32 pc) {           // all stretches from here: their old cod
     for (int i = 0; i < nblk; i++) if (blk[i].lo == pc) {
         u32 *save = cp; cp = blk[i].code; jmp(z_jump); li(V0, pc); cp = save; flush_icache(blk[i].code, 8); blk[i] = blk[--nblk]; i--;
     }
-    z_table[pc] = z_new;
+    z_table[pc] = z_new; z_resume = 0;
 }
 static void compare(u32 pc, int b, int kind, int to, int cy, int r) { IT(LBU, AT, BASE, pc + b); xori(AT, AT, rb(pc + b)); defer(kind, to, cy, r); w(BNE(AT, ZR)); nop(); }
 static void go(u32 pc) { li(V0, pc); jmp(z_jump); nop(); }
@@ -436,6 +436,10 @@ u32 z_t; void *z_translate2(u32 pc);
 void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_t += TICKS_READ() - t; return b; }
 #define z_translate z_translate2
 #endif
+// A turn of the Z80 ends anywhere. Where that often is inside the same stretch, the stretch gets an exact second version (twin),
+// which looks at the clocks before each instruction: the first one goes on there when they don't suffice for all of it, and the
+// next turn goes on in it where this one stopped (z_resume). A row of short turns so stays out of the interpreter.
+static u8 shorts[0x2000]; static int exact; int z_few = 8; u32 z_twins;
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
     if (nblk >= MAXB || end - cp < 4000) z80_flush();
@@ -463,7 +467,8 @@ void *z_translate(u32 pc) {
     // z80_entry.S runs in every round of a loop that asks the sound chip: no code goes where it lies in the instruction cache
     const u32 taken = 780; u32 into = ((u32)cp - (u32)z_enter) & 0x3fff;
     if (into < taken) cp += (taken - into + 3) / 4; else if (into > 0x4000 - 384) cp += (0x4000 - into + taken + 3) / 4;
-    u32 *start = cp; int idle = l->kind == K_COND || l->kind == K_END ? waits(t, n) : 0; nlater = 0;
+    u32 *start = cp, *sh = 0; if (exact) for (int k = 0; k < n; k++) if (t[k].check) return 0;
+    int idle = !exact && (l->kind == K_COND || l->kind == K_END) ? waits(t, n) : 0; nlater = 0;
     int first = total - (l->kind == K_STEPEND ? 0 : l->cyc);     // the last one has to start with clocks left
     u32 *last = 0, *miss = 0;
     if (t[0].check) {
@@ -471,10 +476,11 @@ void *z_translate(u32 pc) {
         if (have >= 6) { toomany[pc]++; forget(pc); last = 0; }
         for (int b = 0; b < 4; b++) if (t[0].check >> b & 1) compare(pc, b, L_NEXT, pc, 0, 0);
     }
-    slti(AT, CYC, first + 1); u32 *sh = cp; w(BNE(AT, ZR)); addiu(CYC, CYC, -total);
+    if (!exact) { slti(AT, CYC, first + 1); sh = cp; w(BNE(AT, ZR)); addiu(CYC, CYC, -total); }
     before = after = count = 0; int open = 1;
     for (int k = 0; k < n; k++) {
         zi_t *i = &t[k]; before = after; after += i->cyc; count += i->r; next_pc = i->pc + i->len; cur = i; hl = i->x; int op = i->op;
+        if (exact) { int c = i->kind == K_STEPEND ? 0 : i->cyc; total = after; defer(L_STOP, i->pc, c, count - i->r); w(BLEZ(CYC)); addiu(CYC, CYC, -c); }
         if (k) for (int b = 0; b < 4; b++) if (i->check >> b & 1) compare(i->pc, b, L_EXIT, i->pc, total - before, count - i->r);
         switch (i->kind) {
         case K_OP: one(i, need[k]); break;
@@ -508,7 +514,7 @@ void *z_translate(u32 pc) {
     if (open) { addiu(R, R, count); exit_to(p); }
     // what was put off. Waits for the cartridge's bus must not make the last one start too late
     int wait = 0; for (int k = 0; k < nlater; k++) wait += later[k].kind <= L_WR16 ? later[k].kind & 1 ? 6 : 3 : 0; for (int k = 0; k < n; k++) if (t[k].kind == K_STEP) wait += 6;
-    sh[-1] += wait; patch(sh, cp); addiu(CYC, CYC, total); jmp(z_short); li(V0, pc);
+    u32 *out = 0; if (!exact) { sh[-1] += wait; patch(sh, cp); addiu(CYC, CYC, total); out = cp; jmp(z_short); li(V0, pc); }
     for (int k = 0; k < nlater; k++) {
         typeof(later[0]) *x = &later[k]; patch(x->at, cp);
         switch (x->kind) {
@@ -518,6 +524,7 @@ void *z_translate(u32 pc) {
         case L_WR16: jal(z_wr16); li(A2, x->cyc); jmp(x->back); nop(); jmp(x->at + 2); addu(AT, BASE, A0); break;
         case L_SMC: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_smc); li(V0, x->pc); break;
         case L_NEXT: if (!miss) { miss = cp; jmp(z_new); li(V0, pc); } else { jmp(miss); nop(); } break;
+        case L_STOP: addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jal(z_stop); li(V0, x->pc); jmp(x->at); addiu(R, R, -x->r); break;       // (the next turn starts behind the jal)
         case L_STEP: if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r); jmp(z_stepend); li(V0, x->pc); break;
         case L_EXIT:
             if (x->cyc) addiu(CYC, CYC, x->cyc); addiu(R, R, x->r);
@@ -529,11 +536,16 @@ void *z_translate(u32 pc) {
     flush_icache(start, (u8 *)cp - (u8 *)start);
     for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[t[k].pc + b] < 3) z_mem.mark[t[k].pc + b] = 1;
     if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < 0x2000 && changed[p] < 3) z_mem.mark[p] = 1; p++; }
-    blk[nblk++] = (zblock_t){ pc, p, start, miss }; z_blocks++;
+    z_blocks++; if (exact) return start;
+    blk[nblk++] = (zblock_t){ pc, p, start, miss, out }; shorts[pc] = 0;
     if (last) { *last = 2u << 26 | ((u32)start >> 2 & 0x3ffffff); flush_icache(last, 4); } else z_table[pc] = start;
     return start;
 }
 #undef z_translate
+static __attribute__((noinline)) void make_twin(u32 pc) {
+    if (z_table[pc] == z_new) return; u32 f = z_flushes; exact = 1; z_twins++; u32 *c = z_translate(pc); exact = 0; if (!c || f != z_flushes) return;
+    for (int i = 0; i < nblk; i++) if (blk[i].lo == pc && blk[i].out) { *blk[i].out = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(blk[i].out, 4); }
+}
 // from z_link: the exit whose jal is at site
 void *z_do_link(u32 *site, u32 pc) {
     u32 f = z_flushes; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc];
@@ -585,7 +597,7 @@ void zc_idle(s32 c, u32 r, int fm) {
     n /= c; z80.cycles -= n * c; z80.r += n * r;
 }
 void z80_run(s32 n) {
-    z80.cycles = n; if (n < 12) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
+    z80.cycles = n; if (n < 12 && !(z_resume && z_resume_pc == z80.pc.w)) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
         if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x2000) {
@@ -593,7 +605,7 @@ void z80_run(s32 n) {
             else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
             continue;
         }
-        z80.ei_wait = 0;
+        z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (!z_enter(c)) continue; pc = z80.pc.w; goto few; }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc] < z_cold) {
@@ -602,7 +614,7 @@ void z80_run(s32 n) {
             z80_stop = 0; if (z80.cycles <= 0) return;
             pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x2000) continue;
         }
-        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z80_interp(); return; }
+        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { pc = z80.pc.w; few: if (pc < 0x2000 && shorts[pc] < z_few && ++shorts[pc] == z_few) make_twin(pc); z80_interp(); return; }
     }
 }
 

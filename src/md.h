@@ -41,7 +41,7 @@ typedef struct {
     // Double height: patterns have 16 lines, of which a picture shows every second one. Everything is noted as if
     // there were 2048 patterns of 8 lines, the lower lines of each pair being the second 1024: a plane's line has
     // that in bit 15, a sprite in bit 10 of its attributes. 2 more if it is the lower lines' picture.
-    int interlace;
+    u8 interlace, one_bg;       // one_bg: the backdrop is the same colour number on all lines
     int field;          // which half of an interlaced picture: 0 not interlaced, 1 the upper lines, 2 the lower
     // the first palette as the Mega Drive keeps it, and the changes that make the ones after it, in order
     u16 pal0[64]; int npals, nchanges; u16 change[MAXCHANGE];
@@ -158,6 +158,9 @@ u16  vdp_rgb555(u16 c, int shade);          // shade: 0 normal 1 shadow 2 highli
 #define SND_MAX 1088
 extern u32 *fm_cmd; extern int fm_ncmd;     // see fm.h
 extern s16 *fm_stream;                      // for each sample: the DAC's value, the PSG's
+typedef struct { u32 *edge, *word; int nedge, nword; u32 start; } snd_lists_t; extern snd_lists_t snd_lists;     // what that is made from (sound.c); start: both values before the first sample
+#define SND_END 0x7fff0000u
+void snd_expand(int n);
 void snd_reset(void);
 void fm_write(u32 t, int port, u32 v);
 u32  fm_status(u32 t);

@@ -11,6 +11,7 @@ int jit_ahead(void);
 void jit_look_around(int us); int jit_pack(int full); void jit_busy(u32 pc, int n);
 void jit_first(u32 bytes, u32 ticks);      // before the game starts, for so long at most
 void jit_go(void);                 // runs until cpu68k.cycles is used up
+void *jit_resume(u32 pc);          // where to go on behind an interrupt, 0: not known (the clocks are set for it)
 void jit_enter(void *code);
 extern struct jit_ent { u32 pc; void *code; } jit_table[0x4000];
 // By the address' bits 1 to 14, but three places for four addresses: that way no entry lies where vdp, md and the frame of the

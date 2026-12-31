@@ -11,7 +11,7 @@ static const u8 want[4][32] = { { 0 },
 static void wr(int r, int v) { fm_write(0, 0, r); fm_write(0, 1, v); }
 static int step(int dt, int kc) {
     static const int fn[4] = { 0x300, 0x380, 0x400, 0x480 }; static s16 out[2400]; int f = fn[kc & 3];
-    wr(0x30, dt << 4 | 1); wr(0xa4, kc >> 2 << 3 | f >> 8); wr(0xa0, f & 255); int n = snd_frame_end(); fmref_run(out, n); snd_frame_next(n);
+    wr(0x30, dt << 4 | 1); wr(0xa4, kc >> 2 << 3 | f >> 8); wr(0xa0, f & 255); int n = snd_frame_end(); snd_expand(n); fmref_run(out, n); snd_frame_next(n);
     return (*(u16 *)(fmref_mem + FM_INC_HI) << 16 | *(u16 *)(fmref_mem + FM_INC_LO)) >> 10;
 }
 int main(void) {

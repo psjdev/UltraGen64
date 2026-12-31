@@ -3,7 +3,7 @@
 #include "jit.h"
 #include "z80.h"
 #include "md.h"
-extern const struct { u16 lo, hi; u32 *code, *other; } z_blk[]; extern int z_nblk;
+extern const zblock_t z_blk[]; extern int z_nblk;
 void jit_c_sb(u32 a, u32 v), jit_c_sh(u32 a, u32 v), jit_c_sw(u32 a, u32 v); u32 jit_c_lh(u32 a); void jit_do_fault(u32 *epc, u32 va);
 extern void *interrupt_exception_frame; extern u8 *vram;
 static volatile float half = .5f; static u32 nowhere[1];

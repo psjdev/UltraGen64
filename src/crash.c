@@ -27,7 +27,7 @@ enum { BLACK = 1, RED = 24 << 11 | 1, WHITE = 0xffff, YELLOW = 31 << 11 | 27 << 
 extern u32 crash_sp, inthandler[], inthandler_end[], jit_x[], jit_frame[];
 int __backtrace_from(void **to, int size, u32 *pc, u32 *sp, u32 *fp, u32 *exception_ra);
 u32 jit_crash_pc(u32 at);      // the 68000's address that translated code is from; ~0: it isn't translated code
-extern const struct { u16 lo, hi; u32 *code, *other; } z_blk[]; extern int z_nblk; extern u32 *z_base, *z_end;       // z80jit.c's stretches
+extern const zblock_t z_blk[]; extern int z_nblk; extern u32 *z_base, *z_end;       // z80jit.c's stretches
 joypad_inputs_t joypad_read_n64_inputs(joypad_port_t port);      // works without interrupts
 reg_block_t *__real___onSyscallException(reg_block_t *regs); void __real___onCriticalException(reg_block_t *regs);
 typedef void (*page_t)(surface_t *, exception_t *, joypad_buttons_t *); extern page_t inspector_pages[16];

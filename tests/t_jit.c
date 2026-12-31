@@ -4,7 +4,7 @@
 #include <string.h>
 #include "../src/jit.h"
 #include "../src/md.h"
-void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
+void waited(void) {} int fast_w(u32 v) { return 0; } int fast_l(u32 v) { return 0; } int fast_ctl(u32 v) { return 0; } int fast_cmd(u32 v) { return 0; } int fast_zlb(u32 *x) { return 0; } int fast_zlbu(u32 *x) { return 0; } int fast_zsb(u32 *x) { return 0; }    // (src/fast.c: "not handled")
 #include "../src/wait.h"
 u8 spy; int wait_steps; int wait_skip(wait_t *w) { return 0; } int wait_regs(const wait_t *w) { return 1; } int wait_input(wait_t *w) { return 1; } u32 cart_quiet, cart_loud = ~0u; int fast_csb(u32 *x) { return 0; } int fast_bus(u32 *x, int bit) { return 0; } int fast_plb(u32 *x) { return 0; } int fast_plbu(u32 *x) { return 0; } int fast_psb(u32 *x) { return 0; }
 md_t md = { .clk = 7280 };
@@ -72,6 +72,7 @@ static int gen(u16 **pp, int seq, u16 *end) {
         if (seq && (dm == 1 || (dm == 0 && rx > 3) || (sz == 0 && (m == 3 || m == 4 || dm == 3 || dm == 4)))) return 0;
         *p++ = op; ea_ext(&p, ea, sz); ea_ext(&p, de, sz); goto ok; }
     case 4:
+        if (op >= 0x4e00 && op < 0x4e40) return 0;        // (no instructions)
         if (op & 0x100) { if (sz != 3 || m < 2 || m == 3 || m == 4 || ea == 0x3c || seq) return 0; EXT(2); }
         if ((rx == 3 || rx == 2) && sz == 3 && (m == 0 || m == 3 || ea == 0x3c)) { if (seq && n > 3 && m == 0) return 0; if (m == 3 && seq) return 0; EXT(1); }
         if (rx <= 3 && sz == 3) { if (rx) return 0; if (m == 1 || ea >= 0x3a || (seq && m == 0 && n > 3)) return 0; EXT(1); }
@@ -124,6 +125,7 @@ ok: (void)bytep; *pp = p; return 1;
 }
 
 static u32 behind;              // behind the last instruction
+static int brief;               // so many clocks, not a random number of them
 static int fails, flags, odds;  // flags: address registers start with something in the upper byte. odds: A0 is odd
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
@@ -132,14 +134,14 @@ static void one(u32 pc, int n, int endpc) {
     jit_wary = flags; if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
     st.r[8] |= odds;
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
-    nj = 0; logging = 1; int cy = 0, few = rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
+    nj = 0; logging = 1; int cy = 0, few = brief ? brief : rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
     for (int i = 0; i < n && cy < few; i++) { u32 s[2] = { cpu68k.r[15], cpu68k.othersp }; if (nj < 460) for (int q = 0; q < 2; q++) for (int z = 1; z <= 14; z++) put(s[q] - z, peek(s[q] - z));    // a trap writes there past the log, 14 bytes after an odd address
         cy += m68k_step(); if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff; if (cpu68k.pc == endpc || cpu68k.pc == behind || cpu68k.pc < at || cpu68k.pc > at + 100) break; at = cpu68k.pc; }
-    if (!cy) { for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old); return; }  // not a real instruction
+    if (!cy) { memcpy(ram, shadow, 65536); for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old); return; }  // not a real instruction
     logging = 0; a = cpu68k; u32 sra = m68k_get_sr();
     for (int i = 0; i < nj; i++) jrn[i].new = peek(jrn[i].a);
     for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old);
-    cpu68k = st; jit_max_insns = n;
+    cpu68k = st; jit_max_insns = pc >= 0xe00000 ? 64 : n;
     int left; if (cy >= few) { left = few - cy; jit_run(few); } else { left = 0; jit_run(cy); }
     b = cpu68k; u32 srb = m68k_get_sr(); int bad = 0;
     if (memcmp(a.r, b.r, 64) || a.pc != b.pc || ((sra ^ srb) & (cy >= few ? 0xff00 : 0xffff)) || a.othersp != b.othersp) bad = 1;
@@ -147,7 +149,7 @@ static void one(u32 pc, int n, int endpc) {
     for (int i = 0; i < nj; i++) if (peek(jrn[i].a) != jrn[i].new) bad |= 2;
     
     if (bad && fails++ < 12) {
-        debugf("BAD %d pc %lx n %d, %d of %d clocks, left %ld want %d:", bad, pc, n, cy, few, b.cycles, left); for (u32 q = pc; q < endpc && q < pc + 40; q += 2) debugf(" %04x", *(u16 *)(rom + q));
+        debugf("BAD %d pc %lx n %d, %d of %d clocks, left %ld want %d:", bad, pc, n, cy, few, b.cycles, left); for (u32 q = pc; q < endpc && q < pc + 40; q += 2) debugf(" %04x", *(u16 *)(q >= 0xe00000 ? ram + (q & 0xffff) : rom + q));
         debugf("\n sr %lx -> %lx got %lx, pc %lx got %lx\n", (u32)0, sra, srb, a.pc, b.pc);
         for (int i = 0; i < 16; i++) if (a.r[i] != b.r[i]) debugf("  %c%d was %lx want %lx got %lx\n", i < 8 ? 'd' : 'a', i & 7, st.r[i], a.r[i], b.r[i]);
         for (int i = 0; i < nj; i++) if (peek(jrn[i].a) != jrn[i].new) debugf("  mem %lx want %x got %x\n", jrn[i].a, jrn[i].new, peek(jrn[i].a));
@@ -155,7 +157,7 @@ static void one(u32 pc, int n, int endpc) {
     }
     for (int i = nj - 1; i >= 0; i--) put(jrn[i].a, jrn[i].old);
     // stray writes show up here, now and then, since a full compare is slow
-    static int k; if (!(++k & 127) && memcmp(ram, shadow, 65536)) { fails++; debugf("stray write before pc %lx\n", pc); memcpy(ram, shadow, 65536); }
+    static int k; if (!(++k & 127) && memcmp(ram, shadow, 65536)) { fails++; debugf("stray write before pc %lx:", pc); for (int i = 0; i < 65536; i++) if (ram[i] != shadow[i]) debugf(" %x: %x, was %x", i, ram[i], shadow[i]); debugf("\n"); memcpy(ram, shadow, 65536); }
 }
 int main(void) {
     debug_init_isviewer(); extern int jit_warm, jit_odd, jit_want_lane; extern u32 jit_middles; jit_warm = jit_odd = 0;
@@ -166,7 +168,7 @@ int main(void) {
     for (int w = 2; w < 8; w++) jit_window(w, rom + (w & 1) * 0x80000);     // as peek() has it
     int total = 0, packs = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
-        jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8;
+        jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8; jit_odd = round & 1 ? 200 : 0;
         for (int i = 0; i < ROMSZ; i += 4) *(u32 *)(rom + i) = 0x4e724e72;
         u16 *p = (u16 *)(rom + 0x400), *lim = (u16 *)(rom + 0x3f000);
         while (p < lim && fails < 12) {
@@ -178,6 +180,10 @@ int main(void) {
             // the same again: with other registers and clocks, and from an instruction in the middle on
             for (int again = 0; again < 2 && seq; again++) { one((u8 *)s - rom, n, (u8 *)end - rom); total++; }
             if (seq && n > 4) { int k = 1 + rnd() % (n - 4); one((u8 *)at[k] - rom, n - k, (u8 *)end - rom); total++; }
+            // a turn that ends early leaves its way out in the stretch: who comes in anywhere behind it must not notice
+            if (seq && n > 4 && !(rnd() & 7)) for (int t = 0; t < 4; t++) for (int k = 1; k < n - 3; k++) {
+                brief = 4 + rnd() % (n * 8); one((u8 *)s - rom, n, (u8 *)end - rom); brief = 1 << 30; one((u8 *)at[k] - rom, n - k, (u8 *)end - rom); brief = 0; total += 2;
+            }
             p = end + 4;
             // translated code is thrown away a part at a time: what is left has to do without it
             static int turn; if (!(++turn % 150)) jit_next(); if (turn % 170 == 80) jit_forget(1);
@@ -203,6 +209,17 @@ int main(void) {
     flags = 0;
     for (int k = 0; k < 40; k++) { u16 *p = (u16 *)(rom + 0x44000 + k * 256); p[0] = 0x2c50; p[1] = 0x1a16; p[2] = 0x4e72; data_cache_hit_writeback(p, 16);
         for (int again = 0; again < 20; again++) { one((u8 *)p - rom, 2, (u8 *)p - rom + 4); total++; } }
+    // short instructions behind a branch, out or over some of them: when it is taken, a stop that was planned behind it stays, and must not reach into the next one
+    for (int k = 0; k < 24; k++) { u16 *p = (u16 *)(rom + 0x4c000 + k * 256); int n = 12; p[0] = k & 1 ? 0x4a40 : 0x7000 | k >> 1 & 1; p[1] = 0x6700 | (k < 8 ? n - 2 : 1 + k % (n - 3)) * 2; for (int i = 2; i < n; i++) p[i] = i % 3 ? 0x5280 | (i & 7) : 0x7000 | (i & 7) << 9 | i; p[n] = 0x4e72; data_cache_hit_writeback(p, 256);
+        behind = (u8 *)(p + n) - rom; for (int again = 0; again < 60; again++) { int at = 2 + rnd() % (n - 2); brief = 12 + rnd() % 30; one((u8 *)p - rom, n, behind); brief = 1 << 30; one((u8 *)(p + at) - rom, n - at, behind); brief = 0; total += 2; } }
+    // a program in work RAM that changes while it is stopped in the middle: what was made of the old one must not go on
+    jit_odd = 200;
+    for (int k = 0; k < 40; k++) { int n = 10; u16 *p = (u16 *)(ram + 0x1000 + k * 64), *q = (u16 *)(shadow + 0x1000 + k * 64); u32 pc = 0xff1000 + k * 64; behind = pc + n * 2;
+        #define ANY (rnd() & 1 ? 0x5280 | (rnd() & 7) << 9 | (rnd() & 3) : 0x7000 | (rnd() & 3) << 9 | (rnd() & 127))
+        for (int i = 0; i < n; i++) p[i] = q[i] = ANY; p[n] = q[n] = 0x40c0; p[n + 1] = q[n + 1] = 0x4e72;      // (MOVE SR,D0: all flags count)
+        for (int again = 0; again < 60; again++) {
+            brief = 4 + rnd() % 60; one(pc, n, behind); int at = (cpu68k.pc - pc) / 2; if (at < 1 || at >= n) continue;
+            int i = rnd() % n; if (again & 1) p[i] = q[i] = ANY; brief = again & 2 ? 1 << 30 : 4 + rnd() % 60; one(pc + at * 2, n - at, behind); total += 2; } brief = 0; }
     for (int k = 0; k < sizeof priv / 6; k++) { u16 *p = (u16 *)(rom + 0x48000 + k * 256), n = k == 10 ? 3 : k >= 7 && k < 10 ? 2 : 1; p[0] = 0x027c; p[1] = 0xdfff; for (int i = 0; i < 3; i++) p[2 + i] = priv[k][i] ? priv[k][i] : 0x4e72; data_cache_hit_writeback(p, 256);
         for (int again = 0; again < 20; again++) { one((u8 *)(p + 2) - rom, n, (u8 *)p - rom + 10); one((u8 *)p - rom, n + 1, (u8 *)p - rom + 10); total += 2; } }
     debugf("JIT TEST: %d stretches, %d wrong, %ld faults patched, %ld blocks, %ld into the middle, %d times moved together\n", total, fails, jit_faults, jit_blocks, jit_middles, packs);

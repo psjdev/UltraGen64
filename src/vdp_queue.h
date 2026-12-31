@@ -8,6 +8,8 @@ extern u32 sat_base, hs_base, queue[4], queue_line, queue_end; extern int in_dis
 static const u16 slots[2][32] = {
     { 109, 269, 429, 749, 909, 1069, 1389, 1549, 1709, 2029, 2189, 2349, 2649, 2669, 2969, 3229, 3420 + 109, 3420 + 269, 3420 + 429 },
     { 99, 227, 355, 611, 739, 867, 1123, 1251, 1379, 1635, 1763, 1891, 2147, 2275, 2403, 2643, 2659, 3053, 3420 + 99, 3420 + 227, 3420 + 355 } };
+// where to begin the search in a line at this time: never too far on (three places in 655 clocks, less than either row has)
+#define SLOT_NEAR(x) ((x) * 75 >> 14)
 #ifdef N64
 #include "jit.h"
 // The clocks may run out before the translated stretch that wrote ends: jit_late() in jit.c looks at that.
@@ -31,7 +33,7 @@ static inline __attribute__((always_inline)) void queue_put(int wide, int vram) 
     // the search goes on where the last one ended
     int k = queue_slot + 1; if (wide != queue_wide) k = 0, queue_wide = wide;
     while (q - queue_line >= MCLK_LINE) { queue_line += MCLK_LINE; k -= wide ? 18 : 16; }
-    if (k < 0) k = 0;
-    const u16 *s = slots[wide]; u32 x = q - queue_line; while (x >= s[k]) k++;
+    const u16 *s = slots[wide]; u32 x = q - queue_line; if (k <= 0) k = SLOT_NEAR(x);
+    while (x >= s[k]) k++;
     k += vram; queue[queue_at] = queue_line + s[k]; queue_slot = k; queue_at = (queue_at + 1) & 3;
 }

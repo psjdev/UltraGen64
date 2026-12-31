@@ -34,7 +34,9 @@ int main(void) {
             wr(t, b, 0xa4 + c, rnd() & 0x3f); wr(t, b, 0xa0 + c, rnd()); wr(t, 0, 0x28, (rnd() & 0xf0) | b * 4 | c);
             for (int d = 0; d < 10; d++) wr(t + d * 1500, 0, 0x2a, rnd());
         }
-        int n = snd_frame_end(); fmref_run(want, n);
+        for (int k = 0; f % 7 && k < 60; k++) { u32 v = rnd(), at = (k * 14000 + (v >> 20)); psg_write(at, f % 3 ? 0x80 | (v & 0x7f) : v & 63); if (v & 0x700000) psg_write(at, 0x90 | (k & 3) << 5 | (v >> 8 & 15)); fm_write(at, 0, 0x2a); fm_write(at, 1, v >> 12); }
+        int n = snd_frame_end(); snd_expand(n); fmref_run(want, n);
+        memset(fm_stream, 0x55, n * 4); data_cache_hit_writeback_invalidate(fm_stream, n * 4);        // (the RSP makes it itself)
         u32 t0 = TICKS_READ(); rcp_fm(got, n); rcp_wait(); t0 = TICKS_READ() - t0; ttot += t0; if (t0 > tmax) tmax = t0;
         data_cache_hit_invalidate(got, sizeof got);
         for (int i = 0; i < n * 2 && bad < 10; i++) if (want[i] != got[i]) { debugf("frame %d sample %d.%d: %d, should be %d\n", f, i / 2, i & 1, got[i], want[i]); bad++; break; }

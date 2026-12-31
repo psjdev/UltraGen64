@@ -38,4 +38,5 @@
 #define FMC_RUN    0x40000000u  // make this many samples
 #define FMC_END    0x80000000u
 #define FM_CMDS 8192
+#define FM_LISTS   0xE00    // where the RSP finds, as it starts: the lists of the PSG and the DAC, their first values, how many samples
 #endif

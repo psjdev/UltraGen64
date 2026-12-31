@@ -13,6 +13,9 @@
 #ifndef SKIP
 #define SKIP 0
 #endif
+#ifndef SIZE
+#define SIZE 0x300000
+#endif
 #ifndef WARM            // pictures drawn, not compared, before that
 #define WARM 0
 #endif
@@ -38,8 +41,8 @@ static void check_screen(int i, int w) {
 }
 int main(void) {
     debug_init_isviewer();
-    // all of it: many a header tells less than there is
-    u32 size = 0x400000; u8 *rom = memalign(0x100000, size), *ram = memalign(0x10000, 0x10000), *vr = memalign(0x10000, 0x10000), *sr = memalign(16, 0x10000);
+    // more than the header tells: with many a game that is less than there is
+    u32 size = SIZE; u8 *rom = memalign(0x100000, size), *ram = memalign(0x10000, 0x10000), *vr = memalign(0x10000, 0x10000), *sr = memalign(16, 0x10000);
     data_cache_hit_writeback_invalidate(rom, size); dma_read(rom, 0x10200000, size);
     jit_init(352 * 1024); jit_map(rom, size, ram);
     frame = &fr; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
@@ -57,7 +60,7 @@ int main(void) {
         check_screen(i, w);
     }
     // the last picture again with the first and the last colour changed on every line, in shadow and highlight: the most that the palette can take, three times without a wait
-    fr.any_sh = 1; fr.any_win = 1; fr.nchanges = 0; fr.npals = fr.height; for (int l = 0; l < fr.height; l++) {
+    fr.any_sh = 1; fr.any_win = 1; fr.nchanges = 0; fr.npals = fr.height; memset(fr.more, 0, sizeof fr.more); for (int l = 0; l < fr.height; l++) {
         fr.line[l].pal = l; fr.line[l].flags |= LF_SH; if (l) fr.change[fr.nchanges++] = CHANGE_NEW | CHANGE(1, l * 0x26e & 0xeee), fr.change[fr.nchanges++] = CHANGE(63, l * 0x4a2 & 0xeee);
     }
     memset(screen, 0x55, sizeof screen); data_cache_hit_writeback_invalidate(screen, sizeof screen); for (int i = 0; i < 3; i++) { rcp_picture(&fr, got[0], screen[0], 320); draw_frame(&fr, got[0]); } rcp_wait(); rcp_wait_rdp(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
