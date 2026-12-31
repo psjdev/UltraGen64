@@ -1599,6 +1599,12 @@ static int warm(u32 pc) {           // one more visit; 1: it's worth making
 static inline struct stop *resume(u32 pc) {
     struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return q->pc != pc || q->regs || q->gen != jit_flushes || q->of->gone || jit_wary ? 0 : q;
 }
+// The same for md_lines(), which tells the translated code of the lines to come (a loop that fills the video memory goes on over
+// them: bulk.c). 0: nothing is known of it, or it would have to stop again before the first place for that
+void *jit_resume(u32 pc) {
+    struct stop *q = resume(pc); if (!q || cpu68k.cycles < q->of->first - q->sum) return 0;
+    cpu68k.cycles += q->sum; return code_of(q->of, q->nth, q->at);
+}
 static void *get(u32 pc) {
     block_t *b = find(pc);
     if (!b) {
@@ -2277,7 +2283,10 @@ void jit_go(void) {
             continue;
         }
         struct jit_ent *e = &JIT_ENT(cpu68k.pc);
-        struct stop *q; if (e->pc != cpu68k.pc && (q = resume(cpu68k.pc))) { if (go_on_at(q, cpu68k.pc)) continue; q->pc = 1; }      // (else no place to stop before the clocks run out)
+        struct stop *q; if (e->pc != cpu68k.pc && (q = resume(cpu68k.pc))) {
+            if (cpu68k.cycles >= q->of->first - q->sum) { go_on_at(q, cpu68k.pc); continue; }
+            q->regs = 1;        // the next place to stop is too far away: that counts, so that code for this one is made if it goes on like that
+        }
         if (e->pc != cpu68k.pc && cold(cpu68k.pc)) { if (!go_on(cpu68k.pc)) run_cold(); continue; }
         jit_enter(e->pc == cpu68k.pc ? e->code : jit_lookup(cpu68k.pc));
     }
