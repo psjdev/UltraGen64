@@ -69,7 +69,7 @@ For version 0.2.8, 108 game files were run in ares for 33 seconds each (about 2,
 | no dropped frames, no audio dropouts | 67 |
 | less than 1% of frames dropped | 35 |
 | 1% or more dropped | 4 |
-| doesn't run: Theme Park (U) and a modified dump of Super Street Fighter II, which Genesis Plus GX can't start either | 2 |
+| doesn't run: a damaged dump of Theme Park (U) and a modified one of Super Street Fighter II, which Genesis Plus GX can't start either | 2 |
 
 This is not an average of the whole library, because the most demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding.
 
