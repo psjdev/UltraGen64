@@ -10,6 +10,11 @@ u8 *own_ram;                    // the 128 KB, big endian
 svp_t S __attribute__((aligned(16)));
 #ifdef N64
 static int jit;
+#define FRESH if (jit) svpjit_fresh()
+#define FORGET S.stack[S.sp >> 3].code = svpjit_go
+#else
+#define FRESH
+#define FORGET
 #endif
 
 // ---- the memory as the 68000 sees it ----
@@ -91,7 +96,7 @@ u32 svp_port(int n, int write, u32 v) {
         }
         at = mode << 16 | ((w + by) & 0xffff);
     } else if ((mode & 0x3ff) == 0x1c) {                                    // its program memory
-        if (write) S.fast[w & 0x3ff] = v, S.fresh = 1, S.key = ~0u; else v = S.fast[w & 0x3ff];
+        if (write) { S.fast[w & 0x3ff] = v; FRESH; } else v = S.fast[w & 0x3ff];
         at = mode << 16 | ((w + by) & 0xffff);
     } else if (!write) v = 0;
     S.pmc = *p = at; return v & 0xffff;
@@ -104,7 +109,7 @@ static void pmc_w(u32 v) { if (S.half_) { S.pmc = (S.pmc & 0xffff) | v << 16; S.
 static u32 svp_reg_r(int n) {
     switch (n) {
     case 0: return 0xffff; case 1: return S.x; case 2: return S.y; case 3: return S.a >> 16; case 4: return S.st;
-    case 5: S.sp = S.sp ? S.sp - 1 : 5; return S.stack[S.sp];
+    case 5: S.sp = (S.sp - 8) & 56; return S.stack[S.sp >> 3].pc;      // (six deep; what comes of more is not known)
     case 6: return S.pc; case 7: return P_ >> 16; case 14: return pmc_r(); case 15: S.half_ = S.set = 0; return S.a & 0xffff;
     case 13: return 0;
     default: return svp_port(n - 8, 0, 0);
@@ -113,7 +118,7 @@ static u32 svp_reg_r(int n) {
 static void svp_reg_w(int n, u32 v) {
     switch (n) {
     case 1: S.x = v; break; case 2: S.y = v; break; case 3: S.a = (S.a & 0xffff) | v << 16; break; case 4: S.st = v; S.ended = 1; break;
-    case 5: S.stack[S.sp] = v; S.sp = S.sp == 5 ? 0 : S.sp + 1; break;
+    case 5: S.stack[S.sp >> 3].pc = v; FORGET; S.sp = (S.sp + 8) & 56; break;
     case 6: S.pc = v; S.ended = 1; break; case 14: pmc_w(v); break; case 15: S.a = (S.a & 0xffff0000) | v; break;
     case 0: case 7: case 13: break;
     default: svp_port(n - 8, 1, v);
@@ -208,7 +213,11 @@ static void svp_run(u32 t, int least) {
 }
 static void svp_catch(int least) { svp_run(now_mclk(), least); }
 void own_frame(void) { svp_run(LINES * MCLK_LINE, 0); S.t -= LINES * MCLK_LINE; }
-void own_reset(void) { memset(own_ram, 0, 0x20000); u16 *f = S.fast; memset(&S, 0, sizeof S); S.fast = f; S.key = ~0u; S.fresh = 1; S.pc = md.rom[0x1ce] << 8 | md.rom[0x1cf]; }
+void own_reset(void) { memset(own_ram, 0, 0x20000); u16 *f = S.fast; memset(&S, 0, sizeof S); S.fast = f; S.pc = md.rom[0x1ce] << 8 | md.rom[0x1cf];
+#ifdef N64
+    if (jit) svpjit_fresh();
+#endif
+}
 // Its memory, asked for before the translator of the 68000's code takes what is left
 void own_memory(const u8 *rom) {
     if (own_ram || rom[0x1c8] != 'S' || rom[0x1c9] != 'V' || !(own_ram = memalign(0x4000, 0x20000 + 0x800))) return;
@@ -218,4 +227,10 @@ void own_memory(const u8 *rom) {
     jit = svpjit_init();
 #endif
 }
-int own_init(void) { if (md.rom[0x1c8] == 'S' && md.rom[0x1c9] == 'V') own_memory(md.rom); else free(own_ram), own_ram = 0; return own_ram != 0; }
+int own_init(void) {
+    if (md.rom[0x1c8] == 'S' && md.rom[0x1c9] == 'V') own_memory(md.rom); else free(own_ram), own_ram = 0;
+#ifdef N64
+    if (own_ram && jit) jit = svpjit_init();      // again: now it is known where the ROM lies
+#endif
+    return own_ram != 0;
+}

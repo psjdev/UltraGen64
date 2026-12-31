@@ -6,6 +6,7 @@
 #include <malloc.h>
 #include <libdragon.h>
 #include "svp.h"
+#include "jit.h"
 
 enum { T0 = 8, T1, T2, T3, T4, T5, T6, BASE = 15, A = 16, R0 = 17, LEFT = 23, X = 24, Y = 25, FL = 30, A1 = 5, SP_ = 29, RA_ = 31 };
 static u32 *cp, *base, *end;
@@ -19,7 +20,8 @@ typedef struct { u32 key; u32 *code; int next; } sblock_t;
 static sblock_t *blk; static int nblk; static s16 heads[1024];
 static struct { u32 key; u32 *code; } *seen;                                        // the jumps go through this
 static u32 images[31][2]; static int nimages, image;
-static u32 *(*enter)(u32 *code); static u32 *port_out, *port_in, *set_st, *leave, *leave_step, *go, *link_stub, *body;
+static u32 *(*enter)(u32 *code); static u32 *port_out, *port_in, *set_st, *leave, *leave_step, *link_stub, *body; u32 *svpjit_go;
+#define go svpjit_go            // to the place in A0
 u32 svp_blocks, svp_flushes;
 
 // ---- what is known while a stretch is written ----
@@ -80,14 +82,13 @@ static void go_on(int j, int f) {
     else { addiu(T6, r, m == 2 ? -2 : 2); xor_(T6, T6, r); andi(T6, T6, loop * 2); xor_(r, r, T6); }
 }
 static void product(int t) { need_xy(); w(X << 21 | Y << 16 | 0x18); RT(0x12, t, 0, 0); addu(t, t, t); }
-static void pops(int t) {
-    need_base(); IT(LBU, T5, BASE, OFF(sp)); addiu(T5, T5, -1); sra(T6, T5, 31); andi(T6, T6, 6); addu(T5, T5, T6); IT(SB, T5, BASE, OFF(sp));
-    addu(T5, T5, T5); addu(T5, T5, BASE); IT(LHU, t, T5, OFF(stack));
+static void pops(int t) { need_base(); IT(LW, T5, BASE, OFF(sp)); addiu(T5, T5, -8); andi(T5, T5, 56); IT(SW, T5, BASE, OFF(sp)); addu(T5, T5, BASE); IT(LHU, t, T5, OFF(stack) + 6); }
+// the word in T0; code: where a return to it goes on
+static void pushes(u32 *code) {
+    need_base(); IT(LW, T5, BASE, OFF(sp)); andi(T0, T0, 0xffff); lui(T4, (u32)code >> 16); ori(T4, T4, (u32)code); addu(T6, T5, BASE); IT(SW, T4, T6, OFF(stack)); IT(SW, T0, T6, OFF(stack) + 4);
+    addiu(T5, T5, 8); andi(T5, T5, 56); IT(SW, T5, BASE, OFF(sp));
 }
-static void pushes(int t) {
-    need_base(); IT(LBU, T5, BASE, OFF(sp)); addu(T6, T5, T5); addu(T6, T6, BASE); IT(SH_, t, T6, OFF(stack));
-    addiu(T5, T5, 1); xori(T6, T5, 6); sltu(T6, ZR, T6); subu(T6, ZR, T6); and_(T5, T5, T6); IT(SB, T5, BASE, OFF(sp));
-}
+static s16 step_of[32];      // by bits 11 to 15 of the mode
 static u32 port_r(u32 *p) { return svp_port(p - S.from, 0, 0); }
 static void port_w(u32 *p, u32 v) { svp_port(p - S.to, 1, v); }
 static void port_fill(u32 v, int n) {
@@ -102,7 +103,7 @@ static int port_copy(u16 *from_, int n) {
     int c = 0; u32 at = *from_, to = S.to[4]; *from_ = at + n;
     if (at >= 0x400 && at + n <= 0x10000 && to >> 16 == 0x81c && (to & 0x3ff) + n <= 0x400) {
         const u16 *p = (const u16 *)(md.win[0] + at * 2); u16 *q = S.fast + (to & 0x3ff), other = 0; for (int i = 0; i < n; i++) { u16 v = p[i]; other |= q[i] ^ v; q[i] = v; }
-        if (other) S.fresh = 1, S.key = ~0u;
+        if (other) svpjit_fresh();
         S.pmc = S.to[4] = (to & 0xffff0000) | ((to + n) & 0xffff); return n * 2 * ROM_CLOCKS;
     }
     for (; n; n--, at = (at + 1) & 0xffff) { u32 v; if (at < 0x400) v = S.fast[at], c += 2; else v = SVP16(md.win[0] + at * 2), c += 2 * ROM_CLOCKS; svp_port(4, 1, v); }
@@ -143,7 +144,7 @@ static int into(int d, int t, u32 next) {
     case 1: case 2: need_base(); sext(X + d - 1, t); xy_in |= 1 << (d - 1); xy_dirty |= 1 << (d - 1); return 0;
     case 3: { int l = low0; a_changes(next); if (l) sll(A, t, 16); else { sll(T6, t, 16); andi(A, A, 0xffff); or_(A, A, T6); } return 0; }
     case 4: move(A1, t); fa = 0; return 2;
-    case 5: pushes(t); return 0;
+    case 5: move(T0, t); pushes(go); return 0;
     case 6: andi(A0, t, 0xffff); return 1;
     case 14: need_base(); IT(SH_, t, BASE, OFF(pmc) + (half == 1 ? 0 : 2)); half = half == 1 ? 2 : 1; return 0;
     case 15: if (t == A) return 0; a_changes(next); low0 = t == ZR; srl(A, A, 16); sll(A, A, 16); andi(T6, t, 0xffff); or_(A, A, T6); return 0;
@@ -182,12 +183,13 @@ static void onward(u32 to, u32 back) {
 }
 static void jump(u32 to, u32 back, int calls) {
     if (fa) { if (flags_live(to, 1)) flags_out(); fa = 0; }
-    settle(); if (calls) { ori(T0, ZR, back); pushes(T0); }
+    settle(); u32 *pad = 0; if (calls) { ori(T0, ZR, back); pushes(0); pad = cp - 8; }        // (its code is filled in below)
     if (to < back && svp_quiet(to, back)) {
         IT(SW, A, BASE, OFF(a)); addiu(A0, ZR, to); jal(svp_waits); nop(); w(BEQ(V0, ZR) | 4); nop();
         w(BLEZ(LEFT) | 2); nop(); addu(LEFT, ZR, ZR); base_ok = 0; need_base();
     }
     onward(to, back);
+    if (calls) { u32 a = (u32)cp; pad[0] |= a >> 16; pad[1] |= a & 0xffff; w(BGTZ(LEFT) | 3); ori(A0, ZR, back); jmp(leave); nop(); jal(link_stub); nop(); }
 }
 static void op_mod(int o, int n) {
     switch (o) {
@@ -219,6 +221,10 @@ static u32 *translate(u32 pc) {
         if (o == 0) {
             switch (g) {
             case 0: if (!op) break;
+                if (d == 6 && s == 5 && !half) {                            // return
+                    flags_out(); settle(); IT(LW, T5, BASE, OFF(sp)); addiu(T5, T5, -8); andi(T5, T5, 56); IT(SW, T5, BASE, OFF(sp)); addu(T5, T5, BASE);
+                    IT(LW, T6, T5, OFF(stack)); IT(LW, A0, T5, OFF(stack) + 4); RT(8, 0, T6, 0); nop(); dyn = 3; break;
+                }
                 if (d == 3 && s == 7) { a_changes(pc); low0 = 0; product(A); break; }
                 r = from(s, t); dyn = into(d, r, pc); break;
             case 1: 
@@ -245,6 +251,7 @@ static u32 *translate(u32 pc) {
             case 12: case 13: case 14: case 15: if ((op >> 8 & 3) != 3) known[op >> 8 & 7] = (op & 0xff) * 2; break;
             }
             if (!dyn) continue;
+            if (dyn == 3) break;
             if (dyn == 1) flags_out(); settle(); if (dyn == 2) { jmp(set_st); ori(A0, ZR, pc); } else { jmp(half ? leave : go); nop(); }
             break;
         }
@@ -291,7 +298,7 @@ static u32 *translate(u32 pc) {
 
 // ---- around it ----
 static void written(u32 *from_) { data_cache_hit_writeback(from_, (cp - from_) * 4); inst_cache_hit_invalidate(from_, (cp - from_) * 4); }
-static void empty(void) { int old = nblk; nblk = 0; memset(heads, -1, sizeof heads); memset(seen, 0, 1024 * 8); nimages = 0; image = 0; if (svp_flushes) debugf("svp: flush, %d stretches\n", old); S.fresh = 1; S.key = ~0u; cp = body; svp_flushes++; }
+static void empty(void) { int old = nblk; nblk = 0; memset(heads, -1, sizeof heads); memset(seen, 0, 1024 * 8); nimages = 0; image = 0; if (svp_flushes) debugf("svp: flush, %d stretches\n", old); svpjit_fresh(); cp = body; svp_flushes++; }
 static u32 key_of(u32 pc) { return pc | (S.st & 7) << 16 | (S.st & 0x60) << 14 | (u32)(pc < 0x400 ? image + 1 : 0) << 27; }
 #undef fa
 #undef half
@@ -302,6 +309,7 @@ static u32 key_of(u32 pc) { return pc | (S.st & 7) << 16 | (S.st & 0x60) << 14 |
 #undef low0
 #undef zero_a
 #undef known
+void svpjit_fresh(void);
 static u32 slot(u32 pc) { return (pc < 0x400 ? pc ^ image << 5 : pc) & 1023; }
 static u32 *find(u32 pc) {
     u32 key = key_of(pc), h = slot(pc);
@@ -319,6 +327,7 @@ static u32 *linked(u32 pc, u32 *ra) {
     u32 *c = find(pc); if (!c) { if (full()) return 0; c = make(pc); }
     u32 *b = ra - 6; if (ra[-1]) { b = ra - 2; *b = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); } else patch(b, c); data_cache_hit_writeback(b, 4); inst_cache_hit_invalidate(b, 4); return c;
 }
+void svpjit_fresh(void) { S.fresh = 1; S.key = ~0u; for (int i = 0; i < 8; i++) S.stack[i].code = go; }
 static void which_image(void) {
     u32 a = 0, b = 0; for (int i = 0; i < 512; i++) { u32 v = ((u32 *)S.fast)[i]; a = (a << 5 | a >> 27) + v; b = (b ^ v) * 0x9e3779b1; }
     S.fresh = 0; for (image = 0; image < nimages; image++) if (images[image][0] == a && images[image][1] == b) goto out;
@@ -341,31 +350,32 @@ void svpjit_run(void) {
     }
 }
 // The ports to the memory outside, for the common ways to use them. Only A0 to A3, T0 to T6 and V0 change. A0: the pointer, A1: the word
-static void port_ends(void) {           // the pointer, in T1, goes on; mode in T2
-    andi(T6, T2, 0x4000); u32 *b = cp; w(BNE(T6, ZR)); andi(T6, T1, 1);
-    static const u8 steps[8] = { 0, 1, 2, 4, 8, 16, 32, 128 };
-    srl(T3, T2, 11); andi(T3, T3, 7); lui(T4, ((u32)steps + 0x8000) >> 16); addu(T4, T4, T3); IT(LBU, T6, T4, (u32)steps & 0xffff);
-    sll(T3, T2, 16); sra(T3, T3, 31); xor_(T6, T6, T3); u32 *b2 = cp; w(BEQ(ZR, ZR)); subu(T6, T6, T3);
-    patch(b, cp); subu(T6, ZR, T6); andi(T6, T6, 30); addiu(T6, T6, 1);
-    patch(b2, cp); addu(T6, T6, T1); andi(T6, T6, 0xffff); sll(T2, T2, 16); or_(T6, T6, T2); IT(SW, T6, A0, 0); RT(8, 0, RA_, 0); IT(SW, T6, BASE, OFF(pmc));
+static void at_goes(int t) { IT(SH_, t, A0, 2); IT(SH_, t, BASE, OFF(pmc) + 2); RT(8, 0, RA_, 0); IT(SH_, T2, BASE, OFF(pmc)); }     // mode in T2
+static void at_steps(void) {            // address in T1
+    lui(T4, ((u32)step_of + 0x8000) >> 16); srl(T3, T2, 11); addu(T3, T3, T3); addu(T4, T4, T3); IT(LH, T6, T4, (u32)step_of & 0xffff); addu(T1, T1, T6); at_goes(T1);
 }
 static void port_other(void *f) {
     IT(SH_, X, BASE, OFF(x)); IT(SH_, Y, BASE, OFF(y)); IT(SW, RA_, SP_, 120); jal(f); nop(); k.base_ok = 0; need_base();
     IT(LW, RA_, SP_, 120); IT(LH, X, BASE, OFF(x)); RT(8, 0, RA_, 0); IT(LH, Y, BASE, OFF(y));
 }
 static void make_ports(void) {
-    port_out = cp; IT(LW, T1, A0, 0); srl(T2, T1, 16); andi(T3, T2, 0x3ff); addiu(T3, T3, -0x18); u32 *b = cp; w(BNE(T3, ZR)); andi(T5, T1, 0xffff);
-    lui(T4, ((u32)own_ram + 0x8000) >> 16); addu(T5, T5, T5); addu(T5, T5, T4); andi(T6, T2, 0x400); u32 *b1 = cp; w(BEQ(T6, ZR)); addiu(T5, T5, (u32)own_ram);
-    srl(T3, A1, 1); or_(T3, T3, A1); srl(T4, T3, 2); or_(T3, T3, T4); andi(T3, T3, 0x1111); IT(LHU, T6, T5, 0); sll(T4, T3, 4); subu(T4, T4, T3); nor(T4, T4, ZR); and_(T6, T6, T4); or_(A1, A1, T6);     // empty dots
-    patch(b1, cp); IT(SH_, A1, T5, 0); port_ends();
+    static const u8 steps[8] = { 0, 1, 2, 4, 8, 16, 32, 128 }; for (int i = 0; i < 32; i++) step_of[i] = i & 16 ? -steps[i & 7] : steps[i & 7];
+    u32 *b, *b1, *b2;
+    port_out = cp; IT(LHU, T2, A0, 0); IT(LHU, T1, A0, 2); andi(T3, T2, 0x3ff); addiu(T3, T3, -0x18); lui(T4, ((u32)own_ram + 0x8000) >> 16); addu(T5, T1, T1); b = cp; w(BNE(T3, ZR)); addu(T5, T5, T4);
+    andi(T6, T2, 0x400); b1 = cp; w(BEQ(T6, ZR)); srl(T3, A1, 1);
+    IT(LHU, T6, T5, (u32)own_ram & 0xffff); or_(T3, T3, A1); srl(T4, T3, 2); or_(T3, T3, T4); andi(T3, T3, 0x1111); sll(T4, T3, 4); subu(T4, T4, T3); nor(T4, T4, ZR); and_(T6, T6, T4); or_(A1, A1, T6);     // empty dots
+    patch(b1, cp); andi(T6, T2, 0x4000); b2 = cp; w(BEQ(T6, ZR)); IT(SH_, A1, T5, (u32)own_ram & 0xffff);
+    andi(T6, T1, 1); subu(T6, ZR, T6); andi(T6, T6, 30); addiu(T1, T1, 1); addu(T1, T1, T6); at_goes(T1);
+    patch(b2, cp); at_steps();
     patch(b, cp); port_other(port_w);
-    port_in = cp; IT(LW, T1, A0, 0); srl(T2, T1, 16); andi(T3, T2, 0xfff0); addiu(T3, T3, -0x800); b = cp; w(BNE(T3, ZR)); andi(T3, T2, 0x3ff);
-    sll(T5, T1, 12); srl(T5, T5, 11); lui(T4, ((u32)&md.rom_size + 0x8000) >> 16); IT(LW, T4, T4, (u32)&md.rom_size & 0xffff); sltu(T4, T5, T4); b1 = cp; w(BEQ(T4, ZR)); srl(T3, T5, 19);              // ROM
-    sll(T3, T3, 2); lui(T4, ((u32)md.win + 0x8000) >> 16); addu(T3, T3, T4); IT(LW, T3, T3, (u32)md.win & 0xffff); sll(T5, T5, 13); srl(T5, T5, 13); addu(T5, T5, T3); IT(LHU, V0, T5, 0);
-    addiu(T1, T1, 1); IT(SW, T1, A0, 0); RT(8, 0, RA_, 0); IT(SW, T1, BASE, OFF(pmc));
-    patch(b, cp); addiu(T3, T3, -0x18); b = cp; w(BNE(T3, ZR)); andi(T5, T1, 0xffff);
-    lui(T4, ((u32)own_ram + 0x8000) >> 16); addu(T5, T5, T5); addu(T5, T5, T4); IT(LHU, V0, T5, (u32)own_ram & 0xffff); port_ends();
-    patch(b, cp); patch(b1, cp); port_other(port_r);
+    int whole = !jit_paged() && md.rom && md.rom_size == 0x200000;
+    port_in = cp; IT(LHU, T2, A0, 0); IT(LHU, T1, A0, 2);
+    if (whole) {                                                            // ROM
+        addiu(T3, T2, -0x800); sltiu(T4, T3, 16); b = cp; w(BEQ(T4, ZR)); sll(T5, T3, 16); or_(T5, T5, T1); addu(T5, T5, T5); lui(T4, ((u32)md.rom + 0x8000) >> 16); addu(T5, T5, T4); IT(LHU, V0, T5, (u32)md.rom & 0xffff);
+        addiu(T1, T1, 1); srl(T3, T1, 16); addu(T2, T2, T3); IT(SH_, T2, A0, 0); at_goes(T1); patch(b, cp);
+    }
+    andi(T3, T2, 0x43ff); addiu(T3, T3, -0x18); lui(T4, ((u32)own_ram + 0x8000) >> 16); addu(T5, T1, T1); b = cp; w(BNE(T3, ZR)); addu(T5, T5, T4); IT(LHU, V0, T5, (u32)own_ram & 0xffff); at_steps();
+    patch(b, cp); port_other(port_r);
 }
 static void regs(int op) {      // to or from S
     for (int k = 0; k < 8; k++) if (rmap[k]) { if (op == LW) { IT(LBU, T0, BASE, OFF(r) + k); addu(rmap[k], T0, T0); } else { srl(T0, rmap[k], 1); IT(SB, T0, BASE, OFF(r) + k); } }
