@@ -1,59 +1,70 @@
 # UltraGen64
 
-A Genesis / Mega Drive emulator written for the Nintendo 64's own chips, and GENBENCH60, a test game that measures it.
+UltraGen64 is a Sega Genesis / Mega Drive emulator for the Nintendo 64, written from scratch for the console's own hardware. This
+repository also contains GENBENCH60, a Genesis benchmark game used to measure it.
 
-**Not yet run on a real console.** All speeds below come from ares, a PC emulator of the N64. It counts the
-processor's and the RSP's clocks, caches included, but not the graphics chip's load, nor the waiting when the chips
-share memory. Expect a real console to be slower; by how much is a guess until somebody tries it.
+**It has not been tested on a real console yet.** All speeds below come from ares, an N64 emulator for the PC. ares counts CPU and RSP
+cycles, including cache misses, but not the load on the graphics chip (RDP) or the time chips spend waiting for shared memory. Expect a
+real console to be slower. How much slower is unknown.
 
-## What's in here
+The [documentation site](https://psjdev.github.io/UltraGen64/) explains how the emulator works and lists how well each game runs.
 
-| Folder | What it is |
-|---|---|
-| `src/`, `rsp/` | the emulator |
-| `bench/` | GENBENCH60, the test game; `bench.bin` runs on any Genesis emulator and on a real Genesis; its parts are described in `bench/README.md` |
-| `tests/` | the tests, see `CONTRIBUTING.md` |
-| `docs/` | the documentation site: how the emulator works, with diagrams (`pnpm install && pnpm start` in there) |
-| `tools/` | putting a game into the ROM, running and measuring in ares, code scheduling for the RSP |
-
-## Your own games
+## Playing a game
 
     python3 tools/pack.py ultragen64.z64 GAME.bin GAME.z64
 
-The game goes 2 MB into the file, which is also where N64FlashcartMenu loads games for outside
-emulators. Plain dumps (.bin, .md, .gen) and Super Magic Drive dumps (.smd) work, up to 5 MB. Saves of games with battery memory go into the N64 cartridge's
-32 KB save memory. The Expansion Pak is needed.
+This combines the emulator with your own dump of a game. Plain dumps (.bin, .md, .gen) and Super Magic Drive dumps (.smd) of up to 5 MB
+work. The game is placed 2 MB into the file, which is also where N64FlashcartMenu loads games for external emulators. The Expansion Pak
+is required. Battery-backed saves go into the N64 cartridge's 32 KB of save memory.
 
-Controls: stick or cross pad = pad; B = A, A = B, C-down or R = C, C-left = X, C-up = Y, C-right = Z, L = Mode.
-Controllers 1 and 2 work, as six-button pads.
+| Genesis | N64 |
+|---|---|
+| D-pad | analog stick or D-pad |
+| A, B, C | B, A, C-down or R |
+| X, Y, Z | C-left, C-up, C-right |
+| Start, Mode | Start, L |
+
+Controllers 1 and 2 work and act as six-button controllers.
 
 ## How it works
 
-- The 68000 and the Z80 are translated to the N64's machine code, most of it before the game starts, the rest as it runs. Every instruction keeps its
-  original clock count, and interrupts and chip accesses happen on the clock they should.
-- A game that waits for the next picture does so in a loop. Such loops are found while the game runs, and the turns in which
-  nothing can change are left out (`src/wait.c`): about half of the 68000's time in many games. All that happens stays the same.
-- The RSP draws the picture (both planes, window, sprites, line and column scroll, shadow and highlight) and computes
-  the FM sound, six channels at the original 53,267 samples a second. The RDP puts the picture together with its colours.
-- Cartridges above 2 MB stay where they are; 4 KB pieces are fetched when the game reads them, so that there is memory left
-  for translated code.
-- Double-height pictures (Sonic 2's two player mode) go to the TV interlaced, as from a Genesis: 480 lines, every second one
-  in each picture.
-- Colours that change in the middle of the picture are kept as a list, so a colour change on every line costs little.
-- Where graphics change while the picture is shown, it is drawn in two parts, the upper one with the old contents (`src/mid.c`).
-- Code, small variables and translated code have fixed places in the caches, so that they do not push each other out. A search over recordings of about 180 games found the places of the code (`tools/places/`).
-- When pictures get full, a timer looks for a second where the processor is, and the busiest translated code moves together, so that none of it pushes other parts out (`jit_pack()` in `src/jit.c`). The sound program's code is packed the same way once the game has settled.
-- European games run at 50 pictures a second, on NTSC consoles too: the N64's video chip sends 313 lines then.
-- The sound has one fixed rate for the whole game; what the N64's picture is longer than the Genesis' goes into the number of
-  samples. While it waits, the processor stays in a loop that emulators know and skip.
-- Lists that are written from end to end (colours, lines, sound) take over cache lines without reading them from memory first.
+**CPUs**
+- The 68000 and the Z80 are dynamically recompiled to N64 machine code. Most of the code is recompiled before the game starts, the rest
+  while it runs. Every instruction keeps its original cycle count, and interrupts and chip accesses happen on the right cycle.
+- Idle loops, in which a game only waits for the next frame, are detected at run time and skipped (`src/wait.c`). In many games this
+  saves about half of the 68000's time. The result is the same as if the loop had run.
+- Cartridges larger than 2 MB are not loaded into memory. They are read in 4 KB pages as the game needs them, which leaves room for
+  recompiled code.
+
+**Video**
+- The RSP draws both planes, the window and the sprites, including line and column scrolling and shadow/highlight. The RDP then applies
+  the colours.
+- Colour changes during a frame are kept as a list, so changing a colour on every line costs little.
+- If a game changes graphics while they are being displayed, the frame is drawn in two parts, the upper one with the old graphics
+  (`src/mid.c`).
+- Interlaced double-resolution modes, such as the two-player mode of Sonic 2, are output as 480 interlaced lines, as on a Genesis.
+- European games run at 50 frames per second, also on NTSC consoles. The N64's video chip is switched to 313 lines for them.
+
+**Sound**
+- The RSP synthesises all six FM channels at the original rate of 53,267 samples per second.
+- The playback rate never changes. N64 frames are slightly longer than Genesis frames, so each one gets slightly more samples.
+
+**Speed**
+- Much of the speed depends on the CPU's small caches. The emulator's functions, its most used variables and the recompiled code have
+  fixed cache locations, so that they don't evict each other. The function layout was found by a search over recordings of 151 game
+  scenes (`tools/places/`).
+- When frames start to take too long, the emulator samples what the CPU is doing for about half a second and moves the busiest recompiled
+  code together, so that it doesn't conflict in the cache (`jit_pack()` in `src/jit.c`). The Z80's code is packed the same way once the
+  game has settled.
+- Buffers that are written from start to end (colours, line data, audio) claim their cache lines without first reading them from memory.
+- While the CPU waits, it runs an idle loop that N64 emulators recognise and skip.
 
 ## Results (2026-12-29)
 
-**Measured in ares, estimated for a console.** Share of the time a 60th of a second has; over 100% drops a picture.
-"RSP" is drawing and FM sound together. The graphics chip (RDP) can't be measured in ares.
+These are the 17 scenes of GENBENCH60, **measured in ares**. The percentages show how much of a frame's time (1/60 of a second) the chip
+needs on average. Above 100%, frames are dropped. The RSP figure covers drawing and FM sound. The RDP can't be measured in ares.
 
-| Test game | Processor, average | RSP, average | Pictures dropped |
+| Scene | CPU | RSP | Dropped frames |
 |---|---|---|---|
 | 1 processor | 29% | 37% | 0 of 132 |
 | 2 copying | 46% | 37% | 0 of 245 |
@@ -73,63 +84,77 @@ Controllers 1 and 2 work, as six-button pads.
 | 16 rotation | 50% | 53% | 0 of 244 |
 | 17 more colours | 29% | 82% | 0 of 243 |
 
-A real Genesis drops nothing in any part. The table counts only dropped pictures. The sound can have gaps
-and clicks with none dropped, as it had up to 0.2.3, so it is checked separately now.
+A real Genesis drops no frames in any scene. The table doesn't show audio dropouts, which are checked separately: up to version 0.2.3,
+the sound could crackle or cut out even when no frames were dropped.
 
-No game is called full speed yet. Every game gets measured again: its sound must have no gaps or clicks, a new picture must come
-at every refresh, and it must not stop in a long play, in gopher64 as well as in ares.
+**Games.** No game is called full speed yet. For that, a game has to show a new frame at every screen refresh, without audio dropouts,
+clicks or freezes over long play, in gopher64 as well as in ares. All games are still being tested against this.
 
-The pictures of about 920 games were compared with Genesis Plus GX's, 900 pictures of each. In many games every picture is
-found there too; where one isn't, it is mostly an animation that started a moment earlier or something random.
+Games start with a delay of half a second to a second. The emulator uses that time to find and recompile the game's code, which avoids
+stutter in new scenes.
 
-A game starts half a second to a second late: its code is looked for in the cartridge and translated first, so that new scenes
-don't stutter.
+**Accuracy.** About 920 games were compared with Genesis Plus GX for 900 frames each. In many of them every frame matches. Where one
+doesn't, the usual cause is an animation that started slightly earlier, or something random in the game.
 
-**Correctness.** Compared with Nuked-MD, a PC emulator rebuilt from photos of Sega's chips: same measured times within a
-few lines, same results of the work, and settled pictures equal pixel for pixel except the left edge of lines where a
-colour changes. The N64 build and the PC build give the same picture and sound in 100 pictures of each of the 17 parts.
+GENBENCH60 was also compared with Nuked-MD, a PC emulator based on photos of Sega's chips. The results are identical, the measured times
+agree within a few lines, and still frames match pixel for pixel, except at the left edge of lines where a colour changes. The N64 build and
+the PC build produce the same video and audio in 100 frames of each of the 17 scenes.
 
-When interrupts, blanking, scroll, colours and registers take effect along a line was measured on Nuked-MD and is the same
-here, for whole lines: a change in the middle of a line shows from the next one. That made Double Dragon 1 and 2, Killing
-Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
+Nuked-MD was also used to measure when interrupts, blanking, scrolling, colours and registers take effect within a line. UltraGen64
+follows these timings for whole lines, so a change in the middle of a line shows from the next one on. Getting this right made Double
+Dragon 1 and 2, Killing Game Show, Fatal Rewind, Joe and Mac and Ex-Mutants start.
 
-## What isn't there
+## Not supported yet
 
-- patterns rewritten at several places of one picture: all of them change at the last of these lines
-- the Mega CD and 32X; Virtua Racing at full speed (its own processor, the SVP, is translated, but busy races reach about two thirds of it); saves on flash chips
+- Tiles that are rewritten at several points during one frame: all of them change at the last of these lines
+- Virtua Racing at full speed. The extra processor in its cartridge, the SVP, is recompiled too, but busy races reach about two thirds of
+  full speed
+- Saves on flash chips
+- The Mega CD and the 32X
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `src/`, `rsp/` | the emulator |
+| `bench/` | GENBENCH60. `bench.bin` runs in any Genesis emulator and on a real Genesis; see `bench/README.md` |
+| `tests/` | the tests; see `CONTRIBUTING.md` |
+| `docs/` | the documentation site. Run `pnpm install && pnpm start` in there to view it locally |
+| `tools/` | scripts for adding a game to the ROM, running and profiling in ares, and scheduling RSP code |
 
 ## Building
 
-Needs [libdragon](https://github.com/DragonMinded/libdragon), preview branch (39d0d609 is known to work), with its place in
-`N64_INST` (`/opt/libdragon` if not set):
+You need the preview branch of [libdragon](https://github.com/DragonMinded/libdragon) (commit 39d0d609 is known to work). `N64_INST` has to
+point to it, unless it is in `/opt/libdragon`.
 
     make ultragen64.z64
     python3 tools/pack.py ultragen64.z64 bench/bench.bin genbench60-n64.z64
 
-`make debug.z64` builds the same with meters on the TV: how busy the three chips are, what the slowest pictures spent their time
-on, pictures shown twice and gaps in the sound. Z switches them; `docs/content/meters.md` explains them.
+`make debug.z64` builds a version with a performance overlay. It shows the load on all three chips, what the slowest frames spent their
+time on, repeated frames and audio dropouts. Press Z to switch between its pages; `docs/content/meters.md` explains them.
 
-`bench/Makefile` names what the test game needs. `tests/pc.sh` checks a change on the PC, without libdragon.
+`bench/Makefile` lists what is needed to build the benchmark. `tests/pc.sh` tests a change on the PC and doesn't need libdragon.
 
 ## License
 
-GPL-3.0, see `LICENSE`. `THIRD_PARTY.md` lists what comes from others. No games are included, and none may be added.
+GPL-3.0, see `LICENSE`. Code and data from other projects are listed in `THIRD_PARTY.md`. This repository contains no games, and none may
+be added.
 
-## Attribution
+## Credits
 
-UltraGen64 is written from scratch, but it stands on the work of others. Thank you to everyone behind these.
+UltraGen64 is written from scratch, but it wouldn't exist without the work of others. Thank you to everyone behind these projects:
 
-| Work | What it did for UltraGen64 |
+| Project | How UltraGen64 uses it |
 |---|---|
-| [libdragon](https://github.com/DragonMinded/libdragon) | the N64 library and toolchain that every ROM is built with |
-| [Nuked-MD](https://github.com/nukeykt/Nuked-MD) and [Nuked-OPN2](https://github.com/nukeykt/Nuked-OPN2) by nukeykt | the reference for a real Genesis: when things happen, pictures and FM sound |
-| [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX) by Eke-Eke | the reference for the pictures and sound of whole games |
-| [SingleStepTests](https://github.com/SingleStepTests): [680x0](https://github.com/SingleStepTests/680x0) and [z80](https://github.com/SingleStepTests/z80) | the test sets that both processors were checked with |
-| [SGDK](https://github.com/Stephane-D/SGDK) by Stephane Dallongeville | its sample programs were the first software to run here, and tests |
-| [ares](https://github.com/ares-emulator/ares) by Near and the ares team | the N64 emulator behind the tests and the measured speeds |
-| [wScottSh's ares](https://github.com/wScottSh/ares) | a version of ares that also models the memory's and the graphics chip's time, used to estimate the load on a console |
-| [rdp-timing-tests](https://github.com/Thar0/rdp-timing-tests) by Thar0 and [N64Research](https://github.com/Nekokabu/N64Research) by Nekokabu | times of the graphics chip measured on real consoles, which that estimate was checked against |
-| [gopher64](https://github.com/gopher64/gopher64) | the second N64 emulator that UltraGen64 is tried in |
-| [sodium64](https://github.com/Hydr8gon/sodium64) by Hydr8gon | an SNES emulator for the N64; keeping one sound rate for good is an idea from there |
+| [libdragon](https://github.com/DragonMinded/libdragon) | the N64 library and toolchain used to build every ROM |
+| [Nuked-MD](https://github.com/nukeykt/Nuked-MD) and [Nuked-OPN2](https://github.com/nukeykt/Nuked-OPN2) by nukeykt | the reference for a real Genesis: timing, video and FM sound |
+| [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX) by Eke-Eke | the reference for the video and audio of whole games |
+| [SingleStepTests](https://github.com/SingleStepTests): [680x0](https://github.com/SingleStepTests/680x0) and [z80](https://github.com/SingleStepTests/z80) | the test suites used to check both CPUs |
+| [SGDK](https://github.com/Stephane-D/SGDK) by Stephane Dallongeville | its sample programs were the first software to run here, and still serve as tests |
+| [ares](https://github.com/ares-emulator/ares) by Near and the ares team | the N64 emulator used for the tests and speed measurements |
+| [wScottSh's ares](https://github.com/wScottSh/ares) | a version of ares that also models memory and RDP timing, used to estimate the load on a real console |
+| [rdp-timing-tests](https://github.com/Thar0/rdp-timing-tests) by Thar0 and [N64Research](https://github.com/Nekokabu/N64Research) by Nekokabu | RDP timings measured on real consoles, used to check that estimate |
+| [gopher64](https://github.com/gopher64/gopher64) | the second N64 emulator used for testing |
+| [sodium64](https://github.com/Hydr8gon/sodium64) by Hydr8gon | an SNES emulator for the N64, which gave us the idea of never changing the audio rate |
 
-`THIRD_PARTY.md` has the licenses of what is included.
+`THIRD_PARTY.md` has the licenses of everything that is included.

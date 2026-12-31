@@ -24,13 +24,13 @@ type Row = [string, string, string, string, string, [string, number, number, num
 
 // in the order of the buttons
 const STATUS: Record<Status, {label: string; means: string}> = {
-  clean: {label: 'Clean so far', means: 'lost no picture and had no gap in the sound in 33 seconds of play'},
-  small: {label: 'Small hiccups', means: 'lost up to 19 of about 2,000 pictures in that play, or had short gaps in the sound'},
-  problems: {label: 'Has problems', means: 'lost 1% of the pictures or more, or crackled, lagged or crashed when played by hand'},
-  starts: {label: 'Starts', means: 'ran for 15 seconds in an older version; not judged yet for sound, even speed or longer play'},
-  fails: {label: "Doesn't run", means: "stops, or the screen stays empty"},
-  no: {label: 'Not supported', means: "needs an add-on or a chip that UltraGen64 doesn't have"},
-  untested: {label: 'Untested', means: 'nobody has tried it, or only with a faulty copy'},
+  clean: {label: 'No issues found', means: 'no dropped frames and no audio dropouts in a 33-second test'},
+  small: {label: 'Minor issues', means: 'fewer than 1% of the frames dropped (up to 19 of about 2,000), or audio dropouts, in that test'},
+  problems: {label: 'Major issues', means: '1% of the frames or more dropped, or crackling audio, lag or a crash when played by hand'},
+  starts: {label: 'Boots', means: 'ran for 15 seconds in an older version; audio, speed and longer play have not been checked yet'},
+  fails: {label: "Doesn't run", means: 'freezes or stays on a blank screen'},
+  no: {label: 'Not supported', means: 'needs an add-on or a cartridge chip that UltraGen64 does not emulate'},
+  untested: {label: 'Untested', means: 'not tried yet, or only with a bad or modified dump'},
 };
 
 const plain = (s: string) =>
@@ -39,14 +39,14 @@ const plain = (s: string) =>
     .normalize('NFD')
     .replace(/[^a-z0-9]+/g, '');
 
-// the same limits as in the list itself: 1% of the 60 pictures a second
+// the same limits as in the list itself: 1% of 60 frames per second
 const judge = (seconds: number, lost: number, gaps: number): Status =>
   !seconds ? 'fails' : lost >= seconds * 0.6 ? 'problems' : lost + gaps ? 'small' : 'clean';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const tell = (r: Run) =>
-  r.seconds ? `${count(r.lost, 'lost picture', 'lost pictures')}, ${count(r.gaps, 'gap', 'gaps')} in the sound in ${r.seconds} seconds` : "didn't run";
+  r.seconds ? `${count(r.lost, 'dropped frame', 'dropped frames')}, ${count(r.gaps, 'audio dropout', 'audio dropouts')} in ${r.seconds} seconds` : "didn't run";
 
 const GAMES: Game[] = (data as unknown as Row[]).map(([title, region, status, tested, note, runs, change, finished]) => ({
   title,
@@ -151,38 +151,35 @@ export default function Compatibility(): ReactNode {
       <main className={styles.main}>
         <h1>Compatibility</h1>
         <p className={styles.intro}>
-          <strong>UltraGen64 is in development, and no game is called ready yet.</strong> This list says how {GAMES.length}{' '}
-          Genesis and Mega Drive games have done in tests so far. Even the best status only means that a short test found
-          nothing.
+          <strong>UltraGen64 is in development, and no game counts as ready yet.</strong> This list covers {GAMES.length}{' '}
+          Genesis and Mega Drive games. Even &ldquo;No issues found&rdquo; only means that a short automated test went well.
         </p>
         <p className={styles.intro}>
-          Each game shows the releases it was played with. A robot plays it for 33 seconds (some only 17 with 0.2.5) in{' '}
-          <Link to="https://ares-emu.net/">ares</Link>, an emulator of the N64, while lost pictures and gaps in the sound are
-          counted. {GAMES.filter((g) => g.runs[0]?.version === VERSION).length} games in the list were played with version{' '}
-          {VERSION}, the newest. Not every release plays every game, so the status is that of the last release that did.
+          For each release, a script plays a selection of games for 33 seconds each (some for only 17 seconds with 0.2.5) in{' '}
+          <Link to="https://ares-emu.net/">ares</Link>, an N64 emulator, and counts dropped frames and audio dropouts. The
+          newest release, {VERSION}, was tested with {GAMES.filter((g) => g.runs[0]?.version === VERSION).length} of the games
+          in this list. A game&rsquo;s status comes from the last release it was tested with.
         </p>
         <p className={styles.intro}>
-          A game is marked <strong>slower</strong> when the same play loses at least 1% more pictures, or that many more gaps
-          in the sound, than with any earlier release. It keeps the mark until a release plays it as well as before, and every release
-          plays the marked games again. Slowdowns are repaired for all games at once, never with code for a single one.
+          <strong>Slower</strong> means that the same test drops at least 1% more frames than with an earlier release, or has
+          that many more audio dropouts. Games marked slower are tested again with every release, and keep the mark until they
+          run as well as before. Slowdowns are fixed in the emulator itself, never with code for a single game.
         </p>
         <p className={styles.intro}>
-          &ldquo;0.2.5 preview&rdquo; is a build from just before that release. &ldquo;Older version&rdquo; stands for a
-          shorter test before 0.2.5, which didn&rsquo;t listen for gaps.
+          <strong>Finished</strong> means that the game was played in ares from power-on to its last screen, using only button
+          input and no save states. The tag names the version that was used. These runs use a test build of that version that
+          plays back the input, and they cover one route through the game, not everything in it.
         </p>
         <p className={styles.intro}>
-          A game is marked <strong>finished</strong> when it was played in ares from power-on to its last screen, with buttons
-          only and no saved states. The mark names the version that did it. Such a run uses a test build of that version that
-          presses the buttons itself, and it takes one way through the game, not all of them.
+          &ldquo;0.2.5 preview&rdquo; is a build from shortly before that release. &ldquo;Older version&rdquo; is a shorter test
+          from before 0.2.5 that did not count audio dropouts. The notes also say when more than 5% of the frames differ from
+          Genesis Plus GX, another Genesis emulator. That can be a bug in either emulator, or the game simply played out
+          differently.
         </p>
         <p className={styles.intro}>
-          Longer play of the other games, and gopher64, a second emulator of the N64, are still to come. No game has been tried
-          on a real console.
-        </p>
-        <p className={styles.intro}>
-          Where more than 5% of the pictures differ from Genesis Plus GX, another Genesis emulator, the notes say so. That
-          can be a fault in either, or only a game that played out differently. What is missing for all games is under{' '}
-          <Link to="/docs/known-gaps">known gaps</Link>.
+          Longer play of the other games and tests in gopher64, a second N64 emulator, are still to come. Nothing has been
+          tested on a real console. Problems that affect every game are listed under{' '}
+          <Link to="/docs/known-gaps">known issues</Link>.
         </p>
 
         <div className={styles.filters} role="group" aria-label="Filter by status">
@@ -241,7 +238,7 @@ export default function Compatibility(): ReactNode {
             <option value="">All releases</option>
             {RELEASES.map((v) => (
               <option key={v} value={v}>
-                Played with {v}
+                Tested with {v}
               </option>
             ))}
           </select>
@@ -284,8 +281,8 @@ export default function Compatibility(): ReactNode {
                     {g.note}
                     {g.finish && (
                       <span className={styles.why}>
-                        Played from power-on to the end in {g.finish.minutes} minutes: {count(g.finish.lost, 'lost picture', 'lost pictures')},{' '}
-                        {count(g.finish.gaps, 'gap', 'gaps')} in the sound
+                        Played from power-on to the end in {g.finish.minutes} minutes: {count(g.finish.lost, 'dropped frame', 'dropped frames')},{' '}
+                        {count(g.finish.gaps, 'audio dropout', 'audio dropouts')}
                       </span>
                     )}
                     {g.change && <span className={styles.why}>Against {g.change.than}: {g.change.note}</span>}

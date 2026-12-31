@@ -1,23 +1,24 @@
 ---
-description: A build of UltraGen64 that shows on the TV how busy the N64's chips are and what the slowest pictures spent their time on.
+sidebar_label: Performance overlay
+description: A build of UltraGen64 that shows on screen how busy the N64's chips are and what the slowest frames spent their time on.
 ---
 
-# Meters on the screen
+# Performance overlay
 
-`debug.z64` is UltraGen64 with meters. It is a ROM of its own, so the normal one carries none of this and is as fast as before. It works with every game, and it is meant for a real console: one photo of the TV tells how a game runs there.
+`debug.z64` is a separate build of UltraGen64 with a performance overlay. The normal ROM doesn't contain any of it, so it isn't slowed down. The overlay works with every game and is meant for real consoles: one photo of the TV shows how a game performs there.
 
 ```bash
 make debug.z64
 python3 tools/pack.py debug.z64 GAME.bin GAME-debug.z64
 ```
 
-The **Z** button of controller 1 goes from the meters to a table of the slowest pictures, to nothing, and back. Holding it for a second sets everything to zero.
+Press **Z** on controller 1 to switch between the overlay, a table of the slowest frames, and nothing. Hold Z for a second to reset all values.
 
-## The meters
+## The overlay
 
-A dark strip in the lower part of the picture, four times a second with new numbers:
+The overlay is a dark strip in the lower part of the screen. It updates four times a second:
 
-```text title="Part 6 of the test game, for example"
+```text title="Example: scene 6 of GENBENCH60"
 60HZ  CPU 68K Z80 DRW SND NEW RSP RDP
  1487  59  36   7  13   3   0  35  12
  1359  81  49  10  13   3   5  35  12
@@ -26,67 +27,69 @@ MADE 4 FLT 0 INT 225 COL 181
 REP 0 LATE 0 OUT 0 GAP 0 STORE 2
 ```
 
-The white line is now, an average over 16 pictures. The yellow one is the slowest picture so far: the one that kept the processor or the RSP busy longest. Both start with the picture's number, counted from the start of the game, so that the same picture can be found again in an emulator.
+The white line shows the current load, averaged over 16 frames. The yellow line shows the slowest frame so far, meaning the one that kept the CPU or the RSP busy longest. Both start with the frame number, counted from the start of the game, so you can find the same frame again in an emulator.
 
-All other numbers in these two lines are percent of the time that the game has for a picture, a 60th of a second, or a 50th for European games. The first line says which. A chip that needs 100 or more is late; such numbers are red.
+The other numbers in these two lines are percentages of the time available for one frame: 1/60 of a second, or 1/50 for European games. The header shows which one applies. A chip that reaches 100 or more is too slow, and its number turns red.
 
-| | Whose time it is |
+| Column | What it measures |
 |---|---|
-| `CPU` | the N64's processor, everything together. The next five are parts of it |
-| `68K` | the game's 68000, with its accesses to the video chip and everything that has no column of its own |
-| `Z80` | the sound program |
-| `DRW` | the lists that tell the RSP and the RDP what to draw |
-| `SND` | the lists for the sound |
-| `NEW` | translating code that hasn't run before |
-| `RSP` | the vector processor, drawing and FM sound |
-| `RDP` | the graphics chip. ares and gopher64 give it hardly any time, a console does |
+| `CPU` | total CPU time. The next five columns are parts of it |
+| `68K` | the game's 68000 code, including its accesses to the video chip and everything without a column of its own |
+| `Z80` | the sound driver |
+| `DRW` | preparing the display lists for the RSP and the RDP |
+| `SND` | preparing the sound commands |
+| `NEW` | recompiling code that hasn't run before |
+| `RSP` | drawing and FM sound on the RSP |
+| `RDP` | the RDP. ares and gopher64 report almost no time for it; a real console does |
 
-The next two lines say what was in those pictures, again now and in the slowest one:
+The next two lines show what happened in those frames, again for the current and the slowest one:
 
-| | |
+| Label | Meaning |
 |---|---|
-| `MADE` | pieces of code that were translated |
-| `FLT` | accesses that turned out to go somewhere else than expected, so that code had to be changed |
-| `INT` | line interrupts |
-| `COL` | colours that changed in the middle of the picture |
-| `1290K` | memory left for translated code. For two seconds it says `FLUSH` when all translated code was thrown away, and `PACK` when the busiest of it moved together |
+| `MADE` | blocks of code that were recompiled |
+| `FLT` | memory accesses that went somewhere unexpected, so that the code had to be patched |
+| `INT` | horizontal interrupts |
+| `COL` | colours changed during the frame |
+| `1115K` | free memory for recompiled code. For two seconds, `FLUSH` appears here when all recompiled code was discarded, and `PACK` when the busiest code was moved together |
 
-The last line counts what went wrong. In the test game it starts again with each part.
+The last line counts problems. In GENBENCH60, it is reset for each scene.
 
-| | |
+| Label | Meaning |
 |---|---|
-| `REP` | pictures that the TV showed twice because the next one wasn't ready |
-| `LATE` | pictures that were finished after their time. Two are always in store, so one late picture isn't seen |
-| `OUT` | pictures that were left out to catch up |
-| `GAP` | gaps in the sound |
-| `STORE` | the fewest pieces of sound that were in store, besides the two that the sound chip has. 0 is close to a gap |
+| `REP` | dropped frames: the previous frame was shown again because the next one wasn't ready |
+| `LATE` | frames that were finished late. Two frames are always buffered, so a single late frame isn't visible |
+| `OUT` | skipped frames: not drawn, in order to catch up |
+| `GAP` | audio dropouts |
+| `STORE` | the lowest number of audio buffers waiting, not counting the two in the audio interface. 0 means that a dropout was close |
 
-Below is a graph with one column for each picture, the last 222 of them. A column is the processor's time: green below 75%, yellow up to 100%, red above; the thin line is 100%. The blue dots are the RSP's time. A dark red column is a picture that was shown twice, a magenta or cyan dot at the top a flush or a pack.
+Below that is a graph of the last 222 frames, with one column per frame. The height shows the CPU time: green below 75%, yellow up to 100%, red above. The thin line marks 100%, and the blue dots show the RSP time. A dark red column is a repeated frame. A magenta or cyan dot at the top marks a flush or a pack.
 
-## The slowest pictures
+## The slowest frames
 
-The table has a line for each of the 17 parts of the test game. With other games a line is ten seconds, the newest in the place of the oldest; its number is green. The line `ALL` is everything since the start. While the test game shows its own results or a page of its tools, the meters and the table stay away; Z brings them back. The columns are those of the meters, but with `REP` in the place of `RDP`: it counts the pictures shown twice in that part. The RDP's time is in the debug output below.
+The table has one line for each of the 17 scenes in GENBENCH60. In other games, each line covers ten seconds and the newest line replaces the oldest; its number is green. The line `ALL` covers everything since the start. The columns are the same as in the overlay, except that `REP` replaces `RDP` and counts the dropped frames in that scene. The RDP time is in the debug output described below.
 
-The same lines, with all details, go to the debug output that ares and some flash cartridges have (ISViewer), whenever a part or ten seconds are over:
+The overlay and the table are hidden while GENBENCH60 shows its results or one of its tools. Press Z to show them again.
+
+At the end of each scene, or every ten seconds, the same information is written in full to the debug output (ISViewer), which ares and some flash cartridges support:
 
 ```text
 slowest of part 6: picture 1377, cpu 1156k of 1562k = 68000 812k, Z80 109k, lists 156k, sound 62k, new code 15k; RSP ...
 ```
 
-## What the meters cost
+## The cost of measuring
 
-The times shown are without the meters. The RDP draws them with a list of its own once it is done with a picture, and what the processor does for them comes after its time was taken.
+The overlay excludes its own CPU time from the values it shows. The RDP draws it in a separate step after the frame is finished, and the CPU prepares it after its own time was measured.
 
-In percent of a picture's time:
+As a percentage of a frame's time, it costs:
 
-| On the screen | Processor | RSP | RDP |
+| On screen | CPU | RSP | RDP |
 |---|---|---|---|
-| Meters | 0.6 | 0 | 1.5 |
+| Overlay | 0.6 | 0 | 1.5 |
 | Table | 0.6 | 0 | 3.7 |
 | Nothing | 0.4 | 0 | 0 |
 
-The line for the debug output takes another 4% of one picture, at the end of a part or of ten seconds.
+Writing to the debug output takes another 4% of one frame at the end of each scene or ten-second period.
 
-Do not compare single parts of `debug.z64` and `ultragen64.z64` closer than some 7%. Which translated code is moved together, and when, depends on where a clock happened to catch the processor, so it comes out differently in the two, sometimes for the better.
+When you compare single scenes in `debug.z64` and `ultragen64.z64`, ignore differences of less than about 7%. The emulator samples what the CPU is doing to decide which recompiled code to move together, so the result differs between the two builds, and either one can come out ahead.
 
-The tests of the game's own speed on the screen (`LINE` and `LOST` in GENBENCH60) say how a Genesis would do. They know nothing of the N64.
+The `LINE` and `LOST` values that GENBENCH60 itself shows on screen describe how a real Genesis would do. They say nothing about the N64.

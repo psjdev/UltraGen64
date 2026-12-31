@@ -1,30 +1,30 @@
 ---
-description: What has been measured so far, and what the measurements leave out.
+description: What has been measured so far, and what the measurements don't cover.
 ---
 
 # Results
 
-:::caution[These numbers don't show that a game plays well]
+:::caution[These numbers don't prove that a game plays well]
 
-They come from short runs in one emulator, ares. With older versions, games that lost nothing in ares have crackled, lagged and crashed in gopher64. So no game is called full speed or ready here.
+They come from short tests in one emulator, ares. In older versions, games that dropped no frames in ares still crackled, lagged and crashed in gopher64. That is why no game is called full speed or ready here.
 
 :::
 
-Everything here was measured in ares, not on a real console. ares counts the processor's and the RSP's clocks with their caches, but neither the RDP's load nor the waiting for shared memory.
+Everything on this page was measured in ares, not on a real console. ares counts CPU and RSP cycles, including cache misses. It doesn't count the load on the RDP or the time spent waiting for shared memory.
 
 ## GENBENCH60
 
-GENBENCH60 is a Genesis game written for this project. It asks the machine for 17 different things, one after the other. The hero is Reddy, a red panda, and one of the parts is a level that you can also play. It runs on any Genesis emulator and on a real Genesis.
+GENBENCH60 is a Genesis game written for this project as a benchmark. It runs through 17 scenes, each of which stresses the hardware in a different way. One of them is a level you can also play, starring Reddy the red panda. It runs in any Genesis emulator and on a real Genesis.
 
 <div className="shots">
-  <figure><Img className="shot" src="/img/bench/1.png" alt="Dots of light turning in a night sky over mountains" /><figcaption>1. Arithmetic and sorting, as much as fits</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/2.png" alt="A large red panda running over blue stripes" /><figcaption>2. 7 KB of new picture in every frame</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/3.png" alt="Dozens of balls, flying robots and coins over each other" /><figcaption>3. 80 sprites, more than fit on some lines</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/1.png" alt="Dots of light turning in a night sky over mountains" /><figcaption>1. Arithmetic and sorting, as much as fits into a frame</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/2.png" alt="A large red panda running over blue stripes" /><figcaption>2. 7 KB of new graphics every frame</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/3.png" alt="Dozens of balls, flying robots and coins over each other" /><figcaption>3. 80 sprites, more than the hardware can show on some lines</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/4.png" alt="A grid of metal plates bent into waves" /><figcaption>4. Both planes scrolled line by line</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/5.png" alt="Pillars at different heights over a lake" /><figcaption>5. Both planes scrolled column by column</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/6.png" alt="Mountains under a sunset in bands of colour" /><figcaption>6. An interrupt on every line changes colour and scroll</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/6.png" alt="Mountains under a sunset in bands of colour" /><figcaption>6. A horizontal interrupt on every line changes colour and scrolling</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/7.png" alt="A chain of balls crossing dark and light areas" /><figcaption>7. Shadow and highlight</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/8.png" alt="The red panda in a level with trees, coins and flying robots" /><figcaption>8. A level, as a normal game would do it</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/8.png" alt="The red panda in a level with trees, coins and flying robots" /><figcaption>8. A level from a typical platform game</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/9.png" alt="A machine with one eye over a bent grid, with balls and coins" /><figcaption>9. Everything at once</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/10.png" alt="A road running to the horizon" /><figcaption>10. A road with hills and bends</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/11.png" alt="A hall with columns and a patterned floor" /><figcaption>11. A floor and a ceiling in perspective</figcaption></figure>
@@ -32,13 +32,13 @@ GENBENCH60 is a Genesis game written for this project. It asks the machine for 1
   <figure><Img className="shot" src="/img/bench/13.png" alt="A machine with two jointed arms over flames" /><figcaption>13. Jointed arms over a wall of fire</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/14.png" alt="A searchlight on a flying robot over a city at night" /><figcaption>14. A cone of light that follows its target</figcaption></figure>
   <figure><Img className="shot" src="/img/bench/15.png" alt="A huge ball rolling after the red panda over a tiled plain" /><figcaption>15. A ball that grows as it rolls closer</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/16.png" alt="A plane seen from above over fields and lakes" /><figcaption>16. A whole landscape that turns</figcaption></figure>
-  <figure><Img className="shot" src="/img/bench/17.png" alt="A portrait of the red panda at sunset" /><figcaption>17. More colours than the palettes hold</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/16.png" alt="A plane seen from above over fields and lakes" /><figcaption>16. A whole landscape rotating</figcaption></figure>
+  <figure><Img className="shot" src="/img/bench/17.png" alt="A portrait of the red panda at sunset" /><figcaption>17. More colours than the palettes can hold</figcaption></figure>
 </div>
 
-The table is from 29 December 2026, shortly before version 0.2.5. It shows the share of a sixtieth of a second that each chip needs on average. Above 100% a picture would be dropped.
+The table below was measured on 29 December 2026, shortly before version 0.2.5. It shows how much of a frame's time (1/60 of a second) each chip needs on average. A chip that needs more than 100% drops frames.
 
-| Part | Processor | RSP | Pictures dropped |
+| Scene | CPU | RSP | Dropped frames |
 |---|---:|---:|---:|
 | 1. Processor | 29% | 37% | 0 of 132 |
 | 2. Copying | 46% | 37% | 0 of 245 |
@@ -58,43 +58,47 @@ The table is from 29 December 2026, shortly before version 0.2.5. It shows the s
 | 16. Rotation | 50% | 53% | 0 of 244 |
 | 17. More colours | 29% | 82% | 0 of 243 |
 
-"RSP" is drawing and FM sound together. Played from the first part to the last, nothing is dropped in ares. A tour that starts with the road drops three pictures there, while that part's code is still being translated. That happens below 100% too, because these are averages and single pictures need more.
+The RSP figure covers both drawing and FM sound. When the tour runs from start to finish, it drops no frames in ares. If it starts with the road scene instead, three frames are dropped there while the scene's code is still being recompiled. Frames can be dropped even when the average is below 100%, because single frames can take much longer than the average.
 
 ## Games
 
-A robot played 102 game files with version 0.2.6 for 33 seconds each in ares, about 2,000 pictures, and counted lost pictures and gaps in the sound. 42 of them are the hardest and the best-known games, the others were picked at random.
+For version 0.2.6, 102 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding and best-known games. The others were picked at random.
 
-| In 33 seconds | Files |
+| Result after 33 seconds | Files |
 |---|---:|
-| no picture lost, no gap in the sound | 58 |
-| fewer than 1% of the pictures lost | 30 |
-| 1% or more lost | 11 |
-| didn't start: old or damaged copies, which Genesis Plus GX doesn't start either | 3 |
+| no dropped frames, no audio dropouts | 58 |
+| less than 1% of frames dropped | 30 |
+| 1% or more dropped | 11 |
+| didn't start: old or damaged dumps that Genesis Plus GX can't start either | 3 |
 
-The hardest games of the library are among the 102, so they aren't an average. A robot pressing buttons doesn't get far into a game either, and later scenes can be harder.
+This is not an average of the whole library, because the most demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding.
 
-### From release to release
+### Compared with the previous release
 
-What makes one game faster can make another one slower, so each release is compared with the ones before it over the same play. 0.2.6 against 0.2.5:
+A change that speeds up one game can slow down another, so every release repeats the same tests as the ones before. This is 0.2.6 compared with 0.2.5:
 
 | | 0.2.5 | 0.2.6 |
 |---|---:|---:|
-| the 42 hard and well-known games, 33 seconds each: lost pictures | 637 | 516 |
-| the same: gaps in the sound | 364 | 247 |
-| 60 games picked at random, 17 seconds each: lost pictures | 133 | 567 |
-| the same: gaps in the sound | 111 | 547 |
+| 42 demanding and well-known games, 33 seconds each: dropped frames | 637 | 516 |
+| the same games: audio dropouts | 364 | 247 |
+| 60 games picked at random, 17 seconds each: dropped frames | 133 | 567 |
+| the same games: audio dropouts | 111 | 547 |
 
-Four of the 102 games are marked as slower: The King of Fighters '98 (unlicensed), which alone lost 395 pictures instead of 39, Burning Force, NHL 97 and NBA Live 97. Two are marked as faster, Duke Nukem 3D and The Lawnmower Man. A game counts as slower when it loses at least 1% more of its pictures, or that many more gaps in the sound, than with any earlier release. It stays marked until a release plays it as well as before.
+Four of the 102 games are marked as slower: The King of Fighters '98 (unlicensed), Burning Force, NHL 97 and NBA Live 97. The King of Fighters '98 alone went from 39 dropped frames to 395. Two are marked as faster: Duke Nukem 3D and The Lawnmower Man.
 
-Still to come, before any game is called ready:
+A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 
-- all other games, which were last played with an older version
+### What still has to be tested
+
+Before any game is called ready, these tests are still needed:
+
+- all other games, which were last tested with an older version
 - longer play without a crash
-- the same in gopher64
+- the same games in gopher64
 - a real console
 
-The [compatibility](/compatibility) page has the result of each game, release by release.
+The [compatibility](/compatibility) page shows the results of each game for each release.
 
 ## Accuracy
 
-Whether picture and sound are computed right is a separate question from whether they arrive in time. How the output is compared with other emulators, and what was found, is on the page about [testing](testing.md).
+These numbers only show whether frames and audio are ready in time, not whether they are correct. The [testing](testing.md) page explains how the output is compared with other emulators and what was found.

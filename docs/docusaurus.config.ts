@@ -13,7 +13,7 @@ const site = new URL(process.env.SITE_URL || (host ? `https://${host}/` : 'http:
 
 const config: Config = {
   title: 'UltraGen64',
-  tagline: "A Genesis emulator written for the Nintendo 64's own chips",
+  tagline: "A Sega Genesis emulator for the Nintendo 64",
   favicon: 'img/logo.svg',
   url: site.origin,
   baseUrl: site.pathname,
@@ -55,7 +55,7 @@ const config: Config = {
     colorMode: {respectPrefersColorScheme: true},
     announcementBar: {
       id: 'in-development',
-      content: 'UltraGen64 is in development. 0.2.6 is an early version, and no game is ready yet.',
+      content: 'UltraGen64 is in development. Version 0.2.6 is an early release, and no game is ready yet.',
       backgroundColor: '#ffc21a',
       textColor: '#0b0b0e',
       isCloseable: false,
