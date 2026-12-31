@@ -34,10 +34,10 @@ extern u8 jit_vec_tlb[], jit_vec_tlb_end[], jit_vec_gen[], jit_vec_gen_end[], ji
 u32 jit_code_lo, jit_code_hi;
 // A stretch begins with one instruction that traps unless enough clocks are left (jit_trap). The word in front of it says where it goes
 // on then: the 68000's address with bit 0 set, or code, mostly the kind that can stop anywhere. Where that word is run too it is an
-// instruction that does nothing and holds the address: SLTI, SLTIU, ANDI or ORI of register 0 (XORI: with FF on top).
+// instruction that does nothing and holds the address: SLTI, SLTIU, ANDI or ORI of register 0 (XORI: with FF on top; anything else there is left out, as the bus does).
 extern void jit_short(void);
 #define HEAD(first) (1u << 26 | CYC << 21 | 10 << 16 | (first))      // TLTI
-static inline u32 carry(u32 pc) { u32 v = pc >> 1 & 0x7fffff; return (pc >> 24 ? 14 : 10 + (v >> 21)) << 26 | (v >> 16 & 31) << 21 | (v & 0xffff); }
+static inline u32 carry(u32 pc) { u32 v = pc >> 1 & 0x7fffff; return (pc >> 22 == 0x3ff ? 14 : 10 + (v >> 21)) << 26 | (v >> 16 & 31) << 21 | (v & 0xffff); }
 #define IS_HEAD(w) ((w) >> 16 == HEAD(0) >> 16)
 #define OLD_HEAD 0x34           // TEQ of nothing: always
 static struct { u32 *at, to; } new_ways[256];           // where the newest exits go, by place: see way_of().
