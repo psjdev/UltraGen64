@@ -10,7 +10,7 @@ for g in marks waits polls empty zero split clear banks; do COLOURS=1 HASH=1 $T/
 tools/emu.sh $T/md.z64 150 51 > $T/md & for k in 1 2 3 4; do tools/emu.sh t_jit$k.z64 150 5$((k + 1)) > $T/j$k & done; wait; for g in marks waits polls empty zero split clear banks; do tools/emu.sh $T/$g.z64 60 51 > $T/$g; done
 d=$(paste -d' ' <(grep -a '^F ' $T/md | cut -d' ' -f1-4) <(head -100 tests/golden/genbench60.txt) | awk '$1 == "F" && $3 == $7 && $4 == $8 { n++ } END { print n + 0 }')
 echo "$d of 100 pictures the same"; [ "$d" = 100 ] || bad=1
-for l in "marks with the sprites' marks" "waits with the ways to wait for the video chip" "polls with loops that ask for room in the queue" "empty with line interrupts that do nothing" "zero with calls of address 0" "clear with line interrupts shut out" "banks with a cartridge of 5 MB"; do g=${l%% *}
+for l in "marks with the sprites' marks" "waits with the ways to wait for the video chip" "polls with loops that ask for room in the queue" "empty with line interrupts that do nothing" "zero with calls of address 0" "split with an interrupt at every place of a waiting loop" "clear with line interrupts shut out" "banks with a cartridge of 5 MB"; do g=${l%% *}
     d=$(paste -d' ' <(grep -a '^F ' $T/$g | tr -d '\r' | cut -d' ' -f1-4,6) $T/$g.pc | awk '$1 == "F" && $3 == $8 && $4 == $9 && $5 == $10 { n++ } END { print n + 0 }')
     echo "$d of 100 pictures ${l#* } the same"; [ "$d" = 100 ] || bad=1
 done

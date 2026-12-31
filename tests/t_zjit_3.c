@@ -29,12 +29,12 @@ int main(void) {
         // programs live in a small area, so that they get at each other's code now and then
         for (int i = 0; i < 0x2000; i++) z80_ram[i] = op();
         for (int i = 1; i < 0x2000; i++) if (z80_ram[i - 1] == 0xed && rnd() & 1) { static const u8 b[4] = { 0xa0, 0xa0, 0xa8, 0xb0 }; z80_ram[i] = b[rnd() & 3]; }
-        for (int i = 2; i < 0x2000; i++) if (z80_ram[i - 2] == 0x32 || z80_ram[i - 2] == 0x3a || z80_ram[i - 2] == 0xcd || z80_ram[i - 2] == 0xc3) if (rnd() & 7) z80_ram[i] = (rnd() & 3) ? rnd() & 0x1f : 0x40;
+        for (int i = 2; i < 0x2000; i++) if (z80_ram[i - 2] == 0x32 || z80_ram[i - 2] == 0x3a || z80_ram[i - 2] == 0xcd || z80_ram[i - 2] == 0xc3) if (rnd() & 7) z80_ram[i] = (rnd() & 3) ? rnd() & 0x3f : 0x40;
         z_cold = prog % 5 ? 0 : 128; z_few = prog % 3 ? 1 : 8; z80_flush(); z_exact = prog & 1 || prog < 40; z_keep_r = 1; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
-        z80.hl.w &= 0x1fff; z80.de.w &= 0x3fff; z80.sp.w = 0x1a00 + (rnd() & 0x5ff); z80.ix.w &= 0x1fff; z80.iy.w = 0x1f80 + (rnd() & 0xff); z80.pc.w = rnd() & 0x1fff; z80.im = 1;
+        z80.hl.w &= 0x1fff; z80.de.w &= 0x3fff; z80.sp.w = 0x1a00 + (rnd() & 0x5ff); z80.ix.w &= 0x1fff; z80.iy.w = 0x1f80 + (rnd() & 0xff); z80.pc.w = rnd() & 0x3fff; z80.im = 1;
         for (int k = 0; k < 60 && bad < 6; k++) {
             // the same place over and over, with bytes that go back and forth between two or three values
-            static u16 fa[6]; static u8 fv[6][3]; static u16 pc0; if (!k) { pc0 = z80.pc.w = rnd() % 0xe00; for (int i = 0; i < 6; i++) { fa[i] = pc0 + rnd() % 24; for (int j = 0; j < 3; j++) fv[i][j] = op(); } }
+            static u16 fa[6]; static u8 fv[6][3]; static u16 pc0; if (!k) { pc0 = z80.pc.w = rnd() % 0xe00 | (rnd() & 0x2000); for (int i = 0; i < 6; i++) { fa[i] = (pc0 & 0x1fff) + rnd() % 24; for (int j = 0; j < 3; j++) fv[i][j] = op(); } }
             if (prog & 2) { if (rnd() & 3) z80.pc.w = pc0, z80.halted = 0; for (int i = 0; i < 6; i++) if (rnd() & 1) { u8 v = fv[i][rnd() % 3]; if (z80_ram[fa[i]] != v) { z80_ram[fa[i]] = v; void z80_poked(u32); z80_poked(fa[i]); } } }
             int n = 1 + (rnd() & (k & 1 ? 1023 : 63)); z80_t s0 = z80, a, b; memcpy(ram0, z80_ram, 0x2000);
             side = nlog = 0; z80.cycles = n; z80_interp(); a = z80; int n0 = nlog; memcpy(ram1, z80_ram, 0x2000);
@@ -53,7 +53,7 @@ int main(void) {
                     z80 = s0; z80.cycles = m2; side = nlog = 0; z80_interp(); a = z80; memcpy(ram1, z80_ram, 0x2000);
                     for (int i = 0; i < 0x2000; i++) if (z80_ram[i] != ram0[i]) { z80_ram[i] = ram0[i]; void z80_poked(u32); z80_poked(i); }
                     z80 = s0; side = 1; nlog = 0; z80_run(m2); b = z80; if (!z_exact) a.af.b.l = b.af.b.l = 0; a.ei_wait = b.ei_wait = 0;
-                    if (memcmp(&a, &b, sizeof a) || memcmp(ram1, z80_ram, 0x2000)) { extern u8 *z_changed; debugf("from here with %d clocks:", m2); P(a); P(b); debugf("\n changed:"); for (int i = 0; i < 32; i++) debugf(" %d", z_changed[s0.pc.w + i]); debugf("\n"); break; }
+                    if (memcmp(&a, &b, sizeof a) || memcmp(ram1, z80_ram, 0x2000)) { extern u8 *z_changed; debugf("from here with %d clocks:", m2); P(a); P(b); debugf("\n changed:"); for (int i = 0; i < 32; i++) debugf(" %d", z_changed[(s0.pc.w + i) & 0x1fff]); debugf("\n"); break; }
                 }
                 break;
             }
