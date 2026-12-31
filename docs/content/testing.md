@@ -9,7 +9,7 @@ An emulator can be wrong in ways that nobody notices for months. UltraGen64 is c
 ```mermaid title="What is compared with what"
 flowchart LR
   N[N64 build<br/>translators, RSP]:::rsp -->|same picture and sound,<br/>bit for bit| P[PC build<br/>interpreters, plain C]:::cpu
-  P -->|same as before,<br/>5,200 pictures and<br/>9,500 of the tools| G[(Stored list)]:::mem
+  P -->|same as before,<br/>5,200 pictures and<br/>13,700 of the tools| G[(Stored list)]:::mem
   P -->|900 pictures each<br/>of about 920 games| X[Genesis Plus GX]:::ext
   P -->|times and pictures| K[Nuked-MD<br/>made from chip photos]:::ext
 ```
@@ -24,7 +24,7 @@ That catches mistakes in the translators and in the RSP code. It does not catch 
 
 | Command | What it checks | Needs |
 |---|---|---|
-| `tests/pc.sh` | 5,200 pictures of the test game's tour with their sound, and 9,500 of its tools, against stored lists | gcc, Python 3 |
+| `tests/pc.sh` | 5,200 pictures of the test game's tour with their sound, 9,500 of its tools and 4,240 of its slowdown scenes, against stored lists | gcc, Python 3 |
 | `tests/n64.sh` | the N64 build against the PC build for 100 pictures, and random stretches of 68000 code, translated against interpreted | libdragon, ares, Xvfb |
 | `tests/crash.sh` | that the log of the screen after a crash says what happened and where, for 16 ways to crash; with `SHOTS=folder` it keeps the pictures to look at | the same |
 | `tests/sound.sh GAME.bin` | the sound of a game against a Genesis' chips, see [below](#sound) | gcc, Python 3 with numpy, network the first time; ares and `genprof.z64` for the N64 build |

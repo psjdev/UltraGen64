@@ -41,6 +41,7 @@ The first 120 bytes of the work RAM hold the part, the picture's number and the 
 | self-check | 38 small checks of the chips: sprite marks, counters, interrupts, copies, video memory, the 68000's sums and flags, exceptions, the sound side. Each gives a number and PASS or FAIL, or 50HZ where a European console has to be different. START goes on with the 17 tests and a table |
 | long run | checks and tests round after round, from the second round on in another order each time, for as long as it is left on. The first round is the measure: an error is what comes out differently later on, or a picture that is late in any round. The first one stays on the screen and in battery memory: round, test and kind |
 | load sliders | sprites and their size, lines with an interrupt, sound channels, processor work and copying, one by one or together. C turns the chosen one up by itself until pictures are lost, and shows the limit |
+| slowdowns | 12 scenes that do what made real games slow on the N64, see [below](#the-slowdown-scenes) |
 | sound and sync | a steady 440 Hz from the FM chip, the tone generator or the sample channel, so that crackles, wobble and a wrong pitch stand out; once a second a flash with a beep. Moving the beep until both seem to come at once measures a delay |
 
 On the N64, B is the A of the Genesis, A the B, and R or C-down the C. With `debug.z64` GENBENCH60 also sees the N64's own load: the
@@ -61,6 +62,41 @@ The tools are a second program in the other half of the cartridge, with a copy o
 pictures, sounds and times are what they were, and its code is the same at the same addresses, since the speed on the N64 depends on places.
 UltraGen64, which translates a game before it starts, doesn't find the tools until they are opened (`HIDDEN` in the `Makefile`).
 A test from the menu needs up to two lines more or less than in the tour.
+
+## The slowdown scenes
+
+SLOWDOWNS in the menu opens 12 scenes that aren't part of the tour. Each one does a single thing that made real games drop frames in
+UltraGen64, while a Genesis handles it with time to spare. They contain no code, graphics or sound from those games. ALL OF THEM plays them in
+a row, four seconds each, and shows a table. A single scene repeats, with the same buttons as the 17 tests.
+
+| Scene | What it does | Average | Highest | Seen in |
+|---|---|---|---|---|
+| 1 IRQ every line | a horizontal interrupt on every line while the 68000 runs code without loops, so it is interrupted at a different place each time | 109 | 140 | The Lawnmower Man |
+| 2 long fill | one long loop writes to video memory from the blank until far into the frame, with line interrupts on but masked | 195 | 221 | Kid Chameleon |
+| 3 idle loop | waits for the end of the frame in a loop, with line interrupts on but masked | 25 | 40 | The King of Fighters '98 |
+| 4 write per line | waits for each line and writes a colour and two scroll values, most of them unchanged | 226 | 226 | racing games |
+| 5 status reads | reads the video chip's status thousands of times a frame | 204 | 214 | Daffy Duck in Hollywood, The Incredible Hulk |
+| 6 streaming | sends tile graphics while the frame is being drawn, a few bytes a line | 107 | 207 | Shanghai 3, Thunder Force IV, Chuck Rock |
+| 7 unrolled code | hundreds of copy instructions in a row instead of a loop, a different routine every half second | 113 | 126 | Chase H.Q. II, Super H.Q. |
+| 8 new scenes | 150 routines that have never run before, every 48 frames | 108 | 130 | HardBall III |
+| 9 self-modifying | a line interrupt in RAM that changes its own instructions on every line | 44 | 64 | OutRunners, OutRun, Super Monaco GP, Comix Zone, Contra: Hard Corps |
+| 10 Z80 bus | the Z80 is never idle, and the 68000 takes its bus 150 times a frame | 95 | 105 | Crystal's Pony Tale |
+| 11 FM busy flag | reads the FM chip's busy flag before every write | 112 | 122 | about two thirds of all games |
+| 12 tagged address | an address register holds a flag in its top byte, which the 68000 ignores, from the middle of the scene on | 107 | 118 | F1, HardBall III, Blood Shot |
+
+Average and highest are the last line that the 68000 needed, as in the table above. A Genesis drops no frame in any of them.
+
+With `debug.z64` the table has another column, N64: the frames that the N64 dropped or skipped, plus audio dropouts. It includes the moment when
+UltraGen64 recompiles a scene for the first time, because a player would see that too.
+
+What the scenes can't show is bad luck with the N64's caches. A game can lose a few percent only because two of its routines end up in the same
+cache lines, and that changes with every version.
+
+The scenes are in `slow.c` and `slow.s`, and `slowcode.py` generates the large amounts of code for scenes 1, 3, 7, 8, 9 and 12. `slowrefs.h` has the
+expected results, from the PC build of UltraGen64. Genesis Plus GX computes the same checksums, and so does Nuked-MD
+in a short run of 10 frames a scene, with times within 3 lines. Scene 11's times come from Genesis Plus GX: UltraGen64 doesn't emulate the busy flag
+yet, finishes sooner than a Genesis, and therefore gets TIME instead of PASS.
+`make X="-DAUTO=6"` builds a ROM that starts with these scenes, and `make X="-DAUTO=6 -DCASE=2"` one that plays only scene 2.
 
 ## How the pictures are made
 

@@ -1,0 +1,44 @@
+; Z80 BUS (slow.c): a sound program that never waits. It mixes two soft tones into the sample channel as fast as it can, from a
+; table of 256 values at 0x1000. The 68000 writes a byte to 0x1f10, which changes the second tone
+    .org 0
+    di
+    ld sp, 0x1fe0
+    ld ix, 0x4000
+    ld (ix+0), 0x2b
+    nop
+    nop
+    ld (ix+1), 0x80
+    ld hl, 0            ; where each tone is, in 256ths
+    ld de, 0
+    ld bc, 0
+main:
+    push de
+    ld de, 0x0355       ; the first tone's step
+    add hl, de
+    pop de
+    ld a, (0x1f10)
+    and 3
+    add a, 0x2b
+    add a, e
+    ld e, a
+    ld a, d
+    adc a, 4
+    ld d, a
+    push hl
+    ld l, h
+    ld h, 0x10
+    ld a, (hl)
+    ld l, d
+    add a, (hl)
+    pop hl
+    inc bc
+    bit 7, b            ; now and then one of the tones a little softer
+    jr z, 1f
+    srl a
+    add a, 32
+1:  ld iy, 0x4000
+    ld (iy+0), 0x2a
+    ld (iy+1), a
+    ld a, c
+    ld (0x1f11), a
+    jp main
