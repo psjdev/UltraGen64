@@ -235,8 +235,17 @@ jit_interp:
 
 # in front of a place that a waiting loop comes back to (wait.c), at = the place
     .globl jit_wait
-jit_wait:
-    sw ra, X_RET(sp)
+jit_wait:                           # at: the 68000's pc
+    srl v1, AT, 1
+    andi v1, v1, 31
+    lui v0, %hi(jit_quiet)
+    addu v1, v1, v0
+    lbu v0, %lo(jit_quiet)(v1)
+    beqz v0, 1f
+    addiu v0, v0, -1
+    jr ra
+    sb v0, %lo(jit_quiet)(v1)
+1:  sw ra, X_RET(sp)
     SAVE68
     SAVET
     jal jit_wait_c

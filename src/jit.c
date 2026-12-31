@@ -1393,7 +1393,9 @@ static block_t *small_one(u32 pc, place_t *q) {
 extern void jit_wait(void);
 #define TURNS 8
 static struct { u32 pc; u16 rest; u8 fails; u8 span; s32 worth; } waits[WAITS]; static struct { wait_t w; u8 apart[1024 - sizeof(wait_t)]; } turn[TURNS + 2] PLACE(turn); static int nwaits; static u8 wait_known[1024];
-static u8 short_ones[WAITS];
+static u8 short_ones[WAITS], streak[WAITS];
+u8 jit_quiet[32];       // by the 68000's address: how many times jit_wait goes on without asking
+#define QUIET_AT(pc) jit_quiet[(pc) >> 1 & 31]
 static int wait_no(u32 pc) { int k = 0; while (k < nwaits && waits[k].pc != pc) k++; return k; }
 // does this stretch wait in a way that idle_loop() knows, going back to its start at the end?
 static int idles(ins_t *t, int n) {
@@ -2186,17 +2188,18 @@ static int wait_c(u32 pc) {
     if (known && !w->once && !wait_input(w)) { w->len = 0; return 0; }          // what it waited for is there, likely
     if (!known || !wait_regs(w)) {
         if (was != pc || r[0] != cpu68k.r[0] || memcmp(r, cpu68k.r, sizeof r)) {
-            was = pc; memcpy(r, cpu68k.r, sizeof r);
+            was = pc; memcpy(r, cpu68k.r, sizeof r); if (streak[k] < 8) streak[k]++; else QUIET_AT(pc) = 15;      // (it works: look at each 16th turn)
             // asked for nothing, over and over: the game works here too, and asking costs more than what was ever left out
         no: if ((waits[k].worth -= 25) < -100000) { waits[k].pc = 1; block_t *b = find(pc); if (b) again_later(b); }
             return 0;
         }
-        if (waits[k].rest) { waits[k].rest--; if (waits[k].fails == 6) goto no; return 0; }
+        streak[k] = 0;
+        if (waits[k].rest) { waits[k].rest--; if (waits[k].rest > 15) waits[k].rest -= 15, QUIET_AT(pc) = 15; if (waits[k].fails == 6) goto no; return 0; }
     }
     // (it would have to be noted anew, and that takes as long as 20 to 30 turns: are there so many left?)
     // (but where line interrupts keep it short each time, once is enough for all of them)
     if (c < waits[k].span * 960 && (!known || w->once || !wait_regs(w)) && (short_ones[k] < 60 ? ++short_ones[k] : 0)) return 0;
-    short_ones[k] = 0;
+    short_ones[k] = streak[k] = 0;
     cpu68k.pc = pc; wait_steps = 0; if (!known) w->dead = ~live_at(pc, 2) & fALL; int v = wait_skip(w);
     // A turn on trial takes the interpreter as long as 20 in translated code. Where it keeps being for nothing (a loop that is
     // too long, or works after all), the next trial comes later and later. (Often only the first turn of a picture has something
