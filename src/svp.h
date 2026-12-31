@@ -2,9 +2,9 @@
 #include "md.h"
 typedef struct {
     u16 ram[512];               // two banks of 256 words
-    u32 a; u16 x, y, st, pc, stack[8]; u8 sp, half, set, stop;
+    u32 a; u16 x, y, st, pc, stack[8]; u8 sp, half_, set, stop;
     u32 pmc, from[8], to[8];    // the pointers into the memory outside: mode << 16 | address, one to read and one to write for each port
-    u8 r[8];                    // half: PMC has its address; set: has its mode too
+    u8 r[8];                    // half_: PMC has its address; set: has its mode too
     u16 xst, state;             // the word between the two processors; bit 1: the 68000 wrote it, bit 0: the SVP did
     s32 left; u32 key;          // clocks to go; key: which translated code fits now
     u32 was_a, was_xy, was_pc, was_pmc, was_from[8]; u8 ended, high, fresh; u32 t;      // was: at the last jump back; ended: the time is looked at now; fresh: new program memory

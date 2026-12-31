@@ -71,8 +71,8 @@ void own_port_w(u32 a, u32 v) {
 static const u8 steps[8] = { 0, 1, 2, 4, 8, 16, 32, 128 };
 u32 svp_port(int n, int write, u32 v) {
     u32 *p = write ? &S.to[n] : &S.from[n];
-    if (S.set) { *p = S.pmc; S.set = S.half = 0; return 0; }                // the access after PMC only sets the pointer
-    S.half = 0;
+    if (S.set) { *p = S.pmc; S.set = S.half_ = 0; return 0; }                // the access after PMC only sets the pointer
+    S.half_ = 0;
     if (n != 4 && !(S.st & 0x60)) {
             if (n == 0) { if (write) { S.state = v; return 0; } v = S.state; if (v & 2) S.state &= ~2; return v; }
         if (n == 3) { if (write) { S.xst = v; S.state |= 1; return 0; } return S.xst; }
@@ -97,15 +97,15 @@ u32 svp_port(int n, int write, u32 v) {
     S.pmc = *p = at; return v & 0xffff;
 }
 // read as the second half it gives the address turned by one dot: that is how two colors change places from line to line
-static u32 pmc_r(void) { if (S.half) { S.half = 0; S.set = 1; return (S.pmc << 4 & 0xfff0) | (S.pmc >> 4 & 15); } S.half = 1; S.set = 0; return S.pmc & 0xffff; }
-static void pmc_w(u32 v) { if (S.half) { S.pmc = (S.pmc & 0xffff) | v << 16; S.half = 0; S.set = 1; } else { S.pmc = (S.pmc & 0xffff0000) | v; S.half = 1; S.set = 0; } }
+static u32 pmc_r(void) { if (S.half_) { S.half_ = 0; S.set = 1; return (S.pmc << 4 & 0xfff0) | (S.pmc >> 4 & 15); } S.half_ = 1; S.set = 0; return S.pmc & 0xffff; }
+static void pmc_w(u32 v) { if (S.half_) { S.pmc = (S.pmc & 0xffff) | v << 16; S.half_ = 0; S.set = 1; } else { S.pmc = (S.pmc & 0xffff0000) | v; S.half_ = 1; S.set = 0; } }
 
 // ---- the processor ----
 static u32 svp_reg_r(int n) {
     switch (n) {
     case 0: return 0xffff; case 1: return S.x; case 2: return S.y; case 3: return S.a >> 16; case 4: return S.st;
     case 5: S.sp = S.sp ? S.sp - 1 : 5; return S.stack[S.sp];
-    case 6: return S.pc; case 7: return P_ >> 16; case 14: return pmc_r(); case 15: S.half = S.set = 0; return S.a & 0xffff;
+    case 6: return S.pc; case 7: return P_ >> 16; case 14: return pmc_r(); case 15: S.half_ = S.set = 0; return S.a & 0xffff;
     case 13: return 0;
     default: return svp_port(n - 8, 0, 0);
     }
@@ -162,7 +162,8 @@ void svp_step(void) {
     }
     if (o == 2) {
         if ((op & 0xfe00) == 0x4a00) { svp_reg_w(d, svp_code(S.a >> 16)); return; }
-        v = svp_next(); S.ended = 1; if (!svp_holds(op)) return;
+        v = svp_next(); if (!svp_holds(op)) return;
+        if (v < S.pc || (v < 0x400 && S.pc >= 0x400)) S.ended = 1;           // the time is only looked at here, as in svpjit.c
         if ((op & 0xfe00) == 0x4800) svp_reg_w(5, S.pc);
         if (v < S.pc && svp_quiet(v, S.pc) && svp_waits(v) && S.left > 0) S.left = 0;
         S.pc = v; return;
