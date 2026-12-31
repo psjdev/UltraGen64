@@ -16,7 +16,7 @@ static const copy_t copies[] = {
     { 0x00000000, 0x000dd4a6, 0xd6fc, LATCH },
     { 0x00fffff0, 0x00000300, 0x47f9, SWAP },
 };
-static const copy_t *copy; static u8 kind, latch[128], bank, size, shown; static u8 *under;
+static const copy_t *copy; static u8 kind, latch[128], echo[2], echoes, bank, size, shown; static u8 *under;
 #define SWAP_AT 0x770077
 #define BOOT_AT 0x7e000
 
@@ -60,18 +60,21 @@ int copy_init(void) {
     return kind;
 }
 void copy_reset(void) {
-    memset(latch, 0, sizeof latch); bank = 0; if (kind < SWAP) return;
+    memset(latch, 0, sizeof latch); echoes = 0; bank = 0; if (kind < SWAP) return;
     if (kind == BOOT) { shown = 1; cover(BOOT_AT); } else if (shown) shown = 0, cover(0);
 }
 u32 copy_r8(u32 a) {
     if (own_ram) return own_port_r(a);
     if (kind == ANSWERS) for (int k = 0; k < 4; k++) if (copy->says[k].at == a) return copy->says[k].v;
+    if (a - 0x400000 < 8 && echoes >> (a >> 2 & 1) & 1) return echo[a >> 2 & 1];
     if (kind == LATCH && a >> 8 == 0xa130) return a & 1 ? latch[a >> 1 & 127] >> 1 : 0;
     return 0xff;
 }
 void copy_w8(u32 a, u32 v) {
     if (own_ram) { own_port_w(a, v); return; }
-    if (kind == LATCH && a >> 8 == 0xa130 && a & 1) latch[a >> 1 & 127] = v;
+    // Two registers at 400000 and 400004, which can be read back two bytes further on. Any plain cartridge that writes there has them.
+    if (kind == PLAIN && a - 0x400000 < 8) echo[a >> 2 & 1] = v, echoes |= 1 << (a >> 2 & 1);
+    else if (kind == LATCH && a >> 8 == 0xa130 && a & 1) latch[a >> 1 & 127] = v;
     else if (kind == SWAP && a == SWAP_AT && (v & 1) != shown) { shown = v & 1; cover(shown ? 0x8000 : 0); }
     else if (kind == BOOT) {      // 402000: how many 128 KB, 404000 and 400000: from which on, and go
         if (a == 0x404000) bank = v & 7;

@@ -44,9 +44,11 @@ u32 pad_lines(int k, int th) {
     v = (b >> 2 & 0x30) | (b & 3); if (n == 2) v &= 0x30; else if (n == 3) v |= 15;
     return v;
 }
+static u32 tap_since __attribute__((section(".bss.apart")));
 // Sega's Team Player: TH low starts it, every change of TR then brings the next four bits
 static u32 tap_r(void) {
     u32 tl = md.tap_state >> 1 & 0x10, n = md.tap_n;
+    if (n > 7) md.tap_try = TAP_SURE;
     if (n == 0) return tl | 3; if (n == 1) return tl | 15; if (n < 4) return tl;
     int kind = md.three ? 0 : 1; if (n < 8) return tl | (n - 4 < md.npads ? kind : 15);
     int each = 2 + kind, k = (n - 8) / each; if (k >= md.npads) return tl | 15;
@@ -66,6 +68,7 @@ static void pads_changed(int p) {
 }
 static u32 pad_r(int p) {
     u32 v = 0x7f; int th = OUT(p) >> 6 & 1;
+    if (md.tap_try == 1 && md.frames - tap_since > 1) md.tap = TAP_NONE, md.tap_try = 0;
     if (md.tap == TAP_SEGA && !p) v = tap_r(); else if (md.tap == TAP_EA) { if (!p) v = md.tap_n & 4 ? 0x7c : pad_lines(md.tap_n & 3, th); }
     else if (p < md.npads && p < 2) {
         v = pad_lines(p, th);
@@ -83,8 +86,23 @@ static u32 io_r(u32 a) {
     }
     return 0;
 }
+// Which adapter for more than two pads does a game know? It shows in how it looks for one, whatever its header says.
+// EA's: 7C on the second socket's lines, then the first one must answer with 0 in its two lowest. Sega's: TR is driven too, as no
+// pad needs it. Before that many ask with TR's bit set what is plugged in (70, 30): that is answered once as the adapter does. A
+// game that then reads no pad through the adapter wanted to know something else, and gets its pads.
+static __attribute__((noinline, section(".text.asks"))) void tap_ask(int r, u32 v) {
+    if (r == 5) { if (v == 0x7f && md.pad_data[1] == 0x7c) md.tap = TAP_EA; return; }
+    if (md.tap == TAP_EA) return;
+    int drives = md.pad_ctrl[0] & 0x20;
+    if (r == 4) { if (v & 0x20) md.tap = TAP_SEGA, md.tap_try = 2; else if (drives && md.tap_try == 2) md.tap_try = 1, tap_since = md.frames; }
+    else if (r == 1 && !drives && v & 0x40) {
+        if (md.tap == TAP_ASK && v & 0x20) md.tap = TAP_SEGA, md.tap_try = 1, tap_since = md.frames;
+        else if (md.tap_try == 1 && !(md.pad_data[0] & 0x40)) md.tap = TAP_NONE, md.tap_try = 0;
+    }
+}
 static void io_w(u32 a, u32 v) {
     int r = a >> 1 & 15;
+    if (md.npads > 2 && md.tap_try < TAP_SURE) tap_ask(r, v);
     if (r >= 1 && r <= 3) { md.pad_data[r - 1] = v; pads_changed(r - 1); }
     if (r >= 4 && r <= 6) {
         int p = r - 4, low = md.pad_ctrl[p] & ~md.pad_data[p] & 0x40; md.pad_ctrl[p] = v;

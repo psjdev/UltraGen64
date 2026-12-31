@@ -37,8 +37,11 @@ static const u8 *bank_at(u32 b) {
     u32 at = b << 19, all = 0x80000; while (all < md.rom_size) all <<= 1; at &= all - 1;
     return at < md.rom_size ? md.rom + at : 0;
 }
+// Battery memory behind the end of a small ROM: nothing else is ever there (Barver Battle Saga writes FF to all of these addresses).
+static int only_ram(int w) { return md.sram_end > md.sram_start && w >= (int)(md.sram_start >> 19) && w <= (int)(md.sram_end >> 19) && w << 19 >= (int)md.rom_size; }
 void mdcart_banks(u32 a, u32 v) {         // 0xa130f3 - ff
     int w = a >> 1 & 7; if (!w) return;
+    if (only_ram(w)) return;
     v &= 0x3f; if (v == bank_now[w]) return;
     int on = md.sram_on; if (on && md.sram_start >> 19 == (u32)w) sram_show(0);
     bank_now[w] = v; window(w, bank_at(v)); if (on) sram_show(1);
@@ -89,7 +92,8 @@ static void region(void) {
 }
 // rom_size: in whole pieces of 512 KB
 void mdcart_init(void) {
-    file_end = mdcart_end(md.rom); wire = sockets = 0; memset(&ee, 0, sizeof ee); ee.sda = ee.scl = ee.out = 1; md.sram_start = 1; md.sram_end = 0; region();
+    file_end = L32(0x1a0) ? md.rom_size - 1 : mdcart_end(md.rom);       // some unlicensed games have a program where the header should be
+    wire = sockets = 0; memset(&ee, 0, sizeof ee); ee.sda = ee.scl = ee.out = 1; md.sram_start = 1; md.sram_end = 0; region();
     u16 sum = md.rom[0x18e] << 8 | md.rom[0x18f]; u32 sp = L32(0); int ra = md.rom[0x1b0] == 'R' && md.rom[0x1b1] == 'A', want = 0;
     u32 s = L32(0x1b4) & 0xffffff, e = L32(0x1b8) & 0xffffff;
     for (u32 i = 0; i < sizeof boards / sizeof *boards; i++) {
@@ -114,20 +118,22 @@ void mdcart_init(void) {
     // Such a chip is there again and again in the empty half (Barkley 2 says 200001 and uses 230001 on), and headers may say
     // too little (Jack Nicklaus' Power Challenge Golf: 1 KB of the 2 it uses): 64 KB, repeated.
     if (ra && want && md.sram_start == 0x200000 && md.rom_size <= 0x200000) md.sram_end = 0x27ffff;
+    // Nothing says where a chip is that the header keeps quiet about (Chess has its at 300001): anywhere in the empty half
+    if (!ra && want && md.sram_start == 0x200000 && md.rom_size <= 0x200000) md.sram_end = 0x3fffff;
     if (!wire && !want) md.sram = 0;
     cart_quiet = want && md.sram ? md.sram_start : wire ? 0x200000 : 0x400000; if (cart_quiet > 0x400000) cart_quiet = 0x400000;
-    cart_loud = want && md.sram ? md.sram_end + 1 : 0x400000; if (wire && cart_loud < 0x400000) cart_loud = 0x400000;
+    cart_loud = want && md.sram ? md.sram_end + 1 : 0; if (cart_loud < 0x400008) cart_loud = 0x400008;      // up to the registers of some unlicensed cartridges (copies.c)
     if (own) cart_quiet = 0x300000;
     if (copy_init()) cart_loud = 0xa00000;
     // hidden behind ROM until the game asks, unless there is no ROM
     md.sram_show0 = want && (md.sram_start > file_end || SERIAL("T-172026") || SERIAL("T-172116")) && !NAME("SONIC THE HEDGEHOG 3");
     if (want && md.sram_start < md.rom_size && md.sram_start < 0x400000) md.covered = malloc(md.sram_end - md.sram_start + 1);
-    md.tap = 0; if (sockets) md.tap = TAP_NONE; else if (md.npads > 2) { if (has(0x190, 16, "4")) md.tap = TAP_SEGA; else if (has(0x180, 14, "T-50") || has(0x180, 14, "T-172")) md.tap = TAP_EA; }
+    md.tap = TAP_ASK; md.tap_try = 0; if (sockets || md.npads < 3) md.tap = TAP_NONE, md.tap_try = TAP_SURE; else if (has(0x190, 16, "4")) md.tap = TAP_SEGA;
 }
 void mdcart_reset(void) {
     for (int w = 0; w < 8; w++) {
         bank_now[w] = w; const u8 *p = bank_at(w);
-        if (md.sram_end > md.sram_start && w >= (int)(md.sram_start >> 19) && w <= (int)(md.sram_end >> 19) && w << 19 >= (int)md.rom_size) p = 0;
+        if (only_ram(w)) p = 0;
         if (w >= 4 && md.rom_size <= 0x200000 && NAME("SONIC & KNUCKLES")) p = 0;                     // the slot on top is empty
         if ((wire == EA || wire == SEGA || wire == ACC16) && w >= 4) p = 0; if (own_ram && w >= 4) p = 0; if (wire == CODE && w == 7) p = 0;
         md.win[w] = (const u8 *)1; window(w, p);

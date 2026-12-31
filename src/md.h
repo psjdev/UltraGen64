@@ -109,13 +109,14 @@ typedef struct {
     u8  z80_bus, z80_reset, z80_int; u32 z80_bank;
     u16 pad[4]; u8 pad_ctrl[3], pad_data[3];
     int irq_late;       // the level of an interrupt that a write has just let through (md_late)
-    u8 pad_th[4]; u32 pad_t[4], pad_low[2]; u8 npads, tap, tap_n, tap_state, three, jcart_th, stepping; u16 seen;     // a multitap's position; three: pads with three buttons; stepping, seen: last_word() in md.c
+    u8 pad_th[4]; u32 pad_t[4], pad_low[2]; u8 npads, tap, tap_n, tap_state, tap_try, three, jcart_th, stepping; u16 seen;     // a multitap's position; three: pads with three buttons; stepping, seen: last_word() in md.c
     u32 frames;
     u8  pal_tv, home;                       // European; Japanese
 } md_t;
 extern md_t md;
 
-enum { TAP_NONE, TAP_SEGA, TAP_EA };
+enum { TAP_NONE, TAP_SEGA, TAP_EA, TAP_ASK };     // TAP_ASK: more than two pads, and the game hasn't said yet which adapter it knows
+#define TAP_SURE 3         // md.tap_try: a pad has been read through it, or the cartridge has sockets of its own
 void md_init(const u8 *rom, u32 size, u8 *ram, u8 *vram, u8 *sram);
 void md_reset(void);
 u32 md_late(u32 at, u32 end);
