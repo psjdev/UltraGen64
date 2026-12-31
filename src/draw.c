@@ -1,5 +1,6 @@
-// Turns a noted frame into lists for the RSP (rsp_vdp.S): which rows of which name tables are
-// needed, and where each line of the picture finds its layers.
+// Hands a noted frame to the RSP. rsp_plan.S finds out which rows of which name tables are needed, and where each line of the
+// picture finds its layers; rsp_vdp.S draws. What few pictures have, planes that scroll by columns and double height, that
+// program doesn't know: for those the same lists are made here (lists_here()).
 #include <libdragon.h>
 #include <malloc.h>
 #include <string.h>
@@ -12,7 +13,8 @@ static u32 arena_size;                  // for the strips
 static u8 *arena, *slayer, *copy; static vstrip_t *strips; static vseg_t base[MAXH] PLACE(second.a) __attribute__((aligned(16))), *segs; static vspr_t sprs[80] __attribute__((aligned(16)));
 #define LISTS 15                        // of sprites, for 16 lines each
 static vspr_t *many;                    // 80 for each list
-static u32 params[VPARAMS / 4] __attribute__((aligned(16))), lower_part[VPARAMS / 4] __attribute__((aligned(16)));
+static u32 vparams[2][VPARAMS / 4] __attribute__((aligned(16))), plans[2][PPARAMS / 4] __attribute__((aligned(16)));     // for the picture, or its upper and its lower part
+static u8 *lcopy, *kept_rows;           // for rsp_plan.S: the lines, and what it knows of the rows
 u8 copying;                             // the RSP may still be reading the console's video memory
 static int nstrip;
 
@@ -111,6 +113,7 @@ static void rows_build(u64 old) {          // lists what is missing. old: KBs wh
 void draw_init(u32 bytes) {
     slayer = memalign(16, SLAYER_LINES * ROWLEN); copy = memalign(16, 65536);
     rows = memalign(16, MAXROW * sizeof *rows); strips = memalign(16, MAXSTRIP * sizeof *strips); segs = memalign(16, 3 * MAXH * sizeof *segs);
+    lcopy = memalign(16, 4096); kept_rows = memalign(16, PL_ROWS + PL_ROWS2); assertf(lcopy && kept_rows, "draw: no memory"); data_cache_hit_writeback_invalidate(lcopy, 4096); data_cache_hit_writeback_invalidate(kept_rows, PL_ROWS + PL_ROWS2);
     arena_size = bytes; arena = memalign(16, bytes); many = memalign(16, LISTS * 80 * sizeof *many); assertf(many && arena && slayer && copy && strips && segs && rows, "draw: no memory"); rows_drop(); rows[MAXROW - 1] = (row_t){ .at = PhysicalAddr(arena), .pitch = 896, .cells = 64, .mask = 15 };
     data_cache_hit_writeback_invalidate(arena, arena_size); data_cache_hit_writeback_invalidate(slayer, SLAYER_LINES * ROWLEN); data_cache_hit_writeback_invalidate(copy, 65536);
 }
@@ -226,10 +229,14 @@ static __attribute__((noinline, section(".text.asks"))) void two_parts(u64 show,
         if (old) data_cache_hit_writeback(c, 1024);
     }
 }
-void draw_frame(const frame_t *f, u8 *out) {
-    static u32 ww[MAXH]; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
-    static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
-    u64 dirty = mid_all(); if (tall != !!f->interlace) { tall = !tall; rows_drop(); dirty = ~0ull; }
+// What both ways of making the lists leave behind
+typedef struct {
+    u32 mask, ops, lists[LISTS]; int nr;            // sprites: strips of 8 lines that have some, and some that change the light; the lists; ranges
+    u64 dirty, show; int cut; u8 *news;             // KBs that changed; those that the part of the picture above line `cut` shows as they were, and what is in them now
+    vseg_t *list; int nstrip, upper, nseg, all;     // (from lists_here:) pieces of rows, those of the upper part; lines likewise
+} job_t;
+static __attribute__((noinline, section(".text.asks"))) void lists_here(const frame_t *f, job_t *j) {
+    static u32 ww[MAXH]; int H = f->height, W = f->h40 ? 320 : 256; int again = 0; const u32 mask = j->mask, ops = j->ops; u64 dirty = j->dirty;
     rows_check(dirty);
     int any = f->any_win;
     vseg_t *w = base, *list = any ? segs : base; for (int l = 0; l < H; l++) CLAIM(&w[l]);     // without a window the lines' places are the list for the RSP already
@@ -269,25 +276,6 @@ restart:
         rows_build(0);
     }
     for (int k = 0; k < nwant; k++) rows[want[k]].used = 0;
-    // sprites: a strip of 8 lines each for the RSP
-    u32 mask = 0, ops = 0, lists[LISTS]; int held = sprites_held(f), ns = 0, nr = 0;
-    if (held <= 80) {
-        for (; ns < held; ns++) {
-            const spr_t *s = &f->spr[hold[ns].spr]; int from = hold[ns].from, to = hold[ns].to, r = 0, y = s->y, e = y + s->h * 8;
-            #define LO(a) ((a) > y ? (a) : y)
-            #define HI(b) ((b) < e ? (b) : e)
-            if (LO(from) > LO(0) || HI(to) < HI(H)) {      // a range that is the same for this sprite's lines will do
-                for (r = 0; r < nr && (LO(range[r].from) != LO(from) || HI(range[r].to) != HI(to)); r++) ;
-                if (r == MAXRANGE) break;
-                if (r == nr) range[nr].from = from, range[nr++].to = to;
-                r++;
-            }
-            sprs[ns] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | r << 3, .h = s->h * 8 };
-            int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > (to - 1) >> 3) z = (to - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
-        }
-        data_cache_hit_writeback(sprs, ns * 8 + 8); for (int b = 0; b < LISTS; b++) lists[b] = PhysicalAddr(sprs) | ns << 24;
-    }
-    if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
     // the lines
     vseg_t *g = list; u32 spr = PhysicalAddr(slayer); const line_t *t = f->line;
     if (!any && f->all_on == f->any_on && f->all_on & LF_ON) {         // all lines alike: their places are there already (list is base)
@@ -311,30 +299,114 @@ restart:
         }
     }
     if (cut == H) nseg = g - list;      // (all of the picture is above it: the second run only copies)
-    u32 *p = params; memset(p, 0, sizeof params);
+    j->dirty = dirty; j->show = show; j->cut = cut; j->news = news; j->list = list; j->nstrip = nstrip; j->upper = upper; j->nseg = nseg; j->all = g - list;
+    data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(list, (u8 *)g - (u8 *)list);
+}
+// Sprites: a strip of 8 lines each for the RSP
+static void sprite_lists(const frame_t *f, job_t *j) {
+    u32 mask = 0, ops = 0, *lists = j->lists; int H = f->height, ns = 0, nr = 0, held = f->nspr;
+    if (f->ngroups <= 1 && held <= 80) {            // nearly always: one list for all of the picture
+        int from = f->group[0].from, to = f->group[0].to;
+        for (; ns < held; ns++) {
+            const spr_t *s = &f->spr[ns]; int a = s->y, e = a + s->h * 8, r = 0; if (a < from) a = from; if (e > to) e = to;
+            if (a > s->y && from > 0 || e < s->y + s->h * 8 && to < H) r = nr = 1;
+            FRESH(&sprs[ns]); sprs[ns] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | r << 3, .h = s->h * 8 };
+            if (s->x != -128 && e > a) { u32 m = (2u << ((e - 1) >> 3)) - (1u << (a >> 3)); mask |= m; if ((s->attr & 0x6000) == 0x6000) ops |= m; }
+        }
+        range[0].from = from; range[0].to = to; data_cache_hit_writeback(sprs, ns * 8 + 8); for (int b = 0; b < LISTS; b++) lists[b] = PhysicalAddr(sprs) | ns << 24;
+        j->mask = mask; j->ops = ops; j->nr = nr; return;
+    }
+    held = sprites_held(f); if (held <= 80) {
+        for (; ns < held; ns++) {
+            const spr_t *s = &f->spr[hold[ns].spr]; int from = hold[ns].from, to = hold[ns].to, r = 0, y = s->y, e = y + s->h * 8;
+            #define LO(a) ((a) > y ? (a) : y)
+            #define HI(b) ((b) < e ? (b) : e)
+            if (LO(from) > LO(0) || HI(to) < HI(H)) {      // a range that is the same for this sprite's lines will do
+                for (r = 0; r < nr && (LO(range[r].from) != LO(from) || HI(range[r].to) != HI(to)); r++) ;
+                if (r == MAXRANGE) break;
+                if (r == nr) range[nr].from = from, range[nr++].to = to;
+                r++;
+            }
+            sprs[ns] = (vspr_t){ .y = s->y, .x = s->x, .attr = s->attr, .w = s->w | r << 3, .h = s->h * 8 };
+            int a = s->y >> 3, z = (s->y + s->h * 8 - 1) >> 3; if (a < from >> 3) a = from >> 3; if (z > (to - 1) >> 3) z = (to - 1) >> 3; if (s->x != -128) for (; a <= z; a++) { mask |= 1u << a; if ((s->attr & 0x6000) == 0x6000) ops |= 1u << a; }
+        }
+        data_cache_hit_writeback(sprs, ns * 8 + 8); for (int b = 0; b < LISTS; b++) lists[b] = PhysicalAddr(sprs) | ns << 24;
+    }
+    if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
+    j->mask = mask; j->ops = ops; j->nr = nr;
+}
+// The rows of cells that the picture shows, for mid_show(): as rows_seen() in render_ref.c, but whole stretches of lines at a time
+static __attribute__((noinline, section(".text.asks"))) void rows_seen(const frame_t *f) {
+    int n = 0, H = f->height;
+    for (int b = 0; b < 2; b++) for (int l = 0, end = 0, last = -1; l < H;) {
+        while (end <= l) end += f->more[end] + 1;
+        const line_t *t = &f->line[l]; const planes_t *p = &f->set[t->set]; int W = t->flags & LF_H40 ? 40 : 32, vs = b ? t->vs_b : t->vs_a;
+        if (!(t->flags & LF_ON) || (!b && !t->win0 && t->win1 >= W)) { l = end; continue; }
+        int x = (b ? t->hs_b : t->hs_a) >> 3 & p->wmask, nt = ((b ? p->nt_b : p->nt_a) + ((vs >> 3 & p->hmask) << (p->wsh + 1))) & 0xffff;
+        if (last != (nt << 8 | x)) last = nt << 8 | x, seen[n++] = (seen_t){ l, p->wmask, x, W + 1, nt };
+        l += 8 - (vs & 7); if (l > end) l = end;
+    }
+    if (f->any_win) for (int l = 0; l < H; l += 8) {
+        const line_t *t = &f->line[l]; int lo = 99, hi = 0; for (int k = l; k < l + 8 && k < H; k++) { const line_t *q = &f->line[k]; if (q->win1 > q->win0 && q->flags & LF_ON) { if (q->win0 < lo) lo = q->win0; if (q->win1 > hi) hi = q->win1; if (hi == q->win1) t = q; } }
+        if (hi > lo) { int sh = t->flags & LF_H40 ? 7 : 6; seen[n++] = (seen_t){ l, ((1 << (sh - 1)) - 1) | SEEN_WIN, lo, hi - lo, f->set[t->set].nt_w + ((l >> 3) << sh) }; }
+    }
+    nseen = n;
+}
+void draw_frame(const frame_t *f, u8 *out) {
+    static u8 sh, wide, theirs; static job_t j; int H = f->height, W = f->h40 ? 320 : 256;      // theirs: the arena has rows of rsp_plan.S
+    int here = f->interlace || f->any_on & LF_COLS, drop = 0, w = 0; for (int i = 0; i < f->nsets; i++) w |= f->set[i].wsh == 7;
+    if (sh != f->any_sh) { sh = f->any_sh; drop = 1; }     // they look different then: see VP_ATTR
+    j.dirty = mid_all(); j.show = 0; j.cut = 0;
+    sprite_lists(f, &j);
+    int slot = w ? 1408 * 8 : 896 * 8, most = (arena_size - 32 * 1024) / slot - 1; if (most > 127) most = 127;
+    if (!here) {
+        if (tall) tall = 0, j.dirty = ~0ull, theirs = 0;
+        // Graphics that changed while the picture was shown (mid.c): the lines above that are drawn first, with what was there
+        // before, and the rest in a second run of the RSP. That one gets the new contents packed, from behind the rows.
+        if (mid_any()) {
+            rows_seen(f); j.show = mid_show(f, seen, nseen, copy, &j.cut, 0);
+            if (j.show) {
+                u32 at = (most + 1) * slot; if (at + __builtin_popcountll(j.show) * 1024 > arena_size) here = 1;
+                else j.news = arena + at, j.dirty &= ~j.show, two_parts(j.show, j.news);
+            }
+        }
+    }
+    if (here) { if (theirs || drop) rows_drop(); theirs = 0; lists_here(f, &j); }
+    else { if (!theirs || w != wide) drop = 1; theirs = 1; wide = w; }
+    // for the drawing
+    u32 *p = UncachedAddr(vparams[0]); u64 dirty = j.dirty, show = j.show; int cut = j.cut;
     #define P(x) p[((x) - VDATA) / 4]
-    P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = dirty >> 32; P(VP_DIRTY + 4) = dirty; P(VP_CLEAN) = 1024;
-    P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = show ? upper : nstrip; P(VP_SMASK) = mask; P(VP_SLAYER) = PhysicalAddr(slayer);
-    P(VP_SEGS) = PhysicalAddr(list); P(VP_NSEG) = g - list; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
-    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to; for (int b = 0; b < LISTS; b++) P(VP_LISTS + b * 8) = lists[b];
+    P(VP_COPY) = PhysicalAddr(copy); P(VP_STRIPS) = PhysicalAddr(strips); P(VP_NSTRIP) = show ? j.upper : j.nstrip; P(VP_SMASK) = j.mask; P(VP_SLAYER) = PhysicalAddr(slayer);
+    P(VP_SEGS) = PhysicalAddr(here ? j.list : segs); P(VP_NSEG) = j.all; P(VP_OUT) = PhysicalAddr(out); P(VP_WIDTH) = W; P(VP_MAXSPR) = f->h40 ? 20 : 16;
+    P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < j.nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to; for (int b = 0; b < LISTS; b++) P(VP_LISTS + b * 8) = j.lists[b];
     for (int i = 0; i < 8; i++) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
         P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? (k + 0x70) << 16 | 0x1010 : (k | pr << 7) << 16;
     }
-    // what the RSP reads leaves the cache
+    // for what comes before it
+    u32 *q = UncachedAddr(plans[0]);
+    #define Q(x) q[((x) - PDATA) / 4]
     if (!tall) for (int k = 0; k < 64; k++) if (dirty >> (63 - k) & 1) data_cache_hit_writeback(vram + k * 1024, 1024);
-    if (tall) { halves(dirty); P(VP_DIRTY) = P(VP_DIRTY + 4) = 0; }
+    if (tall) halves(dirty), dirty = 0;
+    if (!here) data_cache_hit_writeback(f->line, H * sizeof(line_t));
+    Q(P_LINES) = here ? 0 : PhysicalAddr(f->line); Q(P_LCOPY) = PhysicalAddr(lcopy); Q(P_VRAM) = PhysicalAddr(vram); Q(P_COPY) = PhysicalAddr(copy);
+    Q(P_DIRTY) = dirty >> 32; Q(P_DIRTY + 4) = dirty; Q(P_MARK) = show >> 32; Q(P_MARK + 4) = show; Q(P_CLEAN) = 1024;
+    Q(P_WHAT) = here ? 0 : PLAN_LISTS | (drop ? PLAN_DROP : 0) | (w ? PLAN_WIDE : 0); Q(P_ROWS) = PhysicalAddr(kept_rows); Q(P_ARENA) = PhysicalAddr(arena);
+    Q(P_FROM) = 0; Q(P_TO) = show ? cut : H; Q(P_W) = W; Q(P_SLAYER) = PhysicalAddr(slayer); Q(P_SMASK) = j.mask; Q(P_OPS) = j.ops; Q(P_SEGS) = PhysicalAddr(segs); Q(P_STRIPS) = PhysicalAddr(strips);
+    Q(P_VDATA) = PhysicalAddr(rsp_vdp.data + VDATA); Q(P_VPARAMS) = PhysicalAddr(vparams[0]); Q(P_VCODE) = PhysicalAddr(rsp_vdp.code); Q(P_MOST) = most;
+    for (int i = 0; i < f->nsets * 3; i++) Q(P_SETS + i * 4) = ((const u32 *)f->set)[i];
     mid_drawn();
-    data_cache_hit_writeback(strips, nstrip * sizeof *strips); data_cache_hit_writeback(list, (u8 *)g - (u8 *)list);
     if (show) {                         // the lower part: from cut on, with sprites from the 8 lines that it is in
-        P(VP_SMASK) = mask & ((2u << ((cut - 1) >> 3)) - 1); P(VP_NSEG) = nseg;
-        memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
-        P(VP_VRAM) = PhysicalAddr(news); P(VP_CLEAN) = 0; P(VP_DIRTY) = show >> 32; P(VP_DIRTY + 4) = show;
-        P(VP_STRIPS) = PhysicalAddr(strips + upper); P(VP_NSTRIP) = nstrip - upper; P(VP_SMASK) = mask & ~0u << (cut >> 3);
-        P(VP_SEGS) = PhysicalAddr(list + nseg); P(VP_NSEG) = g - list - nseg; memcpy(UncachedAddr(lower_part), p, sizeof params);
-    } else memcpy(UncachedAddr(rsp_vdp.data + VDATA), p, sizeof params);
+        u32 upper = j.mask & ((2u << ((cut - 1) >> 3)) - 1), lower = j.mask & ~0u << (cut >> 3), *a = p, *b = q;
+        P(VP_SMASK) = upper; P(VP_NSEG) = j.nseg;
+        p = UncachedAddr(vparams[1]); q = UncachedAddr(plans[1]); for (int i = 0; i < VPARAMS / 4; i++) p[i] = a[i]; for (int i = 0; i < PPARAMS / 4; i++) q[i] = b[i];
+        P(VP_STRIPS) = PhysicalAddr(strips + j.upper); P(VP_NSTRIP) = j.nstrip - j.upper; P(VP_SMASK) = lower;
+        P(VP_SEGS) = PhysicalAddr(here ? j.list + j.nseg : segs); P(VP_NSEG) = j.all - j.nseg; if (!here) P(VP_STRIPS) = PhysicalAddr(strips);
+        Q(P_LINES) = 0; Q(P_VRAM) = PhysicalAddr(j.news); Q(P_CLEAN) = 0; Q(P_DIRTY) = show >> 32; Q(P_DIRTY + 4) = show; Q(P_MARK) = Q(P_MARK + 4) = 0;
+        Q(P_WHAT) &= ~PLAN_DROP; Q(P_FROM) = cut; Q(P_TO) = H; Q(P_VPARAMS) = PhysicalAddr(vparams[1]);
+    }
     *SP_STATUS = SP_WSTATUS_CLEAR_SIG0;
-    copying = 1; rcp_draw_start(show ? lower_part : 0);
+    copying = 1; rcp_draw_start(plans[0], show ? plans[1] : 0);
 }
 void draw_sync(void) { while (!(*SP_STATUS & SP_STATUS_SIG0)) ; copying = 0; }
 void draw_strips(int *n, u32 *bytes) { *n = nstrip; *bytes = kept + arena_size - top; }

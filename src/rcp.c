@@ -9,7 +9,7 @@
 DEFINE_RSP_UCODE(rsp_fm);
 static u8 fm_state[(FM_STATE_SIZE + 15) & ~15] __attribute__((aligned(16)));
 static volatile int running;            // 0 nothing, 1 drawing, 2 FM
-static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); static struct { u32 cmds, out, stream, edges, words, start, n; } fm_job;
+static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); DEFINE_RSP_UCODE(rsp_plan); static struct { u32 cmds, out, stream, edges, words, start, n; } fm_job;
 static u64 *volatile rdp_list, *volatile rdp_end; static volatile int rdp_busy;
 u32 rcp_t0, rcp_ticks[5];               // time the pieces took: drawing, FM, RDP; the longest of the first two
 static u32 rdp_t0;
@@ -22,16 +22,14 @@ static void fm_start(void) {
     rsp_load_data(rsp_fm.data, (u8 *)rsp_fm.data_end - rsp_fm.data, 0);
     fm_waits = 0; running = 2; rcp_t0 = TICKS_READ(); rsp_run_async();
 }
-static const u32 *volatile second;       // what the drawing's second part gets, if there is one
-static void draw_start(void) {
-    rsp_load_code(rsp_vdp.code, (u8 *)rsp_vdp.code_end - rsp_vdp.code, 0);
-    rsp_load_data(rsp_vdp.data + VDATA, (u8 *)rsp_vdp.data_end - rsp_vdp.data - VDATA, VDATA);
-    draw_waits = 0; running = 1; rcp_t0 = TICKS_READ(); rsp_run_async();
+static const u32 *volatile first, *volatile second;       // what the drawing gets, and its second part if there is one
+// (rsp_plan.S, which brings in rsp_vdp.S itself. All its data are these numbers.)
+static void draw_go(const u32 *plan) {
+    rsp_load_code(rsp_plan.code, (u8 *)rsp_plan.code_end - rsp_plan.code, 0); rsp_load_data((void *)plan, PPARAMS, PDATA);
+    running = 1; rsp_run_async();
 }
-static void draw_on(void) {              // (the code is there, the upper part's numbers aren't what this one starts with)
-    rsp_load_data(rsp_vdp.data + VDATA, (u8 *)rsp_vdp.data_end - rsp_vdp.data - VDATA, VDATA); rsp_load_data((void *)second, VPARAMS, VDATA);
-    second = 0; running = 1; rsp_run_async();
-}
+static void draw_start(void) { draw_waits = 0; rcp_t0 = TICKS_READ(); draw_go(first); }
+static void draw_on(void) { const u32 *p = second; second = 0; draw_go(p); }
 static void rdp_start(void) {
     u32 a = PhysicalAddr(rdp_list), b = PhysicalAddr(rdp_end); rdp_busy = 1; rdp_t0 = TICKS_READ(); MEMORY_BARRIER();
     DP(3) = 0x15;                       // from RDRAM, not frozen, not flushing
@@ -73,7 +71,7 @@ void rcp_fm_queue(s16 *out, int n) {
     disable_interrupts(); fm_job.cmds = PhysicalAddr(fm_cmd); fm_job.out = PhysicalAddr(out); fm_job.stream = PhysicalAddr(fm_stream); fm_job.n = n; lists_job(); fm_waits = 1;
     if (!running) fm_start(); enable_interrupts();
 }
-void rcp_draw_start(const u32 *more) { disable_interrupts(); second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
+void rcp_draw_start(const u32 *plan, const u32 *more) { disable_interrupts(); first = plan; second = more; if (running) draw_waits = 1; else draw_start(); enable_interrupts(); }
 
 // ---- the picture ----
 // Commands are 64-bit words. The colour numbers go through TMEM in pieces of 6 lines (its lower half holds 2 KB), the
