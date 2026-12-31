@@ -1859,7 +1859,7 @@ static int ahead_lane(int k) {      // -1: nowhere
     if (here != front) return -1;
     if (around) return spare > part_size / 2 || side_left() < side_size / nparts / 2 ? -1 : main > part_size / 8 * (k ? 4 : 5);
     if ((here * part_size + main) / nparts < part_size / 8 * (k ? 4 : 5)) { if (side_left() >= 1024 && take_lane(0)) return 0; if (nparts > 1) { jit_next(); return 0; } }
-    return to_behind(rom_end <= 0x100000 ? 7 : hunt ? 4 : 2) ? 1 : -1;
+    return to_behind(!k || rom_end <= 0x100000 ? 7 : hunt ? 4 : 2) ? 1 : -1;
 }
 int jit_ahead(void) {                // one stretch; 0: nothing to do
     if (jit_want_flush) return 0;
