@@ -32,10 +32,10 @@ void vdp_reset(void) {
 }
 #include "vdp_queue.h"
 u32 queue[4], queue_line, queue_end; int queue_at, queue_slot, queue_wide;
-static u8 cols_new;         // the column scrolls have changed since they were noted
+u8 cols_new;         // the column scrolls have changed since they were noted
 void vdp_frame_start(void) {
     mid_begin();
-    frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = frame->any_win = frame->any_on = 0; frame->all_on = 255;
+    frame->nsets = frame->ncols = frame->nspr = frame->ngroups = frame->nchanges = 0; frame->npals = 1; memcpy(frame->pal0, V->cram, 128); frame->any_sh = frame->any_win = frame->any_on = 0; frame->all_on = 255; frame->one_bg = 1;
     V->line_done = V->spr_done = 0; memset(queue, 0, sizeof queue); queue_line = 0; queue_slot = -1; V->pal_dirty = 0; V->set_dirty = V->line_dirty = cols_new = 1; in_display = 1;
     frame->height = VDISP; queue_end = TO_MCLK(TO_68K(frame->height * MCLK_LINE + X_VINT)); frame->h40 = H40; frame->interlace = (R(12) & 6) == 6 ? 1 | V->odd << 1 : 0; frame->field = R(12) & 2 ? 1 + V->odd : 0;
 }
@@ -43,9 +43,15 @@ static int set_now;        // the plane tables in use
 // A height of the double picture as one of this half of it: see md.h.
 static u32 half(u32 y) { y += V->odd; return y >> 1 | (y & 1) << 15; }
 // note the lines before this one with the state as it is now
+#ifdef N64
+int note_lines(int upto);       // fast.c: those that are like the one before them
+#endif
 void vdp_catch_up(int upto) {
     int l = V->line_done; if (upto > frame->height) upto = frame->height;
     if (l >= upto) return;
+#ifdef N64
+    if (note_lines(upto)) return;
+#endif
     V->line_done = upto;
     if (V->pal_dirty) { frame->npals++; V->pal_dirty = 0; }
     if (V->set_dirty) {
@@ -61,10 +67,10 @@ void vdp_catch_up(int upto) {
     // what lines have in common until a register changes; some games come here for every line
     static line_t t; static u32 wm; static int wx, wy, cells;
     if (V->line_dirty) {
-        V->line_dirty = 0; memset(&t, 0, sizeof t);
+        int bg = t.bg; V->line_dirty = 0; memset(&t, 0, sizeof t);
         t.flags = (R(1) & 0x40 ? LF_ON : 0) | (H40 ? LF_H40 : 0) | (R(12) & 8 ? LF_SH : 0) | (R(0) & 0x20 ? LF_LEFT : 0) | (R(11) & 4 ? LF_COLS : 0);
         if (R(12) & 8) frame->any_sh = 1;
-        t.set = set_now; t.bg = R(7) & 0x3f; wm = (8u << frame->set[set_now].wsh) - 1;
+        t.set = set_now; t.bg = R(7) & 0x3f; if (l && t.bg != bg) frame->one_bg = 0; wm = (8u << frame->set[set_now].wsh) - 1;
         cells = H40 ? 40 : 32; wx = (R(17) & 0x1f) * 2; wy = (R(18) & 0x1f) * 8; if (wx > cells) wx = cells;
     }
     t.pal = frame->npals - 1;
@@ -375,7 +381,7 @@ static void reg_w(int r, u32 v) {
     if (r < 19 && r != 15 && r != 10) before_change(S_NOW);
     if (r == 5 && in_display) sprites_before();
     if (r > 10 && !(R(1) & 4)) return;       // out of reach in the Master System's mode
-    u8 old = R(r); R(r) = v; V->line_dirty = 1;
+    u8 old = R(r); R(r) = v; if (r < 19 && r != 15 && r != 10) V->line_dirty = 1;
     switch (r) {
     case 0: if ((old ^ v) & 0x10) irq_changed(); break;
     case 1: if ((old ^ v) & 0x20) irq_changed(); break;
@@ -452,11 +458,15 @@ int jit_row_c(u32 d) {
     cpu68k.cycles += all; *from += words * 2; return 1;
 }
 #endif
+// The line counter has eight bits and goes back once on the way down, so that it ends with 255: in America behind line 234 by
+// 6, in Europe behind 258 (266 in the high picture) by 57.
+#define HV_LAST (LINES == 262 ? 234 : R(1) & 8 ? 266 : 258)
+#define HV_BACK (LINES == 262 ? 6 : 57)
 static u32 hv(void) {
     u32 t = now_mclk(), l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE, x = t % MCLK_LINE; if (l >= LINES) l -= LINES;
     u32 h = H40 ? x * 211 / MCLK_LINE : x * 171 / MCLK_LINE;        // in 2-pixel steps
     if (H40) { if (h > 0xb6) h += 0xe4 - 0xb7; } else if (h > 0x93) h += 0xe9 - 0x94;
-    if (l > 234) l -= 6;
+    if (l > HV_LAST) l -= HV_BACK;
     return (l & 0xff) << 8 | (h & 0xff);
 }
 static __attribute__((cold, noinline)) u32 ask_marks(u32 want) {
@@ -504,14 +514,15 @@ static u32 status(void) {
 u32 vdp_wait(u32 mask, u32 ago) {
     u32 t = now_mclk() - ago, n = LINES * MCLK_LINE, l = (t + MCLK_LINE - X_COUNT) / MCLK_LINE; if (t >= n) return 0;
 #define COUNTS(l) ((l) * MCLK_LINE - (MCLK_LINE - X_COUNT))        // when the line counter steps to this
+    u32 last = HV_LAST, back = HV_BACK, w = mask & 0x10000 ? mask & 0xff : mask >> 8 & 0xff, to = LINES;       // to: the next line that has the number w
+    if (mask & 0x50000) { if (w + back > l && w + back > last && w + back < to) to = w + back; if (w + 256 > l && w + 256 <= last) to = w + 256; if (w > l && w <= last) to = w; }
     if (mask & 0x30000) {                                           // the line counter: until the next line, or a given one
-        u32 to = l + 1;
-        if (mask & 0x10000) { u32 w = mask & 0xff; to = w <= 234 && w > l ? w : w >= 229 && w + 6 > l && w + 6 < LINES ? w + 6 : LINES; }
+        if (!(mask & 0x10000)) to = l + 1;
         return COUNTS(to) > t ? COUNTS(to) - t : 0;
     }
     if (mask & 0x40000) {                                           // both counters against a number: until the line that has it, or one where they jump
-        u32 w = mask >> 8 & 0xff, v = l > 234 ? l - 6 : l, to = LINES; if (v == w) return 0;
-        if (l < 235) to = 235; if (l < 235 && w > l && w < 235) to = w; if (w + 6 > l && w >= 229 && w + 6 < to) to = w + 6;
+        if (((l > last ? l - back : l) & 0xff) == w) return 0;
+        if (l < 256 && last >= 256 && to > 256) to = 256; if (l <= last && to > last + 1) to = last + 1;
         return COUNTS(to) > t ? COUNTS(to) - t : 0;
     }
     n -= t;

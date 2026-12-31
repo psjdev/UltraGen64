@@ -24,4 +24,6 @@ extern s32 z80_lim, z80_pen; extern u32 z80_rom_reads;
 static inline void z80_bus_wait(void) { z80_rom_reads++; s32 c = z80.cycles, n = (c > z80_lim ? z80_lim : c) - 3; z80_pen += c - n; z80.cycles = n; }
 // everything that isn't the Z80's own RAM
 u32 z80_read_ext(u32 a); void z80_write_ext(u32 a, u32 v);
+// a stretch of translated code (z80jit.c; crash.c reads them too)
+typedef struct { u16 lo, hi; u32 *code, *other, *out; } zblock_t;     // other: where it goes if the first instruction is another now; out: its jump out when the clocks don't suffice
 #endif

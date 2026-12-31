@@ -28,7 +28,7 @@ flowchart TD
 
 "Reads like code" is a simple test. The next 24 instructions have to be legal, and branches must lead to possible addresses. Data fails it quickly.
 
-This takes three seconds at the most. It is why a game starts a little late.
+This takes half a second at the most. It is why a game starts a little late.
 
 ## While the game runs
 

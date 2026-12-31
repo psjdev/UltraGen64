@@ -25,7 +25,7 @@ The game is placed 2 MB into the file. That is also where N64FlashcartMenu loads
 | Formats | plain dumps (`.bin`, `.md`, `.gen`) and Super Magic Drive dumps (`.smd`), told apart by their contents |
 | Size | up to 5 MB |
 | Needed | the Expansion Pak |
-| Start | the picture comes 1 to 3 seconds late, because the game's code is [found and translated first](processors/finding-code.md) |
+| Start | the picture comes half a second to a second late, because the game's code is [found and translated first](processors/finding-code.md) |
 
 ## Controls
 

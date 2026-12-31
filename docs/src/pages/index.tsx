@@ -23,6 +23,7 @@ export default function Home(): ReactNode {
           <h1 className={styles.name}>
             <Wordmark />
           </h1>
+          <Img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller with three buttons and a grey Nintendo 64 controller, in front of stripes in blue, green, yellow and red" />
           <div className={styles.words}>
             <p className={styles.claim}>A Genesis inside your Nintendo&nbsp;64</p>
             <p>
@@ -39,7 +40,6 @@ export default function Home(): ReactNode {
               </Link>
             </div>
           </div>
-          <Img src="/img/pads.svg" width="700" height="600" alt="A black Genesis controller with three buttons and a grey Nintendo 64 controller, in front of stripes in blue, green, yellow and red" />
         </header>
 
         <section className={styles.section}>

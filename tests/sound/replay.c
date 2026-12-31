@@ -12,7 +12,7 @@ static void ours(int psg, int at) {
     static s16 o[2400]; int i = 0, k = 0; snd_reset(); fmref_reset();
     for (int f = 0; f < frames; f++) {
         for (; i < nw && w[i][0] == f; i++) { int p = w[i][2] >> 8; if (p == 7) { if (!psg) fm_write(w[i][1], -1, 0); } else if (p == 4) { if (psg) psg_write(w[i][1], w[i][2] & 255); } else if (!psg) fm_write(w[i][1], p, w[i][2] & 255); }
-        int m = snd_frame_end(); fmref_run(o, m); snd_frame_next(m);
+        int m = snd_frame_end(); snd_expand(m); fmref_run(o, m); snd_frame_next(m);
         for (int s = 0; s < m && k < n; s++, k++) { out[k][at] = o[2 * s]; if (!psg) out[k][at + 1] = o[2 * s + 1]; }
     }
 }
