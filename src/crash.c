@@ -26,6 +26,7 @@ enum { BLACK = 1, RED = 24 << 11 | 1, WHITE = 0xffff, YELLOW = 31 << 11 | 27 << 
 
 extern u32 crash_sp, inthandler[], inthandler_end[], jit_x[], jit_frame[];
 int __backtrace_from(void **to, int size, u32 *pc, u32 *sp, u32 *fp, u32 *exception_ra);
+u32 crash_caller(u32 sp);
 u32 jit_crash_pc(u32 at);      // the 68000's address that translated code is from; ~0: it isn't translated code
 extern const zblock_t z_blk[]; extern int z_nblk; extern u32 *z_base, *z_end;       // z80jit.c's stretches
 joypad_inputs_t joypad_read_n64_inputs(joypad_port_t port);      // works without interrupts
@@ -109,7 +110,9 @@ static void calls(void) {
     int n = backtrace(at, 32); c->ncalls = over = 0;
     if (!MEMORY(c->pc)) {       // it jumped out of the emulator: ra still tells from where, if that was a call
         snprintf(c->call[c->ncalls++], 72, "%08lX, CALLED BY", c->pc); i = n = 0;
-        if (MEMORY(c->r[31])) at[0] = (void *)(c->r[31] - 8), n = __backtrace_from(at, 32, at[0], (u32 *)c->r[29], (u32 *)c->r[30], 0);
+        // (address 0 is the cartridge, and running through a game's first words can change ra: then the stack knows)
+        u32 ra = MEMORY(c->r[31]) ? c->r[31] : crash_caller(c->r[29]);
+        if (MEMORY(ra)) at[0] = (void *)(ra - 8), n = __backtrace_from(at, 32, at[0], (u32 *)c->r[29], (u32 *)c->r[30], 0);
     } else {
         while (i < n && !((u32 *)at[i - 1] >= inthandler && (u32 *)at[i - 1] < inthandler_end && (u32)at[i] == c->pc)) i++;
         if (i >= n) at[0] = (void *)c->pc, i = 0, n = 1;

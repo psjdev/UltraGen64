@@ -2577,6 +2577,12 @@ void jit_go(void) {
 }
 __attribute__((noinline)) void jit_hot_end(void) { asm volatile(""); }       // see src/hot.txt
 
+// The next place in the stack that a call came from. A jump to address 0 runs through the game's first words, which can change ra
+__attribute__((cold)) u32 crash_caller(u32 sp) {
+    extern u32 __text_start[], __text_end[];
+    for (int k = 0; k < 256 && sp >> 23 == 0x100 && !(sp & 3); k++, sp += 4) { u32 *ra = *(u32 **)sp; if (ra > __text_start + 2 && ra < __text_end && !((u32)ra & 3) && (ra[-2] >> 26 == 3 || (ra[-2] & 0xfc00003f) == 9)) return (u32)ra; }
+    return 0;
+}
 // For the screen after a crash (crash.c), which has a place of its own: the 68000's address of the instruction that a place
 // in translated code belongs to, ~0: it isn't in there. Nothing is taken for granted.
 __attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
