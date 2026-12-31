@@ -16,7 +16,7 @@ fast_bus
 ctrl_w
 bases
 game_main
-wr16
+vi_write_end_forced
 @15200
 asks
 @6176
@@ -165,7 +165,7 @@ svp_jump
 z80_has
 @32
 note_vs
-rsp_load_data
+snd_stretch
 @576
 jit_lookup
 jit_go
@@ -267,7 +267,7 @@ to_behind
 psg_write
 @4032
 set_rates
-rsp_load_code
+rsp_load_data
 @4800
 vsram_put
 idles
@@ -423,7 +423,7 @@ part_ea
 part_ask
 dma_wait_and_disable_interrupts
 md_vblank
-rcp_draw_start
+sound_done
 svp_into_reg
 jit_next
 inspector_stdout
@@ -461,7 +461,7 @@ mdcart_w
 draw_init
 port_copy
 pi_enqueue
-vi_wait_vblank
+wr16
 @6624
 io_w
 plain_reg
@@ -473,7 +473,7 @@ asks_full
 jit_window_at
 @11232
 vdp_catch_up
-look_c
+rsp_load_code
 fast_vlbu
 debug_hexdump
 jit_first
@@ -494,7 +494,7 @@ is_unmapped_kx64
 walkfn
 @6656
 live_at
-pi_manual_interrupt_poll
+rcp_draw_start
 @7488
 wait_c
 at_word
@@ -587,6 +587,7 @@ m68k_exception
 last_word
 imm16
 ai_feed
+look_c
 isviewer_write
 fm_start
 debugfv
@@ -599,8 +600,7 @@ irq_changed
 io_write
 fl_table
 disp
-const_ea
-sound_done
+pi_manual_interrupt_poll
 svp_run
 sbrk
 rsp_wait
@@ -612,6 +612,7 @@ jit_look_around
 jit_hide
 cover
 __debug_backtrace
+vi_wait_vblank
 vi_set_output
 svp_word
 svp_waits
@@ -637,11 +638,10 @@ vi_set_gamma
 vi_set_aa_mode
 vi_init
 vary_word
-svp_pushes
-vi_write_end_forced
+version_walk
 @6912!
 loads2
-snd_stretch
+const_ea
 queued
 push
 pop
@@ -666,6 +666,7 @@ data_cache_hit_writeback_invalidate
 code16
 WR
 queue_wait
+svp_pushes
 svp_linked
 rsp_read_data
 rsp_read_code
@@ -732,8 +733,6 @@ backtrace_frame_print
 at_steps
 abcd
 a_changes
-__retarget_lock_init_recursive
-__read_varint_s64
-md_hide
+unregister_TI_handler
 @7296!
 plan

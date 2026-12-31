@@ -62,7 +62,7 @@ stateDiagram-v2
 Some frames take much longer than others. A scene change can need twice the available time, even when the average load is low. Buffers absorb these spikes:
 
 - **Video:** each frame is displayed two screen refreshes after its actual time, so a frame that takes a little too long is still ready when it is needed. There are three framebuffers: one on screen, one waiting, and one being drawn.
-- **Audio:** finished audio waits in a ring of six buffers, and the audio interface holds two more. To keep the ring from running empty, the number of samples per frame is adjusted by less than 1%, which is inaudible. If it runs empty anyway, you hear an audio dropout.
+- **Audio:** finished audio waits in a ring of six buffers, and the audio interface holds two more. To keep the ring filled, the number of samples per frame is adjusted by less than 1%, which is inaudible. When frames take too long and the ring runs empty, each frame gets up to 15% more samples (2% in European games, whose frames are nearly as long as the buffers allow). The music then slows down together with the game and keeps its pitch; only samples get lower. If the ring runs empty anyway, you hear an audio dropout.
 
 The cost is two frames of input lag.
 
@@ -73,9 +73,9 @@ flowchart TD
   A{How far behind<br/>the display?}:::cpu
   A -->|not at all| B[Recompile more code<br/>until the next frame]:::cpu
   A -->|one frame| C[Start the next frame<br/>without waiting]:::cpu
-  A -->|two or more| D{Is audio<br/>still queued?}:::cpu
+  A -->|two or more| D{Are two frames of<br/>audio queued?}:::cpu
   D -->|yes| E[Pause the game<br/>for one frame]:::cpu
-  D -->|no| F[Skip drawing<br/>one frame]:::cpu
+  D -->|no| F[Run on at full speed,<br/>skip drawing if all<br/>framebuffers are waiting]:::cpu
 ```
 
-The game's own logic is never skipped. Skipping a frame only saves the RSP's drawing work, and never happens twice in a row. In both cases the previous frame stays on screen for longer, so the [results](../results.md) count both as dropped frames. If the emulator falls more than eight frames behind, it stops trying to catch up and resets its schedule.
+The game's own logic is never skipped. Running on at full speed refills the audio ring, because every frame that takes less than its time leaves some over. A frame is only left out when the display hasn't shown the earlier ones yet, so each skipped frame wins back the time of a whole one. In both cases the previous frame stays on screen for longer, which the [results](../results.md) count as dropped frames. If the emulator falls more than eight frames behind, it stops trying to catch up and resets its schedule.

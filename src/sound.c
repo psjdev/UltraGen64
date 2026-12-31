@@ -23,9 +23,9 @@ SHARED(u16, latch);          // the register that the next byte of data is for, 
 SHARED(u8, keyon, [6]); static u8 fn_latch[2], fn3_latch;
 static int cur;                 // samples already ordered this frame
 SHARED(u32, frac);               // master clocks the frame's start lies behind sample 0
-static s32 more; SHARED(s32, slope);     // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 65536ths of the time
+static s32 more; SHARED(s32, slope);     // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 8192ths of the time (ports.S has this too)
 SHARED(int, most);         // samples of this frame
-static inline u32 place_of(u32 t) { return t + ((s32)t * slope >> 16) + frac; }        // where a time of the frame lies in its sound, from sample 0
+static inline u32 place_of(u32 t) { return t + ((s32)t * slope >> 13) + frac; }        // where a time of the frame lies in its sound, from sample 0
 SHARED(int, dac_at); SHARED(s16, dac_v); static u32 psg_sum;
 static const u8 lfo_len[8] = { 108, 77, 71, 67, 62, 44, 8, 5 };
 static struct { u32 quo; u8 cnt, en, freq, len; } lfo;       // (8 bytes: with more it lies far away from cur, where the stack is in the data cache)
@@ -476,5 +476,7 @@ void snd_frame_next(int n) {
 // place they would hold the DAC's value there and roughen voices and drums. The number of samples is even, because the N64
 // plays two at a time and would leave the last one out; what is over goes on to the frame after.
 void snd_stretch(s32 t) {
-    more = t; slope = t * 65536 / (s32)(LINES * MCLK_LINE); most = (LINES * MCLK_LINE + more + frac) / MCLK_SAMPLE & ~1; if (most > SND_MAX - 2) most = SND_MAX - 2;
+    s32 l = LINES * MCLK_LINE, room = (SND_MAX - 4) * MCLK_SAMPLE - l - (s32)frac; if (t > l * 3 / 20) t = l * 3 / 20;
+    if (t > room) t = room;
+    more = t; slope = t * 8192 / l; most = (LINES * MCLK_LINE + more + frac) / MCLK_SAMPLE & ~1; if (most > SND_MAX - 2) most = SND_MAX - 2;
 }

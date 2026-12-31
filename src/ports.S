@@ -52,7 +52,7 @@ fm_put:
     lui AT, 0x8208              # 2^37 / 63, rounded up: / 1008
     ori AT, AT, 0x2083
     mflo v0
-    sra v0, v0, 16
+    sra v0, v0, 13
     addu v0, v0, v1
     srl v0, v0, 4
     multu v0, AT
