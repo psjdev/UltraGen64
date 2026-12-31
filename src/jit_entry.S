@@ -773,7 +773,7 @@ fast_ra:
 # The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes v0, v1, a0, ra. Games
 # that write to the chip word by word ask whether its queue is full before each of them.
     .section .text.vdp_stat, "ax", @progbits
-    .weak frame
+    .weak frame, vdp_stat       # (tests/t_jit.c has other things at that address)
 vdp_stat:
     lui v0, 0xff
     ori v0, v0, 0x1c
