@@ -1,6 +1,7 @@
 // Recordings (src/replay.c, tests/host.c, tools/pack.py), all of it big-endian. A head of 64 bytes: 'PLAY', the number of pictures, the
-// game's checksum from its own header (0x18c, four bytes), 20 bytes 0, the game file's SHA-256. Then two bytes a picture: the second
-// controller's buttons and the first one's, as the Genesis has them (bits 0 to 7: up, down, left, right, B, C, A, start). Then two bytes
+// game's checksum from its own header (0x18c, four bytes), four bytes that tools/pack.py fills in for a long recording (where in the ROM the
+// whole of it lies, if not here), 16 bytes 0, the game file's SHA-256. Then two bytes a picture: the second controller's buttons and the first
+// one's, as the Genesis has them (bits 0 to 7: up, down, left, right, B, C, A, start). Then two bytes
 // for every eighth picture, a check of the game's memory.
 #define REPLAY_MAGIC 0x504c4159
 #define REPLAY_HEAD 64

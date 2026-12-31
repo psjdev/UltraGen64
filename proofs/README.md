@@ -6,6 +6,7 @@ Each folder is proof that a released UltraGen64 can be played through one game, 
 |---|---|---|---|---|---|
 | [Sonic the Hedgehog (first version)](sonic-1/) | v0.2.7 | 160,590 | 45 min | 20,071 of 20,073 | Same as recorded |
 | [Sonic the Hedgehog 2](sonic-2/) | v0.2.7 | 192,400 | 54 min | 24,046 of 24,050 | Same as recorded |
+| [Knuckles in Sonic 2](knuckles-in-sonic-2/) | v0.2.7 | 211,977 | 59 min | 26,495 of 26,497 | Same as recorded |
 | [Dr. Robotnik's Mean Bean Machine](mean-bean-machine/) | v0.2.7 | 65,800 | 18 min | 8,225 of 8,225 | Same as recorded |
 
 *Checks right*: every eight frames, a sum over the game's memory is compared with the one from the PC build. A few in a thousand may differ without a fault, [here is why](../docs/content/testing.md#whole-games).
