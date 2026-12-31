@@ -24,7 +24,7 @@ The overlay is a dark strip in the lower part of the screen. It updates four tim
  1359  81  49  10  13   3   5  35  12
 MADE 0 FLT 0 INT 225 COL 182    1115K
 MADE 4 FLT 0 INT 225 COL 181
-REP 0 LATE 0 OUT 0 GAP 0 STORE 2
+DROP 0 LATE 0 SKIP 0 AUDIO 0 BUF 2
 ```
 
 The white line shows the current load, averaged over 16 frames. The yellow line shows the slowest frame so far, meaning the one that kept the CPU or the RSP busy longest. Both start with the frame number, counted from the start of the game, so you can find the same frame again in an emulator.
@@ -56,17 +56,17 @@ The last line counts problems. In GENBENCH60, it is reset for each scene.
 
 | Label | Meaning |
 |---|---|
-| `REP` | dropped frames: the previous frame was shown again because the next one wasn't ready |
+| `DROP` | dropped frames: the previous frame was shown again because the next one wasn't ready |
 | `LATE` | frames that were finished late. Two frames are always buffered, so a single late frame isn't visible |
-| `OUT` | skipped frames: not drawn, in order to catch up |
-| `GAP` | audio dropouts |
-| `STORE` | the lowest number of audio buffers waiting, not counting the two in the audio interface. 0 means that a dropout was close |
+| `SKIP` | skipped frames: not drawn, in order to catch up |
+| `AUDIO` | audio dropouts |
+| `BUF` | the lowest number of audio buffers waiting, not counting the two in the audio interface. 0 means that a dropout was close |
 
-Below that is a graph of the last 222 frames, with one column per frame. The height shows the CPU time: green below 75%, yellow up to 100%, red above. The thin line marks 100%, and the blue dots show the RSP time. A dark red column is a repeated frame. A magenta or cyan dot at the top marks a flush or a pack.
+Below that is a graph of the last 222 frames, with one column per frame. The height shows the CPU time: green below 75%, yellow up to 100%, red above. The thin line marks 100%, and the blue dots show the RSP time. A dark red column is a dropped frame. A magenta or cyan dot at the top marks a flush or a pack.
 
 ## The slowest frames
 
-The table has one line for each of the 17 scenes in GENBENCH60. In other games, each line covers ten seconds and the newest line replaces the oldest; its number is green. The line `ALL` covers everything since the start. The columns are the same as in the overlay, except that `REP` replaces `RDP` and counts the dropped frames in that scene. The RDP time is in the debug output described below.
+The table has one line for each of the 17 scenes in GENBENCH60. In other games, each line covers ten seconds and the newest line replaces the oldest; its number is green. The line `ALL` covers everything since the start. The columns are the same as in the overlay, except that `DRP` replaces `RDP` and counts the dropped frames in that scene. The RDP time is in the debug output described below.
 
 The overlay and the table are hidden while GENBENCH60 shows its results or one of its tools. Press Z to show them again.
 

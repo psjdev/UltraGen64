@@ -118,7 +118,7 @@ static void calls(void) {
         if (i >= n) at[0] = (void *)c->pc, i = 0, n = 1;
     }
     for (; i < n && c->ncalls < 7 && MEMORY(at[i]) && !over; i++) {
-        if ((v = in_game((u32)at[i], &whose)) != ~0u) { snprintf(c->call[c->ncalls++], 72, "%s CODE AT %06lX, TRANSLATED", whose, v); return; }      // (what called that is always the same)
+        if ((v = in_game((u32)at[i], &whose)) != ~0u) { snprintf(c->call[c->ncalls++], 72, "%s CODE AT %06lX, RECOMPILED", whose, v); return; }      // (what called that is always the same)
         if ((u32 *)at[i] >= inthandler && (u32 *)at[i] < inthandler_end) snprintf(c->call[c->ncalls++], 72, "INTERRUPT OF:");
         else name((u32)at[i]);
     }
@@ -127,7 +127,7 @@ static void calls(void) {
 // there; a backtrace can't follow it.
 static void game_code(void) {
     const char *last = c->call[c->ncalls - 1]; u32 sp = c->r[29], v = jit_crash_pc(strstr(last, "_fault+") ? jit_x[7] : jit_x[8] - 8);      // (an access that failed on purpose notes its place itself)
-    if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(last, "TRANSLATED")) return;
+    if (sp > (u32)jit_frame || sp < (u32)jit_frame - 16384 || v == ~0u || strstr(last, "RECOMPILED")) return;
     if (c->ncalls > 6) c->ncalls = 6; snprintf(c->call[c->ncalls++], 72, "LAST ACCESS BY 68000 CODE AT %06lX", v);
 }
 
@@ -144,7 +144,7 @@ static void page(surface_t *to, exception_t *ex, joypad_buttons_t *keys) {
     char b[80]; u16 *fb = to->buffer; int y = 12; (void)ex; (void)keys;
     for (int i = 0; i < W * H; i++) fb[i] = i < W * 31 ? RED : BLACK;
     snprintf(b, sizeof b, c->code ? "FAILED AT %08lX" : "CRASH AT %08lX", c->pc); text(to, LEFT, y, 4, 2, WHITE, b); y += 22;
-    if (c->part >= 0) snprintf(b, sizeof b, "TEST %d FRAME %d", c->part + 1, c->frame); else snprintf(b, sizeof b, "PICTURE %lu", c->pictures);
+    if (c->part >= 0) snprintf(b, sizeof b, "TEST %d FRAME %d", c->part + 1, c->frame); else snprintf(b, sizeof b, "FRAME %lu", c->pictures);
     text(to, LEFT, y, 4, 2, YELLOW, b); y += 19;
     text(to, LEFT, y, 2, 1, WHITE, c->game); y += 10;
     text(to, text(to, LEFT, y, 2, 1, WHITE, "ULTRAGEN64 "), y, 2, 1, WHITE, version); y += 13;
@@ -153,7 +153,7 @@ static void page(surface_t *to, exception_t *ex, joypad_buttons_t *keys) {
     }
     y += 3; for (int i = 0; i < c->ncalls; i++, y += 9) text(to, LEFT, y, strlen(c->call[i]) > 36 ? 1 : 2, 1, i ? WHITE : GREEN, c->call[i]);
     y = H - 12 - 7 * 9;
-    snprintf(b, sizeof b, "68000 %06lX Z80 %04lX LINE %lu PICTURE %lu %lu S SR %08lX CAUSE %02lX", c->m68 & 0xffffff, c->z80, c->line, c->pictures, c->seconds, c->sr, c->cause >> 2 & 31); text(to, LEFT, y, 1, 1, WHITE, b); y += 9;
+    snprintf(b, sizeof b, "68000 %06lX Z80 %04lX LINE %lu FRAME %lu %lu S SR %08lX CAUSE %02lX", c->m68 & 0xffffff, c->z80, c->line, c->pictures, c->seconds, c->sr, c->cause >> 2 & 31); text(to, LEFT, y, 1, 1, WHITE, b); y += 9;
     static const char names[30][3] = { "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "gp", "sp", "fp", "ra", "va" };
     for (int i = 0; i < 30; i++) { snprintf(b, sizeof b, "%08lX", i == 29 ? c->bad : c->r[i < 25 ? i + 1 : i + 3]); text(to, text(to, LEFT + i % 6 * 97, y, 1, 1, GREY, names[i]) + 6, y, 1, 1, WHITE, b); if (i % 6 == 5) y += 9; }
     text(to, LEFT, y - 1, 1, 1, WHITE, "PLEASE TAKE A PHOTO OF THIS.   L OR R: MORE PAGES");
