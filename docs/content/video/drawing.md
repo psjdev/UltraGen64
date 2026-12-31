@@ -15,9 +15,11 @@ First it updates the RSP's copy of video memory. The game has to be able to writ
 
 Then it goes through the line records and works out where the pixels of plane A, plane B and the window are stored. Decoded tile rows are kept from one frame to the next, and are only decoded again where their tile numbers or tiles have changed. The RSP keeps the table of these rows itself. In a scrolling level, most rows are already available. The result is two display lists: the parts of rows that have to be decoded, and the place of each layer on each line.
 
-About one frame in a hundred uses something this program doesn't handle: columns that scroll separately, or the interlaced mode with double height. For those, `draw.c` makes the same two lists on the CPU.
+Some games scroll the planes in columns, where each pair of tiles has its own height. For those frames, another program, `src/rsp_cols.S`, runs first. It draws these lines of a plane into a layer of their own: it lists which columns show which tiles on which lines, joins neighbours that stand at the same height, and passes on the place of each line. Lines whose columns all have the same height are treated like any other.
 
-## Four steps
+Only the interlaced mode with double height, which very few games use, isn't handled by these programs. For that, `draw.c` makes the same two lists on the CPU.
+
+## Five steps
 
 ```mermaid title="From video memory to pixels"
 flowchart TB
@@ -30,12 +32,14 @@ flowchart TB
   R --> M[4. Lines<br/>combine the layers]:::rsp
   L --> M
   M --> O[(One byte per pixel)]:::mem
+  O -.-> Q[5. Colours<br/>palettes and RDP commands]:::rsp
 ```
 
 1. **Prepare**, as described above.
 2. **Tile rows.** Tiles are stored with four bits per pixel. The RSP decodes them to one byte per pixel and adds the palette and priority.
 3. **Sprites** are drawn into a separate layer with the original limits: 20 sprites and 320 pixels per line in the 320-pixel mode, 16 sprites and 256 pixels in the 256-pixel mode. Sprites that come first in the list are drawn on top.
 4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Shadow and highlight are applied here too.
+5. **Colours.** A last program, `src/rsp_colors.S`, makes the palettes and the command list for the RDP, see [below](#applying-colours-on-the-rdp).
 
 In these layers, each pixel is one byte:
 
@@ -69,7 +73,9 @@ flowchart LR
   C --> F[(Framebuffer<br/>16 bits per pixel)]:::mem
 ```
 
-The RDP has 4 KB of texture memory. Half of it holds the palette, and the other half holds six lines of 320 pixels. When a colour changes during the frame, the command list loads a new palette and starts a new rectangle at that line. A sky with a different colour on every line therefore needs a few extra RDP commands and no extra work on the RSP.
+The RDP has 4 KB of texture memory. Half of it holds the palette, and the other half holds six lines of 320 pixels. When a colour changes during the frame, the command list loads the changed part of the palette and starts a new rectangle at that line.
+
+The CPU only notes each colour change in 16 bits, together with the line it belongs to. The RSP goes through these notes after the drawing, converts the colours to the format of the RDP, eight at a time, and writes the command list. If nothing changes during the frame and the palette is the same as two frames ago, the old command list is used again.
 
 ## Instruction scheduling
 
