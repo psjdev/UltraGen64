@@ -20,5 +20,6 @@ static inline u32 replay_check(u32 h, u32 n, const u8 *ram) {
     return h;
 }
 #define REPLAY_BITS(h) (((h) >> 16 ^ (h)) & 0xffff)
-// The same play: at least 98 of 100 checks, and of the last 32, which go over the whole memory once, all but two.
-static inline int replay_same(u32 same, u32 all, u32 last) { return all >= 32 && same * 50 >= all * 49 && last >= 30; }
+// The same play: at least 96 of 100 checks, and of the last 32, which go over the whole memory once, all but two. So one of the 32 pieces may
+// differ for long: Sonic & Knuckles unpacks in the background and keeps there where an interrupt stopped it, which is never quite the same.
+static inline int replay_same(u32 same, u32 all, u32 last) { return all >= 32 && same * 25 >= all * 24 && last >= 30; }
