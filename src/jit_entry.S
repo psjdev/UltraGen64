@@ -151,7 +151,7 @@ jit_lines:
     .globl jit_leave
 jit_leave:
     lw v0, X_LINES(sp)
-    bnez v0, jit_line
+    bnez v0, 8f
     sw AT, PC(sp)
     .globl jit_leave_nopc
 jit_leave_nopc:
@@ -164,6 +164,8 @@ left:                           # all of it is in the frame
     ld fp, 64(sp); ld ra, 72(sp); ld gp, 80(sp)
     jr ra
     addiu sp, sp, 96
+8:  j jit_line                      # (too far for a branch, in some orders of src/hot.txt)
+    nop
 
 # too few clocks for a whole stretch: its first instruction alone, or if there are none left at all, out
     .globl jit_short
