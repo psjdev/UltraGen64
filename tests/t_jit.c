@@ -163,6 +163,10 @@ static void one(u32 pc, int n, int endpc) {
 }
 int main(void) {
     debug_init_isviewer(); extern int jit_warm, jit_odd, jit_want_lane; extern u32 jit_middles; jit_warm = jit_odd = 0;
+#ifdef COLD
+    jit_warm = 250;     // nothing is translated: cold.S, and m68k_step() for what that leaves
+#endif
+   
     rom = memalign(0x100000, ROMSZ); ram = memalign(0x10000, 0x10000);
     for (int i = 0; i < 65536; i += 4) *(u32 *)(ram + i) = rnd(); memcpy(shadow, ram, 65536);
     for (int i = 0; i < 4096; i++) io[i] = rnd();

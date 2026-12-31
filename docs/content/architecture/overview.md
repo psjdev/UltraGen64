@@ -65,6 +65,7 @@ flowchart LR
 | `main.c` | startup, frame and audio buffers, and what to do when a frame is late |
 | `md.c`, `lines.c` | the Genesis memory map, controllers, and the order of events within a frame |
 | `jit.c`, `jit_entry.S`, `mips.h` | the 68000 recompiler and its assembly glue code |
+| `cold.S` | the 68000 interpreter in assembly for code that runs for the first few times; the recompiler takes over what comes back |
 | `m68k.c`, `z80.c` | the interpreters. The N64 build only uses them for rare cases, the PC build uses nothing else |
 | `z80jit.c`, `z80_entry.S` | the Z80 recompiler |
 | `pages.c` | cartridges larger than 2 MB, loaded page by page |
