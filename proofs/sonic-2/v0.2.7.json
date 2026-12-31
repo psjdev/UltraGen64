@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Sonic the Hedgehog 2",
+    "bytes": 1048576,
+    "sha256": "193bc4064ce0daf27ea9e908ed246d87ec576cc294833badebb590b6ad8e8f6b"
+  },
+  "recording": {
+    "file": "v0.2.7.play.gz",
+    "sha256": "1c03c28b6198d5a208d7725c47d51be6bb623a170344ddf30bc1ad17bac7ff6a",
+    "frames": 192400
+  },
+  "emulator": {
+    "version": "v0.2.7",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.2.7/ultragen64.z64",
+    "sha256": "7824747ba08490a1d8d9cc4706ea8ad95c6e38370f894bb4ac449e6f92d98355"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 192400,
+    "checks_right": 24046,
+    "checks": 24050,
+    "verdict": "Same as recorded"
+  }
+}

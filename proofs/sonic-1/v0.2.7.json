@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Sonic the Hedgehog (first version)",
+    "bytes": 524288,
+    "sha256": "46160baa06362c711c9f1a5017cb7371026444936c8af5e93a78996cf32ff2a6"
+  },
+  "recording": {
+    "file": "v0.2.7.play.gz",
+    "sha256": "403fb1de7ed3cf5d165ae58380f6cf5dc2ffc2c712b58372dbcb2c09130061c4",
+    "frames": 160590
+  },
+  "emulator": {
+    "version": "v0.2.7",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.2.7/ultragen64.z64",
+    "sha256": "7824747ba08490a1d8d9cc4706ea8ad95c6e38370f894bb4ac449e6f92d98355"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 160590,
+    "checks_right": 20071,
+    "checks": 20073,
+    "verdict": "Same as recorded"
+  }
+}
