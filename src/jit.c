@@ -2028,6 +2028,8 @@ static u32 extent(const block_t *b) {       // (a KB of thunks may lie behind it
     }
     return 0;
 }
+static u32 *pack_top;           // where the code there ends; what is behind it is free up to the thunks
+static u32 size_of(const block_t *b) { u32 s = extent(b); return b->start >= pack_from && b->start < pack_top && s > (u32)((u8 *)pack_top - (u8 *)b->start) ? (u32)((u8 *)pack_top - (u8 *)b->start) : s; }
 static struct { u32 from, len, to; } moves[80 + 64]; static int nmoves;
 #define THUNKS_MOST 56
 static u32 moved_to(u32 a) { for (int i = 0; i < nmoves; i++) if (a - moves[i].from < moves[i].len) return a - moves[i].from + moves[i].to; return a; }
@@ -2062,17 +2064,24 @@ int jit_pack(int full) {
     debugf("jit: %d of %d looks in the way of others\n", way, all);
 #endif
     if (!full && way * 16 < all) return 0;
-    for (int i = 0; i < all; i++) if (samples[i] >= jit_code_lo && samples[i] < jit_code_hi) samples[n++] = samples[i];
+    // what else is busy, by its place in the instruction cache (the Z80's code, ours), and how much of that the code moved together lies on
+    static u16 taken[512], mine[96]; memset(taken, 0, sizeof taken); int meets = 0; u32 here_from = (u32)pack_from & ~31;
+    for (int i = 0; i < all; i++) if (samples[i] >= jit_code_lo && samples[i] < jit_code_hi) samples[n++] = samples[i]; else taken[samples[i] >> 5 & 511]++;
+    if (pack_from) {
+        memset(mine, 0, sizeof mine); for (int i = 0; i < n; i++) if (samples[i] - here_from < sizeof mine / 2 * 32) mine[(samples[i] - here_from) >> 5]++;
+        for (int k = 0; k < 96; k++) { int t = taken[(here_from >> 5) + k & 511]; meets += mine[k] < t ? mine[k] : t; }
+    }
+    int bad = meets * 24 > all;
     if (sample_gen != jit_flushes || jit_want_flush || hot < 2048 || n < all / jit_share || n < 64 || side_left() < 12 * 1024) return 0;
     u32 piece = ((u32)lcp[0] + 0x3fff) & ~0x3fff;
-    if (pack_from) for (block_t *b = &blocks[parts[PART_OF(pack_from)].first], *e = end_of(PART_OF(pack_from)); b < e && nh < MOST / 2; b++) if (b->start >= pack_from && b->start < pack_end) h[nh].b = b, h[nh].n = 1, h[nh++].size = extent(b);
+    if (pack_from) for (block_t *b = &blocks[parts[PART_OF(pack_from)].first], *e = end_of(PART_OF(pack_from)); b < e && nh < MOST / 2; b++) if (b->start >= pack_from && b->start < pack_end) h[nh].b = b, h[nh].n = 1, h[nh++].size = size_of(b);
     for (int i = 0; i < n; i++) {
         u32 *a = home_of((u32 *)samples[i]); block_t *b = block_at(a); if (a < pack_from || a >= pack_end) out++;
         int k = 0; while (k < nh && h[k].b != b) k++;
-        if (k == nh) { if (nh == MOST) continue; h[nh].b = b; h[nh].n = 0; h[nh++].size = extent(b); }
+        if (k == nh) { if (nh == MOST) continue; h[nh].b = b; h[nh].n = 0; h[nh++].size = size_of(b); }
         h[k].n++;
     }
-    if (out < n / 4) return 0;
+    if (out < n / 4 && !bad) return 0;
     for (int i = 1; i < nh; i++) for (int k = i; k && h[k].n > h[k - 1].n; k--) x = h[k], h[k] = h[k - 1], h[k - 1] = x;
     // which of them, and who points at them
     static block_t **at[MOST]; u32 size = 0; int m = 0, calls_out = 0;
@@ -2087,11 +2096,25 @@ int jit_pack(int full) {
         calls_out += k;
         if (b->start < pack_from || b->start >= pack_end) more += h[i].n; at[m] = p; size += h[i].size + 4; h[m++] = h[i];
     }
-    if (m < 2 || more < n / 4) return 0;             // (`more`: those that aren't together yet)
+    if (m < (bad ? 1 : 2) || (more < n / 4 && !bad)) return 0;             // (`more`: those that aren't together yet)
+    // As far from the thunks as is best: there may be a place that the others leave free.
+    u32 gap = 0; {
+        memset(mine, 0, sizeof mine);
+        for (int i = 0; i < n; i++) {
+            u32 a = (u32)home_of((u32 *)samples[i]), to = 4; for (int k = 0; k < m; to += h[k++].size + 4) if (a - (u32)h[k].b->start < h[k].size) { mine[(to + a - (u32)h[k].b->start) >> 5]++; break; }
+        }
+        int best = 1 << 30; u32 lines = (size + 31) >> 5; for (u32 g = 0; (g + lines) * 32 <= 0x4000 - hot - 1024 || !g; g++) {
+            int c = 0; for (u32 k = 0; k < lines; k++) { int t = taken[(0x3c00 >> 5) - g - lines + k]; c += mine[k] < t ? mine[k] : t; }
+            if (c < best) best = c, gap = g;
+        }
+        if (more < n / 4 && best + all / 32 > meets) return 0;
+        size = lines * 32; gap *= 32;
+    }
     if (piece + 0xc000 > (u32)thunk_lo) { if (nparts < 2) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
-    u32 *was_from = pack_from, *was_end = pack_end, *was_thunks = pack_thunks; pack_end = pack_thunks = (u32 *)(piece + 0x3c00); pack_from = pack_end - size / 4; pack_from = (u32 *)((u32)pack_from & ~31);
+    u32 *was_from = pack_from, *was_end = pack_end, *was_thunks = pack_thunks, *was_top = pack_top; pack_end = pack_thunks = (u32 *)(piece + 0x3c00); pack_from = pack_end - (size + gap) / 4;
     thunks_at((u32)pack_end); memset(pack_end, 0, 1024); lcp[0] = (u32 *)(piece + 0x4000);
     nmoves = 0; u32 *to = pack_from; for (int i = 0; i < m; i++) { *to++ = h[i].b->pc | 1; moves[nmoves].from = (u32)h[i].b->start; moves[nmoves].len = h[i].size; moves[nmoves++].to = (u32)to; memcpy(to, h[i].b->start, h[i].size); to += h[i].size / 4; }
+    pack_top = to; memset(to, 0, (pack_end - to) * 4);
     // the thunks they go through
     static u32 *pack_more[64]; int more_thunks = 0;
     for (int i = 0; i < nmoves; i++) for (u32 *q = (u32 *)moves[i].to, *e = q + (i < m && h[i].b->src && h[i].b->len ? (u32)h[i].b->src - (u32)h[i].b->start : i < m ? moves[i].len : 60) / 4; q < e; q++) {
@@ -2099,7 +2122,7 @@ int jit_pack(int full) {
         if (!JUMPS(*q)) continue;
         u32 t = target_of(*q) & ~63; if (!IS_THUNK(t) || moved_to(t) != t) continue;
         // (all of them: the old ones go when the part that they lie in is cleared)
-        if (nmoves == sizeof moves / sizeof *moves) { pack_from = was_from; pack_end = was_end; pack_thunks = was_thunks; return 0; }
+        if (nmoves == sizeof moves / sizeof *moves) { pack_from = was_from; pack_end = was_end; pack_thunks = was_thunks; pack_top = was_top; return 0; }
         u32 *n = pack_thunks == pack_end + 256 ? new_thunk(0) : pack_thunks; if (n == pack_thunks) pack_thunks += 16; else pack_more[more_thunks++] = n;
         moves[nmoves].from = t; moves[nmoves].len = 64; moves[nmoves++].to = (u32)n; memcpy(n, (u32 *)t, 64);
     }
@@ -2132,7 +2155,7 @@ int jit_pack(int full) {
     for (int k = 0; k < STOPS; k++) stops[k].pc = 1;
     jit_packs++;
 #ifndef QUIET
-    debugf("jit: packed %d stretches and %d thunks, %lu bytes at %08lx, %d of %d looks at translated code, %d outside before\n", m, nmoves - m, size, (u32)pack_from, n, all, out);
+    debugf("jit: packed %d stretches and %d thunks, %lu bytes at %08lx, met %d of the others, %d of %d looks at translated code, %d outside before\n", m, nmoves - m, size, (u32)pack_from, meets, n, all, out);
 #endif
     return 1;
 }
