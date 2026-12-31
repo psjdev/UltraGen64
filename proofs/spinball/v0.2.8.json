@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Sonic Spinball (Europe)",
+    "bytes": 1048576,
+    "sha256": "85e08b7f61a89be3ea2987ca54ba91b92e51a3875ffabd459cce28fa1b2d47d6"
+  },
+  "recording": {
+    "file": "v0.2.8.play.gz",
+    "sha256": "29e7859a64edb8c3687dcbe6a17e0231f489c90878c6f9ff59b6eec35abc2dbd",
+    "frames": 191696
+  },
+  "emulator": {
+    "version": "v0.2.8",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.2.8/ultragen64.z64",
+    "sha256": "35d0041ea8bc4e30bf0ea0941e1cebe6cdcbd2bab6dfef8c6a3ce339f70cdbd7"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 191696,
+    "checks_right": 23915,
+    "checks": 23962,
+    "verdict": "Same as recorded"
+  }
+}
