@@ -1509,13 +1509,15 @@ static u32 *code_of(block_t *o, int nth, int at) {
     u32 *to = o->start + at; if (nth && to[-1] >> 26 == 2 && to[0] == 0) { u32 *th = (u32 *)(((u32)code_base & 0xf0000000) | (to[-1] & 0x3ffffff) << 2); if (IS_THUNK(th)) to = th + 8; }
     return to;
 }
+// (Not into a loop that waits: at its end it counts on having asked just now. An interrupt between the question and the branch may have
+// changed the answer, and the wait would go on to the next event all the same.)
 static int middle(u32 pc, place_t *r) {
     for (u32 s = pc - 2; s >= pc - 200 && s < pc; s -= 2) {
         u32 near = at_place[s >> 6 & 8191].row << (31 - (s >> 1 & 31)); if (!near) { s &= ~63; continue; }      // none here or below
         for (; (s32)near >= 0; near <<= 1) s -= 2;
         if (s < pc - 200) break;
         if (s + 2 * reach[s >> 1 & 16383] <= pc && reach[s >> 1 & 16383] < 255) continue;      // (most of them end before it)
-        block_t *o = find(s); if (!o || !o->len || s + o->len <= pc) continue;
+        block_t *o = find(s); if (!o || !o->len || o->idle || s + o->len <= pc) continue;
         const u32 *m = &marks[-o->mark]; int at = *m & 0x7fff, cyc = 0, k = 0; u32 p = s + STEP(*m);
         for (;; p += STEP(*m)) { k++; m--; at += *m & 255; cyc += *m >> 7 & 0xfe; if (p >= pc) break; }
         if (p != pc || *m >> 15 & 1 || *m >> 31) continue;
@@ -1801,7 +1803,7 @@ static struct { struct stop { u32 pc, gen, regs; block_t *of; int nth, at, sum; 
 static u32 address_regs(void) { u32 h = 0; for (int k = 8; k < 15; k++) h = (h << 5 | h >> 27) ^ cpu68k.r[k]; return h; }
 static struct stop *in_middle(u32 pc) {
     if ((pc & 0xffffff) >= 0xe00000) return 0;
-    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; if (q->pc == pc && q->gen == jit_flushes && !q->of->gone) return jit_wary && q->regs != address_regs() ? 0 : q; if (jit_wary) return 0;
+    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; if (q->pc == pc && q->gen == jit_flushes && !q->of->gone && !q->of->idle) return jit_wary && q->regs != address_regs() ? 0 : q; if (jit_wary) return 0;
     place_t p; if (!middle(pc, &p)) return 0;
     q->pc = pc; q->gen = jit_flushes; q->of = p.of; q->nth = p.nth; q->at = p.at; q->sum = p.cyc; q->regs = 1; return q;
 }
@@ -1814,7 +1816,7 @@ static int warm(u32 pc) {           // one more visit; 1: it's worth making
 // Behind an interrupt the 68000 is where the clocks ran out, as a rule, and that is still known: nobody has to look for it. Such
 // places are anywhere, and hardly one comes twice, so they don't count as visits. (Jumps into the middle of a stretch do: q->regs.)
 static inline struct stop *resume(u32 pc) {
-    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return q->pc != pc || q->regs || q->gen != jit_flushes || q->of->gone || jit_wary ? 0 : q;
+    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return q->pc != pc || q->regs || q->gen != jit_flushes || q->of->gone || q->of->idle || jit_wary ? 0 : q;
 }
 static void *get(u32 pc) {
     block_t *b = find(pc);
