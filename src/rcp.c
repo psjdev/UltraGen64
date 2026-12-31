@@ -9,7 +9,7 @@
 DEFINE_RSP_UCODE(rsp_fm);
 static u8 fm_state[(FM_STATE_SIZE + 15) & ~15] __attribute__((aligned(16)));
 static volatile int running;            // 0 nothing, 1 drawing, 2 FM
-DEFINE_RSP_UCODE(rsp_colors); DEFINE_RSP_UCODE(rsp_sprites); static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); DEFINE_RSP_UCODE(rsp_plan); static struct { u32 cmds, out, stream, edges, words, start, n; } fm_job;
+DEFINE_RSP_UCODE(rsp_colors); DEFINE_RSP_UCODE(rsp_sprites); DEFINE_RSP_UCODE(rsp_gather); static volatile int fm_waits, draw_waits; void (*rcp_fm_done)(void); DEFINE_RSP_UCODE(rsp_vdp); DEFINE_RSP_UCODE(rsp_plan); static struct { u32 cmds, out, stream, edges, words, start, n; } fm_job;
 static u64 *volatile rdp_list; static volatile int rdp_busy;     // the commands; the address of their end is behind them
 #define LIST 3300
 #define END (LIST - 2)

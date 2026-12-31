@@ -245,6 +245,33 @@ rows_here:
     slti t0, t2, PL_BITS
     bnez t0, 1b
     nop
+    # rsp_gather.S takes pieces from all over both planes: all of their rows
+    lw t0, P_GATHER(zero)
+    beqz t0, 3f
+    li t2, 0
+    li t6, 0
+1:  li t1, 0
+2:  lhu t4, P_SETS(t2)
+    lbu t0, P_SETS+6(zero)
+    addiu t3, t0, 1
+    sllv t3, t1, t3
+    addu t4, t3
+    andi t4, 0xffff
+    addiu t0, -5
+    jal row
+    or t4, t0
+    andi t0, t4, 2              # (pieces, see there)
+    bnez t0, 4f
+    li t3, -1
+    li t3, 0xffff
+4:  sll t0, t6, 2
+    sw t3, PL_NEED(t0)
+    lhu t0, P_SETS+10(zero)
+    bne t1, t0, 2b
+    addiu t1, 1
+    beqz t2, 1b
+    li t2, 2
+3:
     li t0, -1
     sw t0, %lo(KEYS)(zero)
     sw zero, %lo(IDXS)(zero)

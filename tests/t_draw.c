@@ -80,12 +80,14 @@ int main(void) {
             was = first;
         }
         if (fr.nspr > most) most = fr.nspr;
+        fr.any_sh = t % 3 > 0; for (int l = 0; l < fr.height; l++) if (fr.any_sh && (t % 3 == 1 || l / 20 & 1)) fr.line[l].flags |= LF_SH; else fr.line[l].flags &= ~LF_SH;     // with shadow and highlight, all over or in bands
         render_ref(&fr, img[0], 320); draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
         int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("%d lists, %d sprites: %d dots differ\n", g, fr.nspr, n);
     }
+    fr.any_sh = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH;
     debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
     // graphics that change before and while the picture is shown, some KBs of them twice, at any line
-    wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 200; t++) {
+    wrong = 0; int two = 0; extern u8 in_display; for (int t = 0; t < 200; t++) {
         #define SCRIBBLE(k) do { int k_ = k; DIRTY(k_ << 10); for (int q = 0; q < 1024; q += 4) if (!(q >> 5 & 3)) *(u32 *)(vram + k_ * 1024 + q) ^= seed * (q + 1); } while (0)
         mid_begin(); in_display = 0; for (int i = RND(10); i--;) SCRIBBLE(RND(64));
         mid_begin(); in_display = 1; int line = 0; for (int i = RND(14); i--;) { line += RND(30); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; int k = RND(64); if (i & 1) mid_run(mid_t, k << 10, 1024, 4 + RND(60)); SCRIBBLE(k); }      // (every other one at a pace)
@@ -101,9 +103,14 @@ int main(void) {
         for (int k = 0; k < n; k++) for (int c = 0; c < 40; c++) fr.cols[k][c] = c > 1 && RND(3) ? fr.cols[k][c - 2] : k && !RND(3) ? fr.cols[k - 1][c] : RND(1024);
         for (int k = 0; k < n; k++) if (!RND(4)) for (int c = 2; c < 40; c++) fr.cols[k][c] = fr.cols[k][c & 1];
         for (int l = 0, k = 0, ha = 0, hb = 0, win = 0, end = 0, set = 0, on = 0; l < fr.height; l++) {
-            if (l == end) { end = k == n - 1 ? fr.height : l + RND(2 * fr.height / n) + 1; if (wide) end = (end + 7) & ~7; if (k < n - 1) k++; ha = RND(64) * 16; hb = RND(64) * 16; set = RND(8); win = RND(3) ? 0 : RND(21) << 8 | RND(21); on = (RND(8) ? LF_ON : 0) | (RND(5) ? LF_COLS : 0); }
+            if (l == end) { end = k == n - 1 ? fr.height : l + RND(2 * fr.height / n) + 1; if (wide) end = (end + 7) & ~7; if (k < n - 1) k++; ha = RND(64) * 16; hb = RND(64) * 16; set = RND(8); win = RND(3) || wide ? 0 : RND(21) << 8 | RND(21); on = (RND(8) ? LF_ON : 0) | (RND(5) ? LF_COLS : 0); }
             line_t *q = &fr.line[l]; q->hs_a = ha + 1 + RND(16); q->hs_b = hb + (l & 32 ? 16 : 1 + RND(16)); q->vs_a = on & LF_COLS ? RND(1024) : ha + l; q->vs_b = on & LF_COLS ? RND(1024) : hb + l; q->flags = on | h40; q->win0 = (win >> 8) * 2; q->win1 = (win & 255) * 2; q->set = set; q->cols = k;
             fr.more[l] = 0;
+        }
+        // every other one of those: each line somewhere else sideways, in a layout that rsp_gather.S knows
+        if (t & 1 && !wide || t % 8 == 6) {
+            fr.nsets = 1; fr.set[0].wsh = 5 + RND(2); fr.set[0].wmask = (1 << fr.set[0].wsh) - 1; fr.set[0].hmask = 31;
+            for (int l = 0; l < fr.height; l++) { fr.line[l].set = 0; if (fr.line[l].flags & LF_COLS) fr.line[l].hs_a = RND(1024), fr.line[l].hs_b = RND(1024); }
         }
         mid_begin(); in_display = 1; int line = 0; if (t % 4 == 2) for (int i = 6; i--;) { line += RND(40); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; SCRIBBLE(RND(64)); }
         mid_t = 0; in_display = 0; draw_sync(); memset(img, 0, sizeof img); two += render_mid(&fr, img[0], 320) > 0;

@@ -880,7 +880,7 @@ vdp_stat:
     nop
 1:  ori a2, a2, 8
 2:  sb zero, VDP_MARKS(a0)
-    lw a1, %gp_rel(in_display)(gp)
+    lbu a1, %gp_rel(in_display)(gp)
     beqz a1, 4f
     sb zero, VDP_ADDR+3(a0)
     sw t8, VDP_MARKED(a0)
@@ -1033,7 +1033,7 @@ vsram_put:
     bnez ra, 9f
     srl v0, v0, 16
     sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp); sw t9, FZ(sp)
-    lw v1, %gp_rel(in_display)(gp)
+    lbu v1, %gp_rel(in_display)(gp)
     beqz v1, 20f
     move t9, zero
     lui a1, %hi(md)
@@ -1231,7 +1231,7 @@ vram_put:
     subu v1, v0, v1
     sltiu v1, v1, 640
     bnez v1, 9f
-    lw v1, %gp_rel(in_display)(gp)
+    lbu v1, %gp_rel(in_display)(gp)
     beqz v1, 5f
     lw v1, %gp_rel(hs_base)(gp)
     subu v1, v0, v1

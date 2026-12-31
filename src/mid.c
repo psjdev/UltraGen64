@@ -12,7 +12,7 @@ u64 vram_dirty;                         // KBs changed since the picture began, 
                                         // (Not in .data: that lies where the stack of the translated code does in the cache.)
 static u64 before, mid;                 // KBs changed between the last picture and this one; those changed while this one is shown
 static u8 line_of[64]; static s8 slot[64];
-extern int in_display;
+extern u8 in_display;
 #define KEPT 24
 static u8 kept[KEPT][1024] __attribute__((aligned(16))); static int nkept;     // KBs that were changed before the picture too: no copy has them
 u32 mid_t, mid_from;                    // a DMA's start, and the address it began with: its words are all written at once

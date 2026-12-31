@@ -302,12 +302,12 @@ static int game_main(void) {
         alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); { int q = aqueued(); snd_stretch(stretch + (q > 2 ? -4032 : q > 1 ? 0 : 6668)); }   // (up to 0.8% more or less until two pieces are in store: nobody hears that)
         t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();
         // One frame a picture. When behind, go on without waiting; further behind than the lag allows, time stands still
-        // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (never two in a row).
+        // for a picture, or if there isn't enough sound left for that, a picture isn't drawn (once: if that didn't help, time stands still after all, or every second picture would be lost until the game has less to do).
         int aq = aqueued();
         int late = (int)(vis - slot), was_skipped = skip; skip = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
-        slot++; if (late > 1) { if (late > 8 || aq || AI(3) & 0x80000000) slot++, slips++; else skip = !was_skipped; if (late > 8) slot = vis; }
+        slot++; if (late > 1) { if (late > 8 || aq || was_skipped || AI(3) & 0x80000000) slot++, slips++; else skip = 1; if (late > 8) slot = vis; }
 #ifdef SPIKE
         { extern u32 jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults; static u32 l[6]; u32 c[6] = { jit_t, z_t, draw_t, jit_blocks, z_blocks, jit_faults }; if (used * 2 > 1400000 || late > 1 || t_wait > 700000) debugf("spike %ld: %ldk = jit %ldk (%ld blocks, %ld faults) z80 %ldk (%ld) draw %ldk; wait %ldk late %d skip %d\n", n, used * 2 / 1000, (c[0] - l[0]) * 2 / 1000, c[3] - l[3], c[5] - l[5], (c[1] - l[1]) * 2 / 1000, c[4] - l[4], (c[2] - l[2]) * 2 / 1000, t_wait * 2 / 1000, late, skip); for (int i = 0; i < 6; i++) l[i] = c[i]; }
 #endif
