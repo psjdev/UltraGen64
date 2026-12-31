@@ -48,6 +48,15 @@ z_out:
     ld $22, 80($29); ld $23, 88($29); ld $30, 96($29); ld $31, 104($29)
     jr $31
     addiu $29, $29, 112
+    .globl z_stop
+z_stop:                         # the clocks ran out in a twin: at v0; ra is where it goes on
+    lui $1, %hi(z_resume)
+    sw $31, %lo(z_resume)($1)
+    lui $1, %hi(z_resume_pc)
+    b z_leave
+    sw $2, %lo(z_resume_pc)($1)
+    .comm z_resume, 4, 4
+    .comm z_resume_pc, 4, 4
 z_leave_pc:                     # z80.pc is right already
     OUT
     b z_out
@@ -142,7 +151,7 @@ z_rd16:
     nop
 z_wr:
     srl $1, $4, 14
-    beqz $1, 3f                 # the RAM's mirror: as if at home
+    beqz $1, 4f                 # the RAM's mirror: as if at home
     srl $1, $4, 8
     li $3, 0x60
     bne $1, $3, 1f
@@ -173,7 +182,7 @@ z_wr16:
     andi $2, $4, 0x1fff
     xori $1, $2, 0x1fff
     beqz $1, 9b                 # both ends at once: the long way
-    nop
+4:  andi $2, $4, 0x1fff
     move $4, $2
     addiu $31, $31, 8
     jr $31                      # returns two instructions further on

@@ -302,6 +302,9 @@ IXBUF:  .space 128
 
     .globl _start
 _start:
+    j expand
+    lw s4, FM_LISTS+12(zero)
+expanded:
     # the state comes in
     lw r0, %lo(P_STATE)
     li r1, FM_STATE_SIZE-1
@@ -641,3 +644,105 @@ done:
     nop
     break
     nop
+
+# ---- before all that: what the DAC and the PSG say in each sample, from the lists of sound.c, to P_DAC ----
+# 128 samples at a time, where the state will lie: 0x000 the samples, 0x200 the changes of the PSG's level (two more for the next part)
+# s3 where it goes, s4 samples, s5 this part's first one, gp s6 k0 the PSG's list in memory, here, its next word; fp s7 k1 the DAC's;
+# t8 the PSG's level, t9 the DAC's value << 16
+#define PART_D  0x200
+expand:
+    lw gp, FM_LISTS+0(zero)
+    lw fp, FM_LISTS+4(zero)
+    lw t8, FM_LISTS+8(zero)
+    lw s3, %lo(P_DAC)
+    srl t9, t8, 16
+    sll t9, t9, 16
+    li s5, 0
+    li t0, PART_D
+    li t1, PART_D+264
+1:  addiu t0, 4
+    bne t0, t1, 1b
+    sw zero, -4(t0)
+    jal next_edge
+    li s6, CMDS+128
+    jal next_word
+    li s7, DACB+128
+part:
+    srl t0, k0, 16              # the changes in this part
+    subu t0, t0, s5
+    slti t1, t0, 130
+    beqz t1, 2f
+    sll t0, t0, 1
+    lhu t1, PART_D(t0)
+    addu t1, t1, k0
+    jal next_edge
+    sh t1, PART_D(t0)
+    j part
+    nop
+2:  li a0, PART_D
+    li a1, 0
+    li a2, 512
+    srl a3, k1, 16
+    subu a3, a3, s5
+    sll a3, a3, 2
+    # the part before has to be out
+3:  mfc0 t1, COP0_DMA_BUSY
+    bnez t1, 3b
+    nop
+one_sample:
+    bne a1, a3, 4f
+    lhu t2, 0(a0)
+    jal next_word
+    sll t9, k1, 16
+    srl a3, k1, 16
+    subu a3, a3, s5
+    sll a3, a3, 2
+4:  addu t8, t8, t2
+    andi t3, t8, 0xffff
+    or t3, t3, t9
+    sw t3, 0(a1)
+    addiu a1, 4
+    bne a1, a2, one_sample
+    addiu a0, 2
+    mtc0 zero, COP0_DMA_SPADDR
+    mtc0 s3, COP0_DMA_RAMADDR
+    li t1, 511
+    mtc0 t1, COP0_DMA_WRITE
+    addiu s3, 512
+    lw t2, PART_D+256(zero)
+    li t0, PART_D
+    li t1, PART_D+264
+5:  addiu t0, 4
+    bne t0, t1, 5b
+    sw zero, -4(t0)
+    sw t2, PART_D(zero)
+    addiu s5, 128
+    slt t0, s5, s4
+    bnez t0, part
+    nop
+6:  mfc0 t1, COP0_DMA_BUSY
+    bnez t1, 6b
+    nop
+    j expanded
+    nop
+.macro NEXT word, here, ram, buf
+    li t1, \buf+128
+    bne \here, t1, 1f
+    nop
+    li \here, \buf
+    mtc0 \here, COP0_DMA_SPADDR
+    mtc0 \ram, COP0_DMA_RAMADDR
+    li t1, 127
+    mtc0 t1, COP0_DMA_READ
+    addiu \ram, 128
+2:  mfc0 t1, COP0_DMA_BUSY
+    bnez t1, 2b
+    nop
+1:  lw \word, 0(\here)
+    jr ra
+    addiu \here, 4
+.endm
+next_edge:                      # (t1 is used)
+    NEXT k0, s6, gp, CMDS
+next_word:
+    NEXT k1, s7, fp, DACB

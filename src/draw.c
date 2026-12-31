@@ -237,9 +237,14 @@ restart:
     nstrip = 0; nwant = 0; full = 0; nseen = 0; sees = mid_any(); top = arena_size; if (tall) { top -= NAMES; nnames = 0; memset(nameof, 255, sizeof nameof); }
     plane(f, 0, w); plane(f, 1, (where_t *)&w->b);
     // the window's rows
-    if (any) for (int l = 0; l < H;) {
-        const line_t *t = &f->line[l]; int e = (l | 7) + 1; if (e > H) e = H;
-        int lo = 99, hi = 0; for (int k = l; k < e; k++) if (f->line[k].win1 > f->line[k].win0 && f->line[k].flags & LF_ON) { if (f->line[k].win0 < lo) lo = f->line[k].win0; if (f->line[k].win1 > hi) hi = f->line[k].win1; if (hi == f->line[k].win1) t = &f->line[k]; }
+    if (any) for (int l = 0, run = 0, next = f->more[0] + 1; l < H;) {        // (line `run` stands for all up to `next`)
+        while (next <= l) run = next, next += f->more[next] + 1;
+        const line_t *t = &f->line[run]; int e = (l | 7) + 1; if (e > H) e = H;
+        int lo = 99, hi = 0;
+        for (const line_t *q = t; ; run = next, next += f->more[next] + 1, q = &f->line[run]) {
+            if (q->win1 > q->win0 && q->flags & LF_ON) { if (q->win0 < lo) lo = q->win0; if (q->win1 > hi) hi = q->win1; if (hi == q->win1) t = q; }
+            if (next >= e) break;
+        }
         if (hi > lo) {
             u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
             SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt, 2); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
@@ -284,16 +289,17 @@ restart:
     }
     if (ns < held) nr = sprites_many(f, held, lists, &mask, &ops);
     // the lines
-    vseg_t *g = list; u32 spr = PhysicalAddr(slayer);
+    vseg_t *g = list; u32 spr = PhysicalAddr(slayer); const line_t *t = f->line;
     if (!any && f->all_on == f->any_on && f->all_on & LF_ON) {         // all lines alike: their places are there already (list is base)
         int fl = SEG_ANY | SEG_LAST | (f->all_on & LF_SH ? SEG_SH : 0) | (f->all_on & LF_LEFT ? SEG_LEFT : 0); nseg = cut;
         for (int l = 0; l < H; l += 8, spr += 8 * ROWLEN) {
             u32 what = (u32)(fl | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0)) << 8 | l, s = spr;
             for (vseg_t *e = g + 8; g < e; g++, what++, s += ROWLEN) ((u32 *)g)[2] = what, g->spr = s;
         }
-    } else for (int l = 0; l < H; l++, spr += ROWLEN) {
+    } else for (int l = 0, same = 0; l < H; l++, spr += ROWLEN) {
         if (l == cut) nseg = g - list;
-        const line_t *t = &f->line[l]; int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
+        if (same) same--; else t = &f->line[l], same = f->more[l];       // (one line of the data cache for all that are alike)
+        int fl = SEG_ANY | (mask >> (l >> 3) & 1 ? SEG_SPR : 0) | (t->flags & LF_SH ? SEG_SH : 0) | (ops >> (l >> 3) & 1 ? SEG_OPS : 0) | (t->flags & LF_LEFT ? SEG_LEFT : 0);
         u32 a = w[l].a, b = w[l].b; if (any) FRESH(g);
         if (!(t->flags & LF_ON)) { *g++ = (vseg_t){ 0, 0, 0, SEG_ANY | SEG_OFF | SEG_LAST, l, spr }; continue; }
         int w0 = t->win0 * 8, w1 = t->win1 * 8; if (w1 > W) w1 = W;
