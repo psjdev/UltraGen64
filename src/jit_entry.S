@@ -163,10 +163,27 @@ jit_leave_nopc:
 
 # too few clocks for a whole stretch: its first instruction alone, or if there are none left at all, out
     .globl jit_short
-jit_short:                          # from jit_trap: too few clocks for the stretch at ra. at: as in jit_heads (jit.c), or 0
-    beqz AT, 1f
-    nop
-    bgtz fp, 1f
+jit_short:                          # from jit_trap: too few clocks for what begins at ra. at: the word in front of it
+    srl v0, AT, 26
+    addiu v0, v0, -10
+    sltiu v1, v0, 5             # an instruction that holds the 68000's address?
+    beqz v1, 2f
+    srl v1, AT, 21
+    andi v1, v1, 31
+    sll v1, v1, 17
+    andi AT, AT, 0xffff
+    sll AT, AT, 1
+    or AT, AT, v1
+    xori v1, v0, 4
+    beqz v1, 3f
+    sll v0, v0, 22
+    or AT, AT, v0
+    b 2f
+    ori AT, AT, 1
+3:  lui v0, 0xffc0              # (work RAM as FFxxxx, with FF on top)
+    or AT, AT, v0
+    ori AT, AT, 1
+2:  bgtz fp, 1f
     nop
     b jit_leave
     xori AT, AT, 1
@@ -1201,13 +1218,16 @@ jit_vec_gen_end:
     .globl jit_trap
 jit_trap:
     mfc0 k0, C0_EPC
-    lui AT, %hi(jit_heads)
-    andi k1, k0, 0x3fc
-    sll k1, k1, 1
-    addu AT, AT, k1
-    lw k1, %lo(jit_heads)(AT)
-    bne k1, k0, 2f
-    lw AT, %lo(jit_heads+4)(AT)
+    lui k1, %hi(jit_code_lo)
+    lw k1, %lo(jit_code_lo)(k1)
+    lui AT, %hi(jit_code_hi)
+    sltu k1, k0, k1
+    bnez k1, 3f
+    lw AT, %lo(jit_code_hi)(AT)
+    sltu k1, k0, AT
+    beqz k1, 3f
+    lw AT, -4(k0)               # (jit.c, HEAD)
+    bgez AT, 1f
     andi k1, AT, 1
     bnez k1, 1f
     nop
@@ -1216,15 +1236,6 @@ jit_trap:
     nop
     nop
     eret
-2:  lui k1, %hi(jit_code_lo)
-    lw k1, %lo(jit_code_lo)(k1)
-    sltu k1, k0, k1
-    bnez k1, 3f
-    lui k1, %hi(jit_code_hi)
-    lw k1, %lo(jit_code_hi)(k1)
-    sltu k1, k0, k1
-    beqz k1, 3f
-    move AT, zero
 1:  move ra, k0
     lui k1, %hi(jit_short)
     addiu k1, k1, %lo(jit_short)
