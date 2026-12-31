@@ -6,12 +6,12 @@ import Wordmark from '@site/src/components/Wordmark';
 import styles from './index.module.css';
 
 const chips: {genesis: string; job: string; how: string; n64: 'cpu' | 'rsp' | 'rdp'; to: string}[] = [
-  {genesis: '68000', job: 'runs the game', how: 'translated to native code', n64: 'cpu', to: '/docs/processors/m68k'},
-  {genesis: 'Z80', job: 'plays the music', how: 'translated to native code', n64: 'cpu', to: '/docs/processors/z80'},
-  {genesis: 'PSG', job: 'square waves and noise', how: 'added up edge by edge', n64: 'cpu', to: '/docs/sound'},
-  {genesis: 'YM2612', job: 'six FM voices', how: 'one vector lane a voice', n64: 'rsp', to: '/docs/sound'},
-  {genesis: 'VDP', job: 'planes and sprites', how: 'drawn eight pixels at a time', n64: 'rsp', to: '/docs/video/drawing'},
-  {genesis: 'VDP', job: '64 colours', how: 'looked up while copying', n64: 'rdp', to: '/docs/video/drawing'},
+  {genesis: '68000', job: 'game code', how: 'recompiled to native code', n64: 'cpu', to: '/docs/processors/m68k'},
+  {genesis: 'Z80', job: 'sound driver', how: 'recompiled to native code', n64: 'cpu', to: '/docs/processors/z80'},
+  {genesis: 'PSG', job: 'square waves and noise', how: 'synthesised in software', n64: 'cpu', to: '/docs/sound'},
+  {genesis: 'YM2612', job: 'six FM channels', how: 'one vector lane per channel', n64: 'rsp', to: '/docs/sound'},
+  {genesis: 'VDP', job: 'tile planes and sprites', how: 'drawn eight pixels at a time', n64: 'rsp', to: '/docs/video/drawing'},
+  {genesis: 'VDP', job: '64-colour palette', how: 'applied by texture lookup', n64: 'rdp', to: '/docs/video/drawing'},
 ];
 const names = {cpu: 'VR4300', rsp: 'RSP', rdp: 'RDP'};
 
@@ -27,9 +27,8 @@ export default function Home(): ReactNode {
           <div className={styles.words}>
             <p className={styles.claim}>A Genesis inside your Nintendo&nbsp;64</p>
             <p>
-              An emulator written for the N64&rsquo;s own chips. It translates the game&rsquo;s program, draws on the
-              vector processor, and counts every clock on the way. It is still in development. This site explains how
-              it works.
+              UltraGen64 is a Genesis emulator written from scratch for the N64&rsquo;s CPU, RSP and RDP. It is still in
+              development. This site shows how well it runs today and explains how it works.
             </p>
             <div className={styles.buttons}>
               <Link className="button button--primary button--lg" to="/docs/architecture/overview">
@@ -67,10 +66,10 @@ export default function Home(): ReactNode {
           <div>
             <h2>Where it stands</h2>
             <p>
-            <strong>UltraGen64 is in development, and no game is ready yet.</strong> Most games start, and many lose nothing in a
-            short test. Demanding ones still lose pictures and sound. It has not been run on a real console yet. See{' '}
-            <Link to="/compatibility">what each game does so far</Link>, <Link to="/docs/results">the measurements</Link> or{' '}
-            <Link to="/docs/known-gaps">what is missing</Link>.
+            <strong>UltraGen64 is in development, and no game is ready yet.</strong> Most games boot, and many ran without a
+            dropped frame in a short test. Demanding games still drop frames and have audio dropouts. It has not been tested
+            on a real console yet. See <Link to="/compatibility">how each game runs</Link>,{' '}
+            <Link to="/docs/results">the measurements</Link> and <Link to="/docs/known-gaps">the known issues</Link>.
           </p>
           </div>
         </section>

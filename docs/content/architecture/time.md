@@ -1,86 +1,86 @@
 ---
-sidebar_label: How time is kept
-description: Clock counting, catching up between the 68000 and the Z80, and interrupts on the right clock.
+sidebar_label: Timing
+description: How the emulator counts cycles, keeps the 68000 and the Z80 in sync, and delivers interrupts on time.
 ---
 
-# How time is kept
+# Timing
 
-Genesis games are written against the clock. They change colours in the middle of the picture, race the beam, and feed the sound chip one sample at a time. So the emulator does not ask "is it roughly time?", it counts.
+Genesis games depend on exact timing. They change colours partway down the screen and send audio to the sound chip one sample at a time. The emulator therefore counts every cycle.
 
-## One clock to compare them all
+## A common clock
 
-All chips of a Genesis run from one master clock of 53.69 MHz. Every time in the emulator is a number of master clocks since the start of the frame.
+All chips in a Genesis derive their clock from one 53.69 MHz master clock. The emulator measures time in master clock cycles since the start of the frame.
 
-| Unit | Master clocks |
+| Unit | Master clock cycles |
 |---|---:|
-| one clock of the 68000 | 7 (7.11 with memory refresh) |
-| one clock of the Z80 | 15 |
-| one sample of the FM chip | 1,008 |
+| one 68000 cycle | 7 (7.11 with memory refresh) |
+| one Z80 cycle | 15 |
+| one FM sample | 1,008 |
 | one line | 3,420 |
 | one frame of 262 lines | 896,040 |
 
-The odd 7.11 is a detail that matters. The 68000 loses 2 clocks in 128 to the refreshing of its memory, and a few more when the Z80 reads the cartridge. The emulator adds up those reads and slows the 68000 of the next frame accordingly.
+The 7.11 comes from memory refresh, which costs the 68000 2 of every 128 cycles. It also loses a few cycles whenever the Z80 reads from the cartridge. The emulator adds up those reads and slows down the 68000 by that amount in the next frame.
 
-## The 68000 leads, the Z80 follows
+## Keeping the 68000 and the Z80 in sync
 
-The 68000 runs in slices: up to the next line interrupt, the vertical blank, or the end of the frame. The Z80 only runs when somebody could tell that it has fallen behind.
+The 68000 runs in time slices that end at the next horizontal interrupt, the vertical blank or the end of the frame. The Z80 only runs when the 68000, or the hardware, could notice that it has fallen behind.
 
-```mermaid title="The Z80 catches up when the two could notice each other"
+```mermaid title="The Z80 catches up when the 68000 needs it"
 sequenceDiagram
   participant M as 68000
   participant Z as Z80
   participant F as FM chip
-  Note over M,Z: both at clock 0
-  M->>M: runs 40,000 clocks alone
-  M->>Z: wants to read the sound memory
-  Note over Z: runs up to the 68000's clock
-  Z->>F: writes, each with its own clock
-  Z-->>M: the byte, as it is at that moment
-  M->>M: goes on alone
+  Note over M,Z: both at cycle 0
+  M->>M: runs 40,000 cycles
+  M->>Z: reads the Z80's memory
+  Note over Z: runs up to the 68000's time
+  Z->>F: writes, each at its own time
+  Z-->>M: the correct byte for that moment
+  M->>M: continues
 ```
 
-These bring the Z80 up to date:
+The Z80 catches up when:
 
 - the 68000 reads or writes the Z80's memory or the FM chip
-- it takes or returns the Z80's bus, or resets it
-- it starts a copy from memory into the video chip, because the Z80 has to wait for the cartridge while that runs
-- the picture ends, the line after it ends, or the frame ends
+- the 68000 requests or releases the Z80's bus, or resets the Z80
+- the 68000 starts a DMA copy from memory to the video chip, because the Z80 can't access the cartridge during the copy
+- the visible area ends, the line after it ends, or the frame ends
 
-Between those moments the two are independent, so the order in which they are run cannot be seen. Running each for a long stretch is much faster than taking turns, because the caches keep one program's code.
+Between those points the two CPUs can't affect each other, so the order in which they run makes no difference. Running each for a long time is much faster than switching often, because the caches then hold only one program's code.
 
-## Stopping on the right clock
+## Stopping on the right cycle
 
-Translated code comes in [stretches](../processors/m68k.md) of up to 48 instructions, but a slice can end after any of them. Each stretch therefore starts with a check: are there enough clocks left to begin its last instruction?
+Recompiled code is organised in [blocks](../processors/m68k.md) of up to 48 instructions, but a time slice can end after any instruction. Each block therefore begins by checking whether there are enough cycles left to start its last instruction.
 
-```mermaid title="Entering a stretch of translated code"
+```mermaid title="Cycle check at the start of a block"
 flowchart TD
-  A[Enter the stretch]:::cpu --> B{Clocks enough<br/>for all of it?}:::cpu
-  B -->|yes| C[Run it, subtract<br/>the clocks at its end]:::cpu
-  C --> D[Next stretch]:::cpu
-  B -->|no| E[Put a jump out into the code<br/>where the clocks run out]:::cpu
+  A[Enter the block]:::cpu --> B{Enough cycles left<br/>for the whole block?}:::cpu
+  B -->|yes| C[Run it, then subtract<br/>its cycles]:::cpu
+  C --> D[Next block]:::cpu
+  B -->|no| E[Patch in an exit<br/>where the cycles run out]:::cpu
   E --> F[Run up to there]:::cpu
-  F --> G[Put the old code back<br/>and leave]:::cpu
+  F --> G[Restore the code<br/>and exit]:::cpu
 ```
 
-The check costs three instructions for a whole stretch, where counting each instruction would cost one apiece. When the clocks don't suffice, the code itself is changed for a moment, so that it leaves in the right place.
+This check takes three instructions per block, while counting cycles for every instruction would cost at least one each. If there aren't enough cycles left, the block is patched for a moment so that it exits in the right place.
 
 ## Interrupts
 
-When the game's own write lets a waiting interrupt through, a real 68000 runs one more instruction first. Some games depend on it. The emulator ends the slice at such a write, runs that one instruction in the interpreter, and then takes the interrupt.
+When the game enables a pending interrupt by writing to a register, a real 68000 executes one more instruction before taking it, and some games depend on this. The emulator ends the time slice at such a write, runs one instruction in the interpreter, and then takes the interrupt.
 
-## Waiting costs nothing
+## Skipping idle loops
 
-Games spend much of their time waiting for the vertical blank in a loop. The translator recognises small loops that only read memory or a chip's status. It then works out how long nothing can change, and moves the clock there at once, in whole turns of the loop. The game sees the same clock as if it had waited.
+Games spend much of their time in loops that wait for the vertical blank. The recompiler recognises small loops that only read memory or a chip's status. It works out how long the value can't change and moves the clock forward by that many whole iterations. To the game, it looks as if it had waited.
 
-Other games wait in larger loops. Some ask for the controllers over and over, and some call a routine that looks into the Z80's memory. These loops are found while the game runs, by `src/wait.c`. When the 68000 comes back to such a place, the interpreter runs one turn and notes every access. If the turn ends exactly as it began, memory included, every turn up to the next event must be the same, so they are left out. What the chips would have noticed of them is still done, at its time.
+Other games use longer idle loops, for example ones that keep reading the controllers or call a function that checks the Z80's memory. `src/wait.c` finds these while the game runs. When the 68000 returns to the same place, the interpreter runs one iteration and records every access. If the iteration ends in exactly the state it started in, including memory, every further iteration up to the next event must be the same and can be skipped. Side effects on the chips are still applied at the right time.
 
-## Measured, not guessed
+## Where the numbers come from
 
-Where on a line things happen was measured on [Nuked-MD](https://github.com/nukeykt/Nuked-MD), an emulator rebuilt from photographs of Sega's chips. The programs that measure are in `tests/beam`, and the numbers are at the top of `src/md.h`:
+The position of events within a line was measured with [Nuked-MD](https://github.com/nukeykt/Nuked-MD), an emulator based on photos of Sega's chips. The test programs are in `tests/beam`, and the numbers are at the top of `src/md.h`:
 
-| Event | Master clocks into the line |
+| Event | Master clock cycles into the line |
 |---|---:|
-| vertical interrupt (first line after the picture) | 58 |
-| status stops reporting the horizontal blank | 100 |
-| line counter steps on, line interrupts come | 2,690 |
-| status reports the horizontal blank | 2,905 |
+| vertical interrupt (first line after the visible area) | 58 |
+| status register stops reporting the horizontal blank | 100 |
+| line counter increments, horizontal interrupts occur | 2,690 |
+| status register reports the horizontal blank | 2,905 |
