@@ -324,8 +324,7 @@ static void dma_68k(void) {
         u32 run = (0x20000 - (src & 0x1ffff)) >> 1; if (run > n) run = n;
         if (src >= 0xe00000) { u32 o = src & 0xffff; p = md.ram + o; if (run > (0x10000 - o) >> 1) run = (0x10000 - o) >> 1; }
         else if (src < 0x400000 && md.win[src >> 19]) { u32 o = src & 0x7ffff; p = md.win[src >> 19] + o; if (run > (0x80000 - o) >> 1) run = (0x80000 - o) >> 1; }
-        else if (own_ram && src >> 19 == 6 && src & 0x1ffff) p = own_ram + (src & 0x1ffff) - 2;       // it gets the word before, see own_dma()
-        else p = 0;
+        else p = own_source(src);
         if (p && tgt == 1 && inc == 2 && !(V->addr & 1)) {
             u32 a = V->addr; if (run > (0x10000 - a) >> 1) run = (0x10000 - a) >> 1;
             if (in_display && a < hs_base + 1024 && a + run * 2 > hs_base) before_change(S_HS);
@@ -334,7 +333,7 @@ static void dma_68k(void) {
             if (a < sat_base + 640 && a + run * 2 > sat_base) for (u32 k = 0; k < 80; k++) sat_write(sat_base + k * 8);
             V->addr += run * 2;
         } else if (p && tgt == 1 && inc && !(inc & 1) && !(V->addr & 1)) run = dma_steps(p, run, inc);
-        else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : src < 0x400000 ? own_dma(src + i * 2) : 0xffff);
+        else for (u32 i = 0; i < run; i++) data_w(p ? p[i * 2] << 8 | p[i * 2 + 1] : 0xffff);
         n -= run; src = (src & 0xfe0000) | ((src + run * 2) & 0x1ffff);
     }
     mid_t = 0; src >>= 1; R(21) = src; R(22) = src >> 8; R(19) = R(20) = 0;

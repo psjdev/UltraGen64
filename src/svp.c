@@ -9,6 +9,7 @@
 u8 *own_ram;                    // the 128 KB, big endian
 svp_t S __attribute__((aligned(16)));
 #ifdef N64
+#include "jit.h"
 static int jit;
 #define FRESH if (jit) svpjit_fresh()
 #define FORGET S.stack[S.sp >> 3].code = svpjit_go
@@ -57,8 +58,14 @@ void own_w(u32 a, u32 v, int n) {
     if (a >= TALK) svp_catch(LEAST);
     a &= 0x1ffff; if (n == 1) own_ram[a] = v; else own_ram[a & ~1] = v >> 8, own_ram[a | 1] = v;
 }
-// a copy to the video chip asks faster than this memory answers: it gets the word before
-u32 own_dma(u32 a) { if (!own_ram) return 0xffff; a -= 2; return svp_peek(a) << 8 | svp_peek(a + 1); }
+// Where a copy to the video chip reads. It asks faster than this memory answers and gets the word before each time.
+const u8 *own_source(u32 a) {
+    if (!own_ram || a < 0x300000) return 0;
+    if (a < 0x380000) { a &= 0x1ffff; if (!a) memcpy(own_ram - 2, own_ram + 0x1fffe, 2); return own_ram + a - 2; }
+    static u8 *tiles; if (!tiles && !(tiles = malloc(0x10002))) return 0;
+    for (u32 i = a & 0xffff; i < 0x10002; i++) tiles[i] = svp_peek((a & 0xff0000) + i - 2);
+    return tiles + (a & 0xffff);
+}
 u32 own_port_r(u32 a) {
     if (a >> 4 != 0xa1500) return 0xff;
     svp_catch(0); u32 v = a & 8 ? 0 : (a & 6) < 4 ? S.xst : (a & 6) == 4 ? S.state : 0;
@@ -126,17 +133,17 @@ static void svp_reg_w(int n, u32 v) {
 }
 // the word of data memory that a pointer names; j: bank, m: how the pointer goes on, or the word itself for the fourth
 static u16 *svp_word(int j, int f) {
-    int m = f >> 2 & 3, p = f & 3; if (p == 3) return &S.ram[j << 8 | m];
+    int m = f >> 2 & 3, p = f & 3; if (p == 3) return &S.ram[j << 8 | m].v;
     u8 *r = &S.r[j << 2 | p]; u32 at = *r, loop = S.st & 7 ? (1 << (S.st & 7)) - 1 : 0xff;
     if (m == 1) *r = at + 1; else if (m == 2) *r = (at & ~loop) | ((at - 1) & loop); else if (m == 3) *r = (at & ~loop) | ((at + 1) & loop);
-    return &S.ram[j << 8 | at];
+    return &S.ram[j << 8 | at].v;
 }
 // Program memory as data. Words of ROM take longer, and one that was fetched ahead is lost.
 static u32 svp_code(u32 at) {
     if (at < 0x400) { S.left -= 2; return S.fast[at]; }
     S.left -= 2 * ROM_CLOCKS; return at * 2 + 1 < md.rom_size ? SVP16(md.win[0] + at * 2) : 0xffff;
 }
-static u32 svp_through(int j, int f) { int m = f >> 2 & 3, p = f & 3; u16 *w = &S.ram[j << 8 | (p == 3 ? m : S.r[j << 2 | p])]; u32 v = svp_code(*w); (*w)++; if (p != 3) svp_word(j, f); return v; }
+static u32 svp_through(int j, int f) { int m = f >> 2 & 3, p = f & 3; u16 *w = &S.ram[j << 8 | (p == 3 ? m : S.r[j << 2 | p])].v; u32 v = svp_code(*w); (*w)++; if (p != 3) svp_word(j, f); return v; }
 static void svp_flags(void) { S.st = (S.st & 0x5fff) | (S.a ? 0 : 0x2000) | (S.a >> 16 & 0x8000); }
 static void svp_alu(int o, u32 v) {
     u32 a = S.a;
@@ -155,11 +162,11 @@ void svp_step(void) {
         case 0: if (d == 3 && s == 7) S.a = P_; else { v = svp_reg_r(s); if (op) svp_reg_w(d, v); } return;
         case 1: svp_reg_w(d, *svp_word(j, s)); return;
         case 2: v = svp_reg_r(d); *svp_word(j, s) = v; return;
-        case 3: S.a = (S.a & 0xffff) | S.ram[op & 0x1ff] << 16; return;
+        case 3: S.a = (S.a & 0xffff) | S.ram[op & 0x1ff].v << 16; return;
         case 4: v = svp_next(); svp_reg_w(d, v); return;
         case 5: svp_reg_w(d, svp_through(j, s)); return;
         case 6: v = svp_next(); *svp_word(j, s) = v; return;
-        case 7: S.ram[op & 0x1ff] = S.a >> 16; return;
+        case 7: S.ram[op & 0x1ff].v = S.a >> 16; return;
         case 9: svp_reg_w(d, (s & 3) != 3 ? S.r[j << 2 | (s & 3)] : 0); return;
         case 10: v = svp_reg_r(d); if ((s & 3) != 3) S.r[j << 2 | (s & 3)] = v; return;
         case 12: case 13: case 14: case 15: if ((op >> 8 & 3) != 3) S.r[op >> 8 & 7] = op; return;
@@ -192,7 +199,7 @@ void svp_step(void) {
     switch (op >> 9 & 15) {
     case 0: v = s == 3 ? S.a : s == 7 ? P_ : svp_reg_r(s) << 16; break;
     case 1: v = *svp_word(j, s) << 16; break;
-    case 3: v = S.ram[op & 0x1ff] << 16; break;
+    case 3: v = S.ram[op & 0x1ff].v << 16; break;
     case 4: v = svp_next() << 16; break;
     case 5: v = svp_through(j, s) << 16; break;
     case 9: v = (s & 3) == 3 ? 0 : S.r[j << 2 | (s & 3)] << 16; break;
@@ -220,15 +227,16 @@ void own_reset(void) { memset(own_ram, 0, 0x20000); u16 *f = S.fast; memset(&S, 
 }
 // Its memory, asked for before the translator of the 68000's code takes what is left
 void own_memory(const u8 *rom) {
-    if (own_ram || rom[0x1c8] != 'S' || rom[0x1c9] != 'V' || !(own_ram = memalign(0x4000, 0x20000 + 0x800))) return;
+    if (own_ram || rom[0x1c8] != 'S' || rom[0x1c9] != 'V' || !(own_ram = memalign(0x4000, 0x24000 + 0x800))) return;
+    own_ram += 0x4000;                                  // (a word in front of it is needed, and it lies on a large page)
     memset(own_ram, 0, 0x20800);
     S.fast = (u16 *)(own_ram + 0x20000);
 #ifdef N64
-    jit = svpjit_init();
+    jit_open = own_ram; jit = svpjit_init();
 #endif
 }
 int own_init(void) {
-    if (md.rom[0x1c8] == 'S' && md.rom[0x1c9] == 'V') own_memory(md.rom); else free(own_ram), own_ram = 0;
+    if (md.rom[0x1c8] == 'S' && md.rom[0x1c9] == 'V') own_memory(md.rom); else if (own_ram) free(own_ram - 0x4000), own_ram = 0;
 #ifdef N64
     if (own_ram && jit) jit = svpjit_init();      // again: now it is known where the ROM lies
 #endif

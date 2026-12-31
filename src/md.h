@@ -132,7 +132,7 @@ int md_hide(u32 from, u32 to, int on);                 // so is this: a piece of
 void sram_show(int on); void sram_settle(void);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
 int copy_init(void); void copy_reset(void); u32 copy_r8(u32 a); void copy_w8(u32 a, u32 v);      // boards of unlicensed cartridges (copies.c)
-extern u8 *own_ram; int own_init(void); void own_memory(const u8 *rom), own_reset(void), own_frame(void); u32 own_r8(u32 a), own_dma(u32 a), own_port_r(u32 a); void own_w(u32 a, u32 v, int n), own_port_w(u32 a, u32 v);      // a board with its own processor (svp.c)
+extern u8 *own_ram; int own_init(void); void own_memory(const u8 *rom), own_reset(void), own_frame(void); u32 own_r8(u32 a), own_port_r(u32 a); const u8 *own_source(u32 a); void own_w(u32 a, u32 v, int n), own_port_w(u32 a, u32 v);      // a board with its own processor (svp.c)
 u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);

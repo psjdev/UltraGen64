@@ -35,7 +35,10 @@ int main(void) {
     // without what was filled up behind a small cartridge: the 68000 sees a small one again and again
     for (int full = 0; size > 0x80000; size -= 0x80000) { for (u32 i = size - 0x80000; i < size; i += 4) if (*(u32 *)(rom + i)) { full = 1; break; } if (full) break; }
 #endif
-    own_memory(rom); jit_init(768 * 1024); jit_map(rom, size, ram);
+#ifndef PAGES
+    own_memory(rom);
+#endif
+    jit_init(768 * 1024); jit_map(rom, size, ram);
     memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
     // once without looking: the first time through, a few places cost some clocks more or less until the
     // translator knows them
