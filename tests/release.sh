@@ -56,7 +56,7 @@ printf 'New: a test.\n' > releases/v0.2.5.md; commit "Notes"; cp -r . $T/ready
 : > $T/output; yes "all there" $check; grep -qx 'version=v0.2.5' $T/output || { echo "WRONG: names another version"; bad=1; }
 [ "$(cd $T/out/files; ls | tr '\n' ' ')" = "SHA256SUMS genbench60-n64.z64 genbench60.bin pack.py ultragen64.z64 " ] || { echo "WRONG: other files"; ls $T/out/files; bad=1; }
 (cd $T/out/files; sha256sum --quiet -c SHA256SUMS) || bad=1
-for l in "New: a test." "| no picture lost, no gap in the sound | 904 |" "| pictures lost or gaps in the sound | 1 |" "| not played: needs an add-on | 1 |"; do grep -qxF "$l" $T/out/files.md || { echo "WRONG, not in the text: $l"; cat $T/out/files.md; bad=1; }; done
+for l in "New: a test." "| no dropped frames, no audio dropouts | 904 |" "| dropped frames or audio dropouts | 1 |" "| not played: needs an add-on | 1 |"; do grep -qxF "$l" $T/out/files.md || { echo "WRONG, not in the text: $l"; cat $T/out/files.md; bad=1; }; done
 grep -q "not on a real console. 1 of the games were played in gopher64 too. The run" $T/out/files.md || { echo "WRONG about gopher64"; cat $T/out/files.md; bad=1; }
 changes() { [ "$(grep '^- \|^## All' $T/out/files.md)" = "$1" ] || { echo "WRONG changes, not $1:"; cat $T/out/files.md; bad=1; }; }
 changes "## All changes since v0.2.4
