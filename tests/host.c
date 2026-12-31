@@ -35,6 +35,7 @@ int main(int c, char **v) {
     if (n % 16384 == 512 && rom[8] == 0xaa && rom[9] == 0xbb) {      // a dump of a Super Magic Drive, as in tools/pack.py
         u8 *r = calloc(1, 0x800000); n -= 512; for (int i = 0; i < n; i++) r[i] = rom[512 + (i & ~16383) + ((i & 16383) >> 1) + (i & 1 ? 0 : 8192)]; free(rom); rom = r;
     }
+    mdcart_small(rom, n);
     int frames = atoi(v[2]), every = c > 4 ? atoi(v[4]) : 60; char *in = c > 5 ? v[5] : 0; char nm[300];
     memset(sr, 0xff, 65536); if (getenv("SAVE") && (f = fopen(getenv("SAVE"), "rb"))) { fread(sr, 1, 65536, f); fclose(f); }      // SAVE=file: battery memory, read and written
     frame = &fr; if (getenv("NPADS")) md.npads = atoi(getenv("NPADS")); md.three = getenv("THREE") != 0; md.lockstep = getenv("HASH") != 0; waits = getenv("WAITS") != 0; md_init(rom, n, ramb, vr, sr); md_reset(); fmref_reset();

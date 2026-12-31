@@ -12,13 +12,13 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
-      label: 'The processors',
+      label: 'CPU emulation',
       collapsed: false,
       items: ['processors/m68k', 'processors/finding-code', 'processors/changing-code', 'processors/z80'],
     },
     {
       type: 'category',
-      label: 'Picture and sound',
+      label: 'Video and audio',
       collapsed: false,
       items: ['video/vdp', 'video/drawing', 'sound'],
     },

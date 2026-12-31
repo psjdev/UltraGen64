@@ -1,29 +1,33 @@
 ---
-description: The words used on this site.
+description: Technical terms used on this site.
 ---
 
 # Glossary
 
-| Word | Meaning |
+| Term | Meaning |
 |---|---|
-| 68000 | The Genesis' main processor, 7.67 MHz. It runs the game. |
-| ares | A PC emulator of the N64 and other consoles, used here for all measurements. |
-| Backdrop | The colour that shows where no plane and no sprite has a pixel. |
-| DMA | A chip copies memory by itself, without the processor. |
-| FM | Frequency modulation: one wave bends another, which gives the Genesis its sound. |
-| Interpreter | Runs a foreign program by looking at one instruction at a time. |
-| Line interrupt | The video chip calls the program at a chosen line, for instance to change colours there. |
-| Operator | One of the four waves that make up an FM voice. |
-| Plane | One of two backgrounds made of 8 × 8 tiles that can scroll separately. |
-| Priority | A bit for each tile and sprite that decides who is in front. |
-| PSG | The tone generator: three square waves and noise. |
-| RDP | The N64's chip that fills and textures rectangles and triangles. |
-| RSP | The N64's vector processor, programmed in its own assembly language. |
-| Stretch | A run of up to 48 instructions that are translated together. Elsewhere it is called a basic block. |
-| TLB | The table in which the N64's processor looks up where an address really lies in memory. |
-| Translator | Turns a foreign program into the processor's own instructions. Also called a dynamic recompiler or JIT. |
-| VDP | The Genesis' video chip. |
-| Vertical blank | The time between two pictures, when games may write freely to the video memory. |
-| VR4300 | The N64's main processor, 93.75 MHz. |
-| Window | A part of the screen where plane A is replaced by a picture that doesn't scroll. |
-| Z80 | The Genesis' second processor, 3.58 MHz. It mostly plays the music. |
+| 68000 | The main CPU of the Genesis, at 7.67 MHz. It runs the game. |
+| ares | A multi-system emulator for the PC. All measurements on this site were made with its N64 core. |
+| Audio dropout | A short interruption in the sound because the next audio buffer wasn't ready in time, or because buffers piled up and one was discarded. |
+| Backdrop | The background colour that shows where no plane or sprite has a pixel. |
+| Block | A run of up to 48 instructions that are recompiled together. Also called a basic block. |
+| DMA | Direct memory access: a chip copies memory by itself, without the CPU. |
+| Dropped frame | A screen refresh at which the previous frame is shown again because the next one wasn't ready. |
+| Dynamic recompiler | Converts a program into native code for the CPU it runs on. Also called a dynarec or JIT. |
+| FM | Frequency modulation: one wave modulates another. It is how the YM2612 makes its sound. |
+| Horizontal interrupt | An interrupt from the video chip at a chosen line, often used to change colours or scrolling there. Also called a line interrupt or H-Int. |
+| Idle loop | A loop in which the game only waits, for example for the next vertical blank. |
+| Interpreter | Runs a program for another CPU by decoding one instruction at a time. |
+| Operator | One of the four sine wave generators that make up an FM channel. |
+| Plane | One of the two scrolling backgrounds, made of 8 × 8 pixel tiles. |
+| Priority | A bit in each tile and sprite that decides which one is drawn in front. |
+| PSG | The Genesis' second sound chip: three square waves and noise. |
+| RDP | The N64's rasteriser. It fills and textures rectangles and triangles. |
+| RSP | The N64's vector processor. It runs its own programs, called microcode. |
+| Skipped frame | A frame that the emulator doesn't draw, in order to catch up. The game's logic still runs. |
+| TLB | The table in which the N64's CPU looks up which physical memory belongs to an address. |
+| VDP | The video chip of the Genesis. |
+| Vertical blank | The time between two frames, when games can write to video memory at full speed. |
+| VR4300 | The CPU of the N64, at 93.75 MHz. |
+| Window | An area of the screen where plane A is replaced by a layer that doesn't scroll. |
+| Z80 | The second CPU of the Genesis, at 3.58 MHz. It usually runs the sound driver. |

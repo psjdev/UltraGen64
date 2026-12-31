@@ -218,6 +218,14 @@ static __attribute__((noinline)) int sprites_many(const frame_t *f, int held, u3
     *smask = mask; *sops = ops; return nr;
 }
 
+// Changed KBs, for a picture in two parts: `to` gets what they hold now, the RSP's copy what the upper part shows
+static __attribute__((noinline, section(".text.asks"))) void two_parts(u64 show, u8 *to) {
+    for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
+        mid_keep(to, vram + k * 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
+        u32 early = mid_early[k]; int old = mid_kept(k); if (old) mid_keep(c, mid_old(k, copy)); for (int i = 0; early; i++, early >>= 1) if (early & 1) memcpy(c + i * 32, vram + k * 1024 + i * 32, 32), old = 1;
+        if (old) data_cache_hit_writeback(c, 1024);
+    }
+}
 void draw_frame(const frame_t *f, u8 *out) {
     static u32 ww[MAXH]; int H = f->height, W = f->h40 ? 320 : 256; int again = 0;
     static u8 sh; if (sh != f->any_sh) { sh = f->any_sh; rows_drop(); }     // they look different then: see VP_ATTR
@@ -239,7 +247,7 @@ restart:
         }
         if (hi > lo) {
             u32 sh = t->flags & LF_H40 ? 7 : 6; row_t *r = row_get(((f->set[t->set].nt_w + ((l >> 3) << sh)) & 0xffff) | f->interlace >> 1, sh - 1);
-            SEEN(l, (1 << (sh - 1)) - 1, lo, hi - lo, r->nt); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
+            SEEN(l, ((1 << (sh - 1)) - 1) | SEEN_WIN, lo, hi - lo, r->nt); r->need |= pieces(r, lo * 8, (hi - lo) * 8); for (int k = l; k < e; k++) ww[k] = r->at + (k & 7) * r->pitch;
         }
         l = e;
     }
@@ -250,11 +258,7 @@ restart:
     if (show) {
         u32 n = __builtin_popcountll(show) * 1024; if (kept + n > top) show = 0;
         else {
-            top -= n; news = arena + top; u8 *to = news; dirty &= ~show;
-            for (int k = 0; k < 64; k++) if (show >> (63 - k) & 1) {
-                mid_keep(to, vram + k * 1024); data_cache_hit_writeback_invalidate(to, 1024); to += 1024; u8 *c = copy + k * 1024;
-                if (mid_kept(k)) mid_keep(c, mid_old(k, copy)), data_cache_hit_writeback(c, 1024);
-            }
+            top -= n; news = arena + top; dirty &= ~show; two_parts(show, news);
             for (int i = 0; i < nrows; i++) if (rows[i].ntbit & show) rows[i].good = 0, uses[i] = 0;
         }
     }
@@ -306,6 +310,7 @@ restart:
             if (w1 < W) *g++ = (vseg_t){ a + w1, b + w1, w1, fl | SEG_LAST, l, spr };
         }
     }
+    if (cut == H) nseg = g - list;      // (all of the picture is above it: the second run only copies)
     u32 *p = params; memset(p, 0, sizeof params);
     #define P(x) p[((x) - VDATA) / 4]
     P(VP_VRAM) = PhysicalAddr(vram); P(VP_COPY) = PhysicalAddr(copy); P(VP_DIRTY) = dirty >> 32; P(VP_DIRTY + 4) = dirty; P(VP_CLEAN) = 1024;

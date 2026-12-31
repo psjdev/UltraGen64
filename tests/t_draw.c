@@ -85,15 +85,15 @@ int main(void) {
     }
     debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
     // graphics that change before and while the picture is shown, some KBs of them twice, at any line
-    wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 60; t++) {
+    wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 200; t++) {
         #define SCRIBBLE(k) do { int k_ = k; DIRTY(k_ << 10); for (int q = 0; q < 1024; q += 4) if (!(q >> 5 & 3)) *(u32 *)(vram + k_ * 1024 + q) ^= seed * (q + 1); } while (0)
         mid_begin(); in_display = 0; for (int i = RND(10); i--;) SCRIBBLE(RND(64));
-        mid_begin(); in_display = 1; int line = 0; for (int i = RND(14); i--;) { line += RND(30); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; SCRIBBLE(RND(64)); }
+        mid_begin(); in_display = 1; int line = 0; for (int i = RND(14); i--;) { line += RND(30); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; int k = RND(64); if (i & 1) mid_run(mid_t, k << 10, 1024, 4 + RND(60)); SCRIBBLE(k); }      // (every other one at a pace)
         mid_t = 0; in_display = 0; draw_sync(); memset(img, 0, sizeof img); two += render_mid(&fr, img[0], 320) > 0;
         draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
         int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("changes %d: %d dots differ\n", t, n);
     }
-    debugf("MANY CHANGES: %d of 60 differ, %d were drawn in two parts\n", wrong, two);
+    debugf("MANY CHANGES: %d of 200 differ, %d were drawn in two parts\n", wrong, two);
     for (int i = 0; i < 20; i++) if (part[i].n) debugf("part %d: RSP avg %ldk max %ldk\n", i + 1, part[i].tot / part[i].n * 4 / 3000, part[i].max * 4 / 3000);
     debugf("SCREEN: %d of %d differ, %d were drawn in two parts\n", bad_screens, FRAMES, parts); debugf("DRAW: %d of %d frames differ; RSP avg %ldk max %ldk cycles, CPU %ldk\nDONE\n", bad, FRAMES, tot / FRAMES * 4 / 3000, max * 4 / 3000, cpu / FRAMES * 2 / 1000);
     while (1) {}

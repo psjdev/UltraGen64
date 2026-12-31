@@ -72,7 +72,7 @@ typedef struct {
 extern vdp_t vdp;
 extern u8 *vram;                            // 64 KB, big-endian words
 // what changes in it while the picture is shown (mid.c)
-extern u64 vram_dirty; extern u32 mid_t, mid_from; void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
+extern u64 vram_dirty; extern u32 mid_t, mid_from, mid_early[64]; void mid_run(u32 t, u32 from, u32 len, u32 rate); void mid_begin(void), mid_drawn(void), vram_first(u32 a); u64 mid_all(void); int mid_any(void);
 #define DIRTY(a) do { if ((long long)(vram_dirty << ((a) >> 10 & 63)) >= 0) vram_first(a); } while (0)
 // Where the busiest data lies in the data cache (8 KB, each address has one place), see tools/order.sh. On the PC nothing.
 #ifdef N64
@@ -133,12 +133,13 @@ void sram_show(int on); void sram_settle(void);
 void mdcart_init(void); void mdcart_reset(void); void mdcart_banks(u32 a, u32 v); u32 mdcart_r8(u32 a); void mdcart_w(u32 a, u32 v, int n);
 int copy_init(void); void copy_reset(void); u32 copy_r8(u32 a); void copy_w8(u32 a, u32 v);      // boards of unlicensed cartridges (copies.c)
 extern u8 *own_ram; int own_init(void); void own_memory(const u8 *rom), own_reset(void), own_frame(void); u32 own_r8(u32 a), own_port_r(u32 a); const u8 *own_source(u32 a); void own_w(u32 a, u32 v, int n), own_port_w(u32 a, u32 v);      // a board with its own processor (svp.c)
-u32  mdcart_end(const u8 *rom);               // last address by the header
+void mdcart_small(u8 *rom, u32 size); u32  mdcart_end(const u8 *rom);               // last address by the header
 
 u32  md_code(u32 pc);
-typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells
+typedef struct { u8 line, mask, first, count; u16 nt; } seen_t;       // a row of cells in the picture: from which line on, which cells. Plane A's come first, then B's, then the window's
+#define SEEN_WIN 0x80       // in mask: 8 lines of the window
 #define MAXSEEN (2 * MAXH + 40)
-u64 mid_show(const frame_t *f, const seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
+u64 mid_show(const frame_t *f, seen_t *seen, int n, const u8 *copy, int *cut, u32 (*news)(u32 nt, int mask)); const u8 *mid_old(int k, const u8 *copy); int mid_kept(int k); void mid_keep(void *to, const void *from);      // (the last one copies 1 KB)
 u32  now_mclk(void);                        // 68000 time in this frame
 void z80_sync(u32 mclk);
 
@@ -163,7 +164,7 @@ typedef struct { u32 *edge, *word; int nedge, nword; u32 start; } snd_lists_t; e
 void snd_expand(int n);
 void snd_reset(void);
 void fm_write(u32 t, int port, u32 v);
-u32  fm_status(u32 t);
+u32  fm_status(u32 t), fm_status_68k(u32 t), fm_echo(void);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples
 void snd_frame_next(int n);

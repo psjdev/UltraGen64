@@ -190,7 +190,7 @@ __attribute__((noinline)) int fast_bus(u32 *x, int bit) {
 }
 // The place of the beam (C00008 to C0000F): some games ask on every line, in a wait or for an effect
 static inline __attribute__((always_inline)) int beam_read(u32 *x, int sign) {
-    if ((x[0] & 0xf8) != 8) return 0;
+    if ((x[0] & 0xf8) != 8 || R(0) & 2) return 0;      // (or it stands still)
     u32 v = hv_at(clocks_now()); v = x[0] & 1 ? v & 0xff : v >> 8; x[1] = sign ? (u32)(s8)v : v; return 1;
 }
 int fast_vlb(u32 *x) { return beam_read(x, 1); }
