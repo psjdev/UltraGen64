@@ -266,12 +266,10 @@ rows_here:
     sll t0, lineno, 4
     addu t1, t0
     sw t1, P_LCOPY(zero)
-    lw sprr, P_SLAYER(zero)     # + 336 for each line
+    lw sprr, P_SLAYER(zero)     # + SPITCH for each line
     sll t0, lineno, 8
     addu sprr, t0
-    sll t0, lineno, 6
-    addu sprr, t0
-    sll t0, lineno, 4
+    sll t0, lineno, 7
     addu sprr, t0
     li t3, 127
     WAIT_FULL t0
@@ -469,7 +467,7 @@ line_next:
     andi linep, (PL_LINEB|0xff)
     addiu lineno, 1
     b line
-    addiu sprr, ROWLEN
+    addiu sprr, SPITCH
 line_off:
     li t0, 0
     li t1, 0
@@ -1003,7 +1001,6 @@ strips_done:
 finish:
     lw t5, P_SEGS(zero)
     lw t6, P_VPARAMS(zero)
-    lw s0, P_VCODE(zero)
     lw t1, P_VDATA(zero)
     WAIT_FULL t0
     li t2, VDATA
@@ -1017,6 +1014,11 @@ finish:
     li t1, 0
     sw outr, VP_NSTRIP(zero)
     sw t5, VP_NSEG(zero)
+1:  lw t0, VP_SMASK(zero)       # straight to the planes if there are no sprites
+    lw s0, VP_VDP(zero)
+    beqz t0, 1f
+    nop
+    lw s0, VP_SPRITES(zero)
 1:  li t3, 0xFE0-1
     j load
     li t2, 0x1000

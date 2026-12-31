@@ -9,15 +9,17 @@
 #define LISTB   0xE00       /* 8 entries of a list */
 #define VDATA   0xE80       /* constants from here on */
 /* parameters at the start of VDATA, 32-bit words */
-#define VP_VRAM   0xE80     /* the console's video memory, and the copy that is drawn from */
-#define VP_COPY   0xE84
-#define VP_DIRTY  0xE88     /* 64 bits, one per KB that changed */
+#define VP_VDP    0xE80     /* rsp_vdp.S, and rsp_sprites.S, which comes before it if there are sprites */
+#define VP_COPY   0xE84     /* the copy of the video memory that is drawn from */
+#define VP_SPRITES 0xE88
+                            /* 0xE8C: 4 bytes unused */
 #define VP_STRIPS 0xE90     /* list and count */
 #define VP_NSTRIP 0xE94
-#define VP_CLEAN  0xE98     /* how far a KB that didn't change is passed over in the video memory: 1024, or 0 if it has only the others */
+                            /* 0xE98: 4 bytes unused */
 #define VP_COLORS 0xE9C     /* what rsp_colors.S gets that comes next, 0 if nothing does */
 #define VP_SMASK  0xEA0     /* which strips of 8 lines have sprites, bit 0 on top */
-#define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of 336 */
+#define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of SPITCH, from 8 pixels left of the picture on */
+#define SPITCH    384       /* (room for a sprite left and right of them, and for 8 lines above and below) */
 #define VP_SEGS   0xEA8
 #define VP_NSEG   0xEAC
 #define VP_OUT    0xEB0     /* lines of 320 */
@@ -53,7 +55,7 @@
 #define P_COPY    0xD0C
 #define P_DIRTY   0xD10     /* 64 bits, one for each KB to be brought up to date */
 #define P_MARK    0xD18     /* the same for those that count as all new */
-#define P_CLEAN   0xD20     /* as VP_CLEAN was: how far a KB is passed over in P_VRAM, 1024 or 0 */
+#define P_CLEAN   0xD20     /* how far a KB is passed over in P_VRAM, 1024 or 0 */
 #define P_WHAT    0xD24     /* PLAN_* */
 #define P_ROWS    0xD28     /* where the rows' lists are kept, PL_ROWS + PL_ROWS2 bytes */
 #define P_ARENA   0xD2C     /* the rows themselves */
@@ -65,9 +67,8 @@
 #define P_OPS     0xD44
 #define P_SEGS    0xD48
 #define P_STRIPS  0xD4C
-#define P_VDATA   0xD50     /* the drawing program: data from VDATA on, its parameters, code */
+#define P_VDATA   0xD50     /* the drawing program: data from VDATA on, its parameters */
 #define P_VPARAMS 0xD54
-#define P_VCODE   0xD58
 #define P_MOST    0xD5C     /* rows there is room for */
 #define P_SETS    0xD60     /* 8 planes_t */
 #define P_CHANGES 0xDC0     /* frame_t's colour changes, their copy, and how many pieces of 960 bytes */
@@ -83,6 +84,20 @@
 #define PPARAMS   0xF0
 #define LINE_AT_A 32        /* flag of a line in the copy: hs_a and vs_a are the upper and the lower half of where its first pixel lies */
 #define LINE_AT_B 128
+/* the memory of rsp_sprites.S */
+#define SP_RECT   0x000     /* 8 lines of 40 pixels, twice */
+#define SP_PATS   0x140     /* 4 patterns */
+#define SP_RECT2  0x200
+#define SP_CNT    0x340     /* sprites that each line has had, cells of them, and if it had any; 8 more before and behind */
+#define SP_DOTS   0x440
+#define SP_SEEN   0x540
+#define SP_LIST   0x640     /* up to 80 sprites */
+#define SP_WAYS   0x8D0
+#define SP_SAVE   0x8E0
+#define SP_FIRST  0x8E4
+#define SP_LAST   0x8E8
+#define SP_NEXT   0x8EC
+#define VK1       0xFA0     /* constants of rsp_vdp.S */
 /* the memory of rsp_cols.S */
 #define CL_LINES  0x000     /* 8 lines */
 #define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */

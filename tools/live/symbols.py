@@ -2,7 +2,7 @@
 """symbols.py NM ELF MAP: the emulator's functions and variables for the page, as JSON: [address, bytes, name, group, source file]
 Groups: 0 the rest, 3 the translators, 4 picture and video chip, 5 sound (1 and 2 are translated code, which has no names)."""
 import bisect, json, os, re, subprocess, sys
-GROUP = {**dict.fromkeys(['jit.c', 'z80jit.c', 'svpjit.c'], 3), **dict.fromkeys(['vdp.c', 'draw.c', 'rcp.c', 'mid.c', 'lines.c', 'fast.c', 'bulk.c', 'vdp_queue.S', 'rsp_cols.S', 'rsp_plan.S', 'rsp_vdp.S', 'rsp_colors.S'], 4), **dict.fromkeys(['sound.c', 'rsp_fm.S'], 5)}
+GROUP = {**dict.fromkeys(['jit.c', 'z80jit.c', 'svpjit.c'], 3), **dict.fromkeys(['vdp.c', 'draw.c', 'rcp.c', 'mid.c', 'lines.c', 'fast.c', 'bulk.c', 'vdp_queue.S', 'rsp_cols.S', 'rsp_plan.S', 'rsp_sprites.S', 'rsp_vdp.S', 'rsp_colors.S'], 4), **dict.fromkeys(['sound.c', 'rsp_fm.S'], 5)}
 found, names, pieces = {}, {}, []      # pieces: which file each stretch of memory comes from, by the linker's map
 for m in re.finditer(r'^ \.\S+\s+0x(80\w{6})\s+0x(\w+) (\S+)$', open(sys.argv[3]).read(), re.M):
     if int(m[2], 16): pieces.append((int(m[1], 16) - 0x80000000, int(m[2], 16), os.path.basename(m[3])))
