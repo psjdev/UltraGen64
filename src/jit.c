@@ -1551,7 +1551,7 @@ static block_t *compile(u32 pc) {
             if (i->kind == K_NORMAL || i->kind == K_STEP) live = in_ram ? fALL : live_at(p, 2);      // (in work RAM it mostly ends here because what follows keeps changing)
             else { u32 to = goes_to(i->pc, i->op); if (!(to & 1)) live = live_at(to, 2); }
         }
-        i->need = live & i->sets; live_in[k] = (live & ~i->sets) | i->uses; if (single) { i->need = i->sets; continue; }
+        i->need = live & i->sets; live_in[k] = (live & ~i->sets) | i->uses; if (single) { live = live_in[k]; continue; }
         // a compare right before its branch is folded into it
         int fz = 0;
         if (k > 0 && !(jit_wary && bases(i)) && ((i->op >> 12 == 6 && (i->op >> 8 & 15) > 1) || ((i->op & 0xf0c0) == 0x50c0)) && ((i->op >> 8 & 15) < 8 || (i->op >> 8 & 15) >= 12) && (i->op >> 8 & 15) > 1) {

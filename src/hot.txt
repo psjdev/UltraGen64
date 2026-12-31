@@ -47,7 +47,7 @@ take_lane
 vi_set_interlaced
 @16288
 compile
-svp_from_reg
+inspector_page_threads
 @0
 wr_more
 sext
@@ -375,13 +375,13 @@ vi_reset
 emit
 __get_exception_name
 symt_find_symbol
-inspector_page_threads
+svp_from_reg
 display_init
 sprites_many
 dma_fill
 catch_up
 inspector_stdout
-__kthread_syscall_schedule
+mdcart_reset
 @7968
 fm_wait
 joypad_read_async
@@ -396,7 +396,7 @@ vi_write_idx_masked
 write
 __display_callback
 svp_jump
-mdcart_reset
+__kthread_syscall_schedule
 jit_flush
 svp_port
 inspector_page_exception
@@ -407,8 +407,8 @@ line
 backtrace_foreach
 __MI_BB_handler
 rompak_version_parse
-inspector_page_disasm
-timer_poll
+jit_do_short
+vi_calc_borders
 @8800
 row
 z80_area_r
@@ -424,6 +424,7 @@ psg_level
 bitop
 mk_abs
 step
+inspector_page_disasm
 fast_plbu
 backtrace_symbols_cb
 apply_display_vi_config
@@ -434,7 +435,6 @@ pi_enqueue
 debug_hexdump
 jit_first
 decompress_shrinkler_full_fast
-jit_do_short
 flags_live
 symt_open
 svpjit_run
@@ -443,7 +443,7 @@ jit_forget
 graphics_draw_box
 svp_quiet
 kmutex_lock
-z80_flush
+z80_reset
 @8800
 set_reg
 joybus_exec_async
@@ -474,6 +474,7 @@ inspector_page_fpr
 go_on
 display_try_get
 __onSyscallException
+timer_poll
 sound_time
 lseek
 kcond_wait
@@ -485,8 +486,7 @@ fstat
 draw_init
 copy_init
 __exception_dump_gpr
-svp_settle
-z_code_written
+version_walk
 @8832
 dac_run_on
 get8
@@ -507,6 +507,8 @@ last_word
 imm16
 ea_read
 ai_feed
+z80_flush
+svp_settle
 svp_reg_w
 svp_reg_r
 port_fill
@@ -522,7 +524,6 @@ display_show
 display_get
 debug_init_emulog
 again_later
-vi_calc_borders
 svp_through
 svp_regs
 mdcart_banks
@@ -542,8 +543,7 @@ md_init
 joybus_register_detection_callback
 joybus_identify_async
 jit_look_around
-jit_hide
-cover
+walkfn
 @8896
 mid_show
 job
@@ -556,6 +556,8 @@ fm_start
 disp
 debugfv
 sprites_before
+jit_hide
+cover
 __debug_backtrace
 vi_wait_vblank
 vi_set_output
@@ -578,7 +580,6 @@ __kcond_broadcast_isr
 __console_render
 __clip_blit
 __CART_handler
-z80_reset
 vi_set_gamma
 vi_set_aa_mode
 vi_init
@@ -604,9 +605,7 @@ backtrace
 ask_again
 __wrap___do_global_ctors
 __kthread_check_overflow
-__backtrace_from
-walkfn
-set_PI_interrupt
+unregister_TI_handler
 @8896
 fast_plb
 __vi_interrupt
@@ -631,6 +630,7 @@ data_cache_hit_invalidate
 bus_irq_ack
 access
 __stderr_write
+__backtrace_from
 vi_uninstall_vblank_handler
 vi_set_divot
 vi_set_dedither
@@ -653,6 +653,7 @@ io_read
 graphics_make_color
 debug_assert_func_f
 addx
+z_code_written
 vi_write_end_forced
 vi_set_yscale
 vi_set_xscale
@@ -676,7 +677,6 @@ at_steps
 abcd
 __retarget_lock_init_recursive
 __read_varint_s64
-version_walk
 varies
 symt_get_func_name
 svp_next
@@ -705,8 +705,6 @@ add8
 acct_switch
 a_changes
 __set_output
-__rsp_check_assert
-__read_varint_u64
 wait_ms
 @8896
 fast_ctl
@@ -715,9 +713,10 @@ ea_len
 data_cache_hit_writeback_invalidate
 WR
 queue_wait
+__rsp_check_assert
+__read_varint_u64
 __onCriticalException
 __TI_handler
-unregister_TI_handler
 tlb_set
 timer_init
 timer_callback
@@ -734,10 +733,11 @@ m68k_set_ccr
 kmutex_init
 jit_window_at
 hook_stdio_calls
-flags_out
-die
+set_PI_interrupt
 @11808
 dma_wait_and_disable_interrupts
+flags_out
+die
 __xorshift64
 __wrap_joypad_get_inputs
 __retarget_lock_close_recursive
