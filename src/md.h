@@ -163,7 +163,7 @@ typedef struct { u32 *edge, *word; int nedge, nword; u32 start; } snd_lists_t; e
 #define SND_END 0x7fff0000u
 void snd_expand(int n);
 void snd_reset(void);
-void fm_write(u32 t, int port, u32 v);
+void fm_write(u32 t, int port, u32 v), fm_reset(u32 t);    // (v: a byte)
 u32  fm_status(u32 t), fm_status_68k(u32 t), fm_echo(void);
 void psg_write(u32 t, u32 v);
 int  snd_frame_end(void);                   // closes the frame; returns its number of samples

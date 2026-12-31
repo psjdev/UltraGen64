@@ -433,7 +433,7 @@ static int waits(const zi_t *t, int n) {
 static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); inst_cache_hit_invalidate(a, len); }
 void z80_flush(void) {
     // (not where the functions of src/hot.txt lie in the instruction cache: 10% of the time in simple games)
-    if (!base) { extern void jit_hot_end(void) __attribute__((weak)); base = cp = memalign(0x4000, CODE_BYTES + 0x4000) + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; assertf(base, "z80: no memory"); for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
+    if (!base) { extern void jit_hot_end(void) __attribute__((weak)); void *room = memalign(0x4000, CODE_BYTES + 0x4000); assertf(room, "z80: no memory"); base = cp = room + ((u32)jit_hot_end & 0x3fff); end = base + (CODE_BYTES - FAR_BYTES) / 4; far_end = base + CODE_BYTES / 4; for (int i = 0; i < 256; i++) { z_mem.sz[i] = (i & (fS | fXY)) | (i ? 0 : fZ); z_mem.szp[i] = z_mem.sz[i] | (__builtin_parity(i) ? 0 : fP); } }
     cp = base; far_cp = end; nblk = 0; memset(z_mem.mark, 0, 0x2000); for (int i = 0; i < 0x2000; i++) z_table[i] = z_new; z_flushes++; z_resume = 0; nsites = 0;
     for (int i = 0; i < 0x1fff; i++) if (z80_ram[i] == 0xed && (z80_ram[i + 1] & 0xef) == 0x4f) z_keep_r = 1;
 }
