@@ -831,7 +831,7 @@ static void emit(ins_t *i, ins_t *next, int cyc_after) {
                 if (rx == 2 && need == 0 && si > -32768 && si <= 32768) addiu(res, d, -si);
                 else if (rx == 3 && need == 0 && si >= -32768 && si < 32768) addiu(res, d, si);
                 else {
-                    int ir = A0; if (m) { ir = RA; if (need && rx == 2) { move(V1, d); d = V1; res = V0; } }
+                    int ir = A0; if (m) { ir = RA; if (need && rx == 2) { if (sz < 2) im = sz ? (u32)(s16)im : (u32)(s8)im; move(V1, d); d = V1; res = V0; } }
                     // RA is free here: loads are done, stores come later
                     li(ir, im);
                     if (rx == 0) or_(res, d, ir); else if (rx == 1) and_(res, d, ir); else if (rx == 5) xor_(res, d, ir);
