@@ -1588,12 +1588,11 @@ static block_t *compile(u32 pc) {
     if (nwaits && !single && wait_no(pc) < nwaits && !idles(t, n)) { li(AT, pc); jal(jit_wait); nop(); }
     // the last instruction must find clocks left, as if they were counted one by one
     int first = 1; b->first = 1; if (!single) for (int k = 0; k < n - 1; k++) first += t[k].cyc + (t[k].kind == K_STEP ? 134 : t[k].dyn);
-    b->first = first; u32 *miss = cp;
-    if (single) { w(BLEZ(CYC)); nop(); } else w(HEAD(first));
+    b->first = first; w(HEAD(first));
     chips_now(chips); int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
     for (int k = 0; k < n; k++) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0); if (!single) chips_guess(i);
-        if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(BLEZ(CYC)); nop(); }
+        if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(HEAD(1)); }
         if (row_out && k == row_end) { fence(); last_mem = 0; patch(row_out, cp); row_out = 0; memset(known_top, 0, sizeof known_top); }
         if (label[k]) {
             // a branch from further up comes straight here: the clocks of what it leaves out go back (its mark says how far it goes)
@@ -1689,8 +1688,6 @@ static block_t *compile(u32 pc) {
         } else branch_exit(exits[k].pc, exits[k].cyc);
     }
     if (single) {
-        patch(miss, cp); li(AT, pc); jmp(jit_leave); nop();
-        for (int k = 1; k < n; k++) { FITS(0); patch(stop[k], cp); li(AT, t[k].pc); jmp(jit_leave); nop(); }
         // (not where the flags of the one before are still open, and not for the last few)
         if (!in_ram && !jit_wary) for (int k = 1; k < n - 3; k++) if (!(marks[-(b->mark + k)] >> 15 & 1)) insides[t[k].pc >> 1 & (INSIDES - 1)] = (struct inside){ t[k].pc | 1, stop[k] };
     }
@@ -1876,7 +1873,9 @@ void *jit_do_short(u32 to, u32 *head) {
     u32 *age = &parts[PART_OF(head)].age, was = *age; void *c; struct jit_head *h = &HEAD_OF(head);
     if (!to) {
         block_t *b = block_at(head); if (*head == OLD_HEAD) { cpu68k.pc = b->pc & ~1; jit_drop(b->pc); return jit_leave_nopc; }
-        h->at = (u32)head; h->to = to = b->pc | 1;
+        // (the kind that can stop anywhere has one in front of each instruction)
+        u32 pc = b->pc & ~1; if (b->len) for (int k = b->mark, at = marks[-k] & 0x7fff, n = head + 1 - b->start; at < n && ++k < END_OF_MARKS(b); ) at += marks[-k] & 255, pc += STEP(marks[1 - k]);
+        h->at = (u32)head; h->to = to = pc | 1;
     }
     if (cpu68k.cycles <= 0) { cpu68k.pc = to & ~1; return jit_leave_nopc; }
     if ((c = stop_in(to))) return c;
