@@ -129,7 +129,16 @@ z_smc:
     li $4, 0
     .section .text.z80_entry, "ax", @progbits
 # memory that isn't the Z80's own: a0 = address (kept), a1 = value (kept), a2 = cycles to add for the time; result v0
-    .globl z_rd
+#define MD_ZT 88             // md.z80_t
+    .macro NOW                  # a2: the time in master clocks (z80_now() in md.c)
+    addu $2, $30, $6
+    lui $3, %hi(md + MD_ZT)
+    lw $3, %lo(md + MD_ZT)($3)
+    sll $6, $2, 4
+    subu $2, $2, $6
+    addu $6, $3, $2
+    .endm
+    .globl z_rd, z_rd_c, z_wr_c
 z_rd:
     srl $1, $4, 15
     beqz $1, 1f
@@ -150,7 +159,15 @@ z_rd:
     sw $2, %lo(z80_rom_reads)($1)
     jr $31
     lbu $2, 0($3)
-1:  la $3, zc_rd
+1:  srl $1, $4, 13
+    li $2, 2
+    bne $1, $2, z_rd_c
+    nop
+    NOW
+    j fm_get
+    nop
+z_rd_c:
+    la $3, zc_rd
 9:  sw $31, 16($29); sw $4, 20($29); sw $5, 24($29); sw $24, 28($29)
     la $1, z80
     addu $2, $30, $6
@@ -174,8 +191,14 @@ z_rd16:
 z_wr:
     srl $1, $4, 14
     beqz $1, 4f                 # the RAM's mirror: as if at home
+    srl $1, $4, 13
+    li $3, 2
+    bne $1, $3, 1f
     srl $1, $4, 8
-    li $3, 0x60
+    NOW
+    j fm_put
+    nop
+1:    li $3, 0x60
     bne $1, $3, 1f
     # the bank for reading the cartridge, a bit at a time: some games set it before every sample. Where it points is
     # looked up at the next read (z80_read_ext).
@@ -190,7 +213,9 @@ z_wr:
     lui $1, %hi(z_bankp)
     jr $31
     sw $0, %lo(z_bankp)($1)
-1:  la $3, zc_wr
+1:
+z_wr_c:
+    la $3, zc_wr
     b 9b
     nop
 z_wr16:

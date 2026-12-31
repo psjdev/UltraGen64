@@ -50,7 +50,7 @@ int main(void) {
             for (int i = 0; i < n; i++) {
                 static const u8 r[8] = { 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0xa0, 0xb0 }; int k = rnd() % 16, v = rnd() & 255, b = rnd() & 1, c = rnd() % 3, g = rnd() & 3;
                 u32 t = spread ? 100 : (u64)LINES * MCLK_LINE * i / n;
-                if (resets && !(rnd() % 400)) fm_write(t, -1, 0);
+                if (resets && !(rnd() % 400)) fm_reset(t);
                 if (k < 6) w(t, b, r[k] + c + g * 4, v); else if (k < 8) w(t, b, r[k] + c + g % 2 * 4, v); else if (k == 8) w(t, 0, 0x28, v); else if (k == 9) w(t, 0, 0x2b, v); else if (k == 10) w(t, 0, 0x27, v & 0xc0); else if (k == 11) w(t, b, 0x90 + c + g * 4, v), ran_out |= (v >> 3 & 1) << (g << 3 | b * 3 + c); else w(t, b, r[k % 3 + 2] + c + g * 4, v);
                 if (spread && !(i % 100)) closed("spread");
             }

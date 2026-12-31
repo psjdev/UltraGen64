@@ -14,17 +14,22 @@ static s16 stream[(SND_MAX + 64) * 2] __attribute__((aligned(16)));      // (on 
 snd_lists_t snd_lists;
 u32 *fm_cmd; s16 *fm_stream; int fm_ncmd;        // (set by snd_reset(): what starts out as something else than 0 lies where the stack is in the data cache)
 #define MCLK_SAMPLE 1008
-static u8 reg[2][256], addr_latch; static int bank_latch;
-static u8 keyon[6]; static u8 fn_latch[2], fn3_latch;
+// What ports.S works with as well has a name of its own there.
+#ifndef SHARED
+#define SHARED(type, name, ...) extern type name __VA_ARGS__ asm("snd_" #name); type name __VA_ARGS__
+#endif
+SHARED(u8, reg, [2][256]);
+SHARED(u16, latch);          // the register that the next byte of data is for, with its half << 8
+SHARED(u8, keyon, [6]); static u8 fn_latch[2], fn3_latch;
 static int cur;                 // samples already ordered this frame
-static u32 frac;                // master clocks the frame's start lies behind sample 0
-static s32 more, slope;         // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 65536ths of the time
-static int most;  // samples of this frame
+SHARED(u32, frac);               // master clocks the frame's start lies behind sample 0
+static s32 more; SHARED(s32, slope);     // clocks the sound of this frame is longer than the frame (see snd_stretch()), and that as 65536ths of the time
+SHARED(int, most);         // samples of this frame
 static inline u32 place_of(u32 t) { return t + ((s32)t * slope >> 16) + frac; }        // where a time of the frame lies in its sound, from sample 0
-static int dac_at; static s16 dac_v; static u32 psg_sum;
+SHARED(int, dac_at); SHARED(s16, dac_v); static u32 psg_sum;
 static const u8 lfo_len[8] = { 108, 77, 71, 67, 62, 44, 8, 5 };
 static struct { u32 quo; u8 cnt, en, freq, len; } lfo;       // (8 bytes: with more it lies far away from cur, where the stack is in the data cache)
-static u64 ta_start, tb_start, base_t; static u8 t_run, t_flag; // timers; base_t is the frame's start
+static u64 ta_start, tb_start, base_t; SHARED(u8, t_run); SHARED(u8, t_flag); // timers; base_t is the frame's start
 
 // The last two words are kept for the rest of the samples and the end, without which the RSP would go on into whatever lies
 // behind. Once the others are used up, changes only happen in reg[] and keyon[], and the next frame starts with all of them
@@ -211,13 +216,13 @@ static inline int sample_at(u32 t) { int s = place_of(t) / MCLK_SAMPLE; return s
 
 static u32 ta_len(void) { return (1024 - (reg[0][0x24] << 2 | (reg[0][0x25] & 3))) * MCLK_SAMPLE; }
 static u32 tb_len(void) { return (256 - reg[0][0x26]) * 16 * MCLK_SAMPLE; }
-static u32 t_next;          // nothing happens to the timers before this time of the frame
+SHARED(u32, t_next);         // nothing happens to the timers before this time of the frame
 #ifdef N64           // (not among the small variables: that would move the busiest ones to other lines of the data cache)
 #define APART __attribute__((section(".bss.apart")))
 #else
 #define APART
 #endif
-static s32 busy APART; static u32 told APART;  // when the last byte came, the chip needs MCLK_BUSY for it; its last answer, and << 8 for how many pictures it stays on the pins
+SHARED(APART s32, busy); SHARED(APART u32, told);  // when the last byte came, the chip needs MCLK_BUSY for it; its last answer, and << 8 for how many pictures it stays on the pins
 #define LINGERS 14
 static __attribute__((noinline)) void timers_step(u64 t) {
     if (t_run & 1 && t >= ta_start + ta_len()) { u32 l = ta_len(); ta_start += (t - ta_start) / l * l; if (reg[0][0x27] & 4) t_flag |= 1; }
@@ -229,8 +234,10 @@ static inline void timers(u32 t) { if (t >= t_next) timers_step(base_t + t); }
 #define MCLK_BUSY (32 * 6 * 7)     // after a byte of data the chip needs 32 of its steps
 #define BUSY(t) ((s32)(t) - busy < MCLK_BUSY)
 static inline u32 answer(u32 t) { u32 v = t_flag | BUSY(t) << 7; told = v | LINGERS << 8; return v; }
-static __attribute__((noinline, section(".text.asks"))) u32 fm_status_late(u32 t) { timers_step(base_t + t); return answer(t); }
+__attribute__((noinline, section(".text.asks"))) u32 fm_status_late(u32 t) { timers_step(base_t + t); return answer(t); }
+#ifndef N64          // there in ports.S
 u32 fm_status(u32 t) { return __builtin_expect(t >= t_next, 0) ? fm_status_late(t) : answer(t); }       // (some programs ask a thousand times a picture)
+#endif
 u32 fm_status_68k(u32 t) { u32 v = fm_status(t); told += 256; return v; }     // (the Z80 may have heard something else before: fm_wait() has to know)
 u32 fm_echo(void) { return told >> 8 ? told & 255 : 0; }      // the other three addresses: the last answer stays on the pins for a while
 
@@ -244,8 +251,8 @@ u32 fm_wait(u32 t) {
 
 static inline int key_ch(u32 v) { return (v & 3) + (v & 4 ? 3 : 0); }
 static inline int key_bits(u32 v) { return (v >> 4 & 9) | (v >> 5 & 2) | (v >> 3 & 4); }        // (operators 1, 3, 2, 4 from bit 4 on: here 1, 2, 3, 4)
-static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
-    u8 old = reg[b][r]; int g = r >> 2 & 3, c = r & 3, ch = b * 3 + c;
+__attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
+    int b = at >> 8, r = at & 255; u8 old = reg[b][r]; int g = r >> 2 & 3, c = r & 3, ch = b * 3 + c;
     if (b == 0 && r < 0x30) {
         switch (r) {
         case 0x24: case 0x25: case 0x26: timers(t); reg[0][r] = v; t_next = 0; return;
@@ -263,7 +270,7 @@ static __attribute__((noinline)) void wr_more(u32 t, int b, int r, u32 v) {
         }
         reg[0][r] = v; return;
     }
-    if (c == 3) return;
+    if (c == 3 || at == 0x128) return;
     if (r >= 0xa0 && r < 0xb0) {
         if (r >= 0xac) { fn3_latch = v; return; }
         if (r >= 0xa8) { if (b) return; dac_run_to(sample_at(t)); reg[0][r] = v; reg[0][r + 4] = fn3_latch; if (reg[0][0x27] & 0xc0) for (g = 0; g < 3; g++) { set_inc(2, g); set_rates(2, g); } return; }
@@ -290,20 +297,24 @@ static inline void dac_put(int s, s16 v) {
     u32 *p = &snd_lists.word[snd_lists.nword]; if (snd_lists.nword && p[-1] >> 16 == s) p--; else { snd_lists.nword++; FRESH(p); }
     *p = s << 16 | (u16)v;
 }
-static inline void wr(u32 t, int b, int r, u32 v) {
+#ifndef N64          // there in ports.S
+static inline void wr(u32 t, u32 at, u32 v) {
+    int b = at >> 8, r = at & 255;
     if (b == 0 && r == 0x2a) {      // a sample for channel 6: the common write, no order needed
-        dac_put(sample_at(t), (s16)((v ^ 0x80) << 8)); reg[0][0x2a] = v; return;
+        dac_put(sample_at(t), (s16)((v ^ 0x80) << 8)); return;
     }
     if (b == 0 && r == 0x27 && v == reg[0][0x27] && (v & 3) == t_run) { timers(t); if (v & 0x10) t_flag &= ~1; if (v & 0x20) t_flag &= ~2; return; }      // only the flags
     // what changes nothing, from drivers that write everything over and over (Burning Force lets a key go 463 times a picture)
     if (r == 0x28 ? b || (v & 3) == 3 || keyon[key_ch(v)] == key_bits(v) : r >= 0x30 && r - 0xa0 >= 16u && reg[b][r] == v) return;
-    wr_more(t, b, r, v);
+    wr_more(t, at, v);
 }
+void fm_write(u32 t, int port, u32 v) { if (port & 1) busy = t, wr(t, latch, v); else latch = (port & 2) << 7 | v; }
+#endif
 static void op_off(int ch, int g) { pokeb(FM_STATE + (g << 3 | ch), 3); poke(FM_LEVEL + g * 16 + ch * 2, 0x3ff); }
 static void fm_init_state(void) {
     if (fm_ncmd > FM_CMDS - 400) is_full(0); if (full_on) full.reset = 1, memset(full.keyon, 0, 6);
     memset(inc_was, 255, sizeof inc_was);
-    memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); lfo.len = lfo_len[0]; memset(&ssg, 0, sizeof ssg); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; addr_latch = bank_latch = 0;
+    memset(reg, 0, sizeof reg); memset(keyon, 0, sizeof keyon); memset(&lfo, 0, sizeof lfo); lfo.len = lfo_len[0]; memset(&ssg, 0, sizeof ssg); t_run = t_flag = 0; t_next = 0; fn_latch[0] = fn3_latch = 0; dac_v = 0; latch = 0;
     poke(FM_DACEN + 10, 0); lfo_hear = 0;
     for (int ch = 0; ch < 6; ch++) {
         reg[ch / 3][0xb4 + ch % 3] = 0xc0; set_alg(ch); set_pan(ch);
@@ -327,11 +338,7 @@ static __attribute__((noinline)) void catch_up(void) {      // after a frame wit
     }
     for (int ch = 0; ch < 6; ch++) key(ch, want[ch]);
 }
-static __attribute__((noinline, section(".text.asks"))) void fm_off(u32 t) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); }        // the reset line
-void fm_write(u32 t, int port, u32 v) {
-    if (port < 0) { fm_off(t); return; }
-    if (port & 1) busy = t, wr(t, bank_latch, addr_latch, v); else { addr_latch = v; bank_latch = port >> 1; }
-}
+__attribute__((noinline, section(".text.asks"))) void fm_reset(u32 t) { dac_run_to(sample_at(t)); dac_put(dac_at, 0); fm_init_state(); }        // the reset line
 
 // ---- PSG ----
 static struct { u16 period[4]; u8 vol[4], latch, noise; s32 left[4]; u8 out[4], half; u32 lfsr; } psg;     // out: 2 = changing too fast to hear, half the level comes through
