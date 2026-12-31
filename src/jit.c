@@ -42,9 +42,10 @@ struct jit_head { u32 at, to; } jit_heads[256]; extern void jit_short(void);
 static void heads_gone(void) { memset(jit_heads, 0, sizeof jit_heads); }
 struct jit_ent jit_table[0x4000] PLACE(table) __attribute__((aligned(16)));
 typedef struct block {
-    u32 pc; union { void *code; u32 *start; }; struct block *next, *more; int mark;
+    u32 pc; union { void *code; u32 *start; }; struct block *next, *more; u32 mark : 24, ways : 8;
     u32 len : 12, first : 16, redo : 1, idle : 1, through : 1, gone : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
 } block_t;
+#define END_OF_MARKS(b) ((int)((b)[1].mark - (b)->ways))       // (behind them: where its exits go, see way_out)
 #define HASH 4096
 static block_t *hash[HASH], *blocks; static int nblocks;
 void *jit_leave_stale_entry(void);
@@ -563,10 +564,19 @@ static exit_t exits[128]; static int nexits; static u32 *src_miss[260]; static i
 static u32 block_pc; static u32 *block_code; static int in_ram;
 // goes to a known address. 7 words, the first read back by jit_do_link:
 //   bltz cyc,1f; lui at,hi; j code (or jal jit_link); addiu cyc,-n; 1: ori at,lo; j leave; addiu cyc,-n
+// Where the exits that aren't linked go: not in the code, where it would take room in the cache, but behind the stretch's marks.
+// Bits 0-23 the 68000's address, 24-31 how many words further than the last one the exit is (0: no
+// exit, but bits 24-31 of the next one's address).
+static u32 ways[256], *way_last; static int nways;
+static void way(u32 pc) {
+    int d = cp - way_last; for (; d > 255; d -= 255) assertf(nways < 254, "jit: exits"), ways[nways++] = 255u << 24;
+    assertf(nways < 253, "jit: exits"); if (pc >> 24) ways[nways++] = pc >> 24;
+    ways[nways++] = d << 24 | (pc & 0xffffff); way_last = cp;
+}
 static void emit_exit(u32 pc, int cyc) {
     fence();
     if (pc == block_pc) { jmp(block_code); addiu(CYC, CYC, -cyc); }     // (never the one-instruction kind)
-    else { jal(jit_link); addiu(CYC, CYC, -cyc); w(pc); later(pc); }
+    else { way(pc); jal(jit_link); addiu(CYC, CYC, -cyc); later(pc); }
 }
 static void exit_jump(int cyc) { addiu(CYC, CYC, -cyc); fence(); jmp(jit_jump); nop(); }   // target in AT
 static void push_const(u32 v) { later(v); addiu(AR(7), AR(7), -4); li(AT, v); IT(SWL, AT, AR(7), 0); IT(SWR, AT, AR(7), 3); }
@@ -1372,7 +1382,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
 }
 static block_t *small_one(u32 pc, place_t *q) {
     place_t at = *q; block_t *o = at.of, *b = &blocks[nblocks++]; u32 *start = cp, *to = code_of(o, at.nth, at.at); int first = o->first - at.cyc;
-    b->pc = pc; b->len = 0; b->start = cp; b->mark = nmarks; b->src = (u16 *)to; b->redo = b->through = b->gone = 0; b->more = o->more; o->more = b;
+    b->pc = pc; b->len = 0; b->start = cp; b->mark = nmarks; b->ways = 0; b->src = (u16 *)to; b->redo = b->through = b->gone = 0; b->more = o->more; o->more = b;
     w(HEAD(first)); b->miss = cp; jmp(to); addiu(CYC, CYC, at.cyc); nop();        // (room for ask_again())
     flush_icache(start, (u8 *)cp - (u8 *)start);
     block_t **h = &hash[pc >> 1 & (HASH - 1)]; b->next = *h; *h = b; jit_blocks++; jit_middles++; added(b); return b;
@@ -1470,7 +1480,7 @@ static block_t *compile(u32 pc) {
     }
 
     block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->redo = b->idle = b->gone = 0; b->through = through && !single && (n == most || t[n - 1].kind == K_END) && !((t[n - 1].op & 0xff00) == 0x6000 || (t[n - 1].op & 0xfffe) == 0x4ef8);
-    u32 *start = cp; block_pc = pc | single; nexits = 0; nsrc_miss = 0; last_mem = 0; is_logic = 0; fused = 0;
+    u32 *start = cp; block_pc = pc | single; nexits = 0; nways = 0; way_last = start; nsrc_miss = 0; last_mem = 0; is_logic = 0; fused = 0;
 #define FITS(words) if (cp_end - cp < (words) + 96) goto again_next      // (nothing is written over the end: other code may be there)
     if (in_ram) {
         FITS(b->len / 2 * 4 + b->len / 4 + 16);
@@ -1609,6 +1619,7 @@ static block_t *compile(u32 pc) {
     if (in_ram) { FITS(b->len / 4); b->src = (u16 *)cp; for (u32 k = 0; k < b->len; k += 2) b->src[k / 2] = code16(pc + k); cp += (b->len + 3) / 4; }
     block_t **h = &hash[pc >> 1 & (HASH - 1)]; b->next = *h; *h = b;
     jit_blocks++; if ((pc & 0xffffff) < 0x400000) win_blocks[(pc & 0xffffff) >> 19] = 1;
+    b->ways = nways; for (int k = 0; k < nways; k++) marks[-nmarks++] = ways[k];
     chip_regs = 0; added(b); return b;
 }
 
@@ -1757,8 +1768,13 @@ static void *stop_again(struct stop *q) {
     void *c = plan(q->of, q->nth, q->at, q->sum, q->pc); if (c) ++*w; else q->regs = 1;
     return c;
 }
+static u32 way_of(u32 *site) {
+    block_t *b = block_at(site); int to = site - b->start; const u32 *m = &marks[-END_OF_MARKS(b)];
+    for (u32 k = b->ways, top = 0; k; k--, m--) if (!(*m >> 24)) top = *m << 24; else { if (!(to -= *m >> 24)) return top | (*m & 0xffffff); top = 0; }
+    assertf(0, "jit: no way out"); return 0;
+}
 void *jit_do_link(u32 *site) {
-    u32 pc = site[2], *age = &parts[PART_OF(site)].age, was = *age;
+    u32 pc = way_of(site), *age = &parts[PART_OF(site)].age, was = *age;
     void *code = get(pc);
     if (was == *age && code != jit_leave_nopc && note_link(site, code)) {
         *site = 2u << 26 | ((u32)code >> 2 & 0x3ffffff);
@@ -1931,7 +1947,7 @@ int jit_pack(int full) {
     // the thunks they go through
     static u32 *pack_more[64]; int more_thunks = 0;
     for (int i = 0; i < nmoves; i++) for (u32 *q = (u32 *)moves[i].to, *e = q + (i < m && h[i].b->src && h[i].b->len ? (u32)h[i].b->src - (u32)h[i].b->start : i < m ? moves[i].len : 60) / 4; q < e; q++) {
-        if (calls(*q, jit_link)) { q += 2; continue; }
+        if (calls(*q, jit_link)) continue;
         if (!JUMPS(*q)) continue;
         u32 t = target_of(*q) & ~63; if (!IS_THUNK(t) || moved_to(t) != t) continue;
         // (all of them: the old ones go when the part that they lie in is cleared)
@@ -1942,7 +1958,7 @@ int jit_pack(int full) {
     for (int i = 0; i < nmoves; i++) {
         u32 *q = (u32 *)moves[i].to, *e = q + (i < m && h[i].b->src && h[i].b->len ? (u32)h[i].b->src - (u32)h[i].b->start : i < m ? moves[i].len : 60) / 4;
         if (i >= m) q[15] = moved_to(q[15]);
-        for (; q < e; q++) { if (calls(*q, jit_link)) { q += 2; continue; } if (JUMPS(*q)) {
+        for (; q < e; q++) { if (calls(*q, jit_link)) continue; if (JUMPS(*q)) {
             u32 to = moved_to(target_of(*q)); *q = (*q & 0xfc000000) | (to >> 2 & 0x3ffffff);
             if (i < m && *q >> 26 == 2 && to - (u32)code_base < nparts * part_size && q != (u32 *)moved_to((u32)h[i].b->miss)) note_link(q, (void *)to);       // (the way to another version isn't an exit)
         } }
@@ -1989,11 +2005,11 @@ static void map_page(u32 va) {      // 64 KB pages: work RAM mirrors or ROM at a
 // back the clocks of what it left out, and then the next stop has to be planned from there.)
 extern void jit_stop_late(void), jit_stop_early(void); static void (*stop_to)(void); u32 jit_stop_pc; static u32 *stop_at, stop_was[2]; static int stop_cyc; int jit_late_cyc; static u32 late_gen;
 // The jump out takes two words. Where an instruction is only one, the second would lie on the next, and that can be gone into (insides).
-#define ROOM(o, k) ((o)->mark + (k) + 1 >= (o)[1].mark || (marks[-((o)->mark + (k) + 1)] & 255) >= 2)
+#define ROOM(o, k) ((int)((o)->mark + (k) + 1) >= END_OF_MARKS(o) || (marks[-((o)->mark + (k) + 1)] & 255) >= 2)
 // Where to go in for an instruction of a stretch, with the way out as far as the clocks go; 0: nowhere to stop
 static void *plan(block_t *o, int nth, int at, int sum, u32 pc) {
     if (!same_source(o)) return 0;
-    int left = cpu68k.cycles + sum, end = o[1].mark, best = -1, best_at = 0, best_sum = 0, from_at = at, over = 0; u32 best_pc = 0;
+    int left = cpu68k.cycles + sum, end = END_OF_MARKS(o), best = -1, best_at = 0, best_sum = 0, from_at = at, over = 0; u32 best_pc = 0;
     for (int k = nth; ; ) {
         u32 m = marks[-(o->mark + k)]; if (!(m >> 20 & 1)) break;
         if (k + (int)(m >> 21 & 1023) > over) over = k + (m >> 21 & 1023);       // (what a branch may leave out is no place for a stop)
@@ -2026,7 +2042,7 @@ u32 *jit_unlate(void) {
 }
 static __attribute__((noinline)) void late_find(struct late *l, u32 ra) {
     u32 *home = (u32 *)(ra - 8); while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c) - 1;
-    block_t *o = block_at(home); int end = o[1].mark, to = home - o->start, at = marks[-o->mark] & 0x7fff, sum = 0, k = 0; u32 pc = o->pc & ~1;
+    block_t *o = block_at(home); int end = END_OF_MARKS(o), to = home - o->start, at = marks[-o->mark] & 0x7fff, sum = 0, k = 0; u32 pc = o->pc & ~1;
     for (; o->mark + k + 1 < end; k++) { u32 m = marks[-(o->mark + k + 1)]; if (at + (int)(m & 255) > to) break; pc += STEP(marks[-(o->mark + k)]); at += m & 255; sum += m >> 7 & 0xfe; }
     l->ra = ra; l->gen = jit_flushes; l->pc = pc; l->o = o; l->k = k; l->at = at; l->sum = sum; l->rest = -9999;
     // the last place of the stretch where it could stop: with more clocks left than up to there nothing needs to be done
@@ -2041,7 +2057,7 @@ void jit_user_c(u32 ra) {
 void jit_late(u32 ra) {
     struct late *l = LATE_OF(ra); if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
     if (cpu68k.cycles >= l->rest) return;
-    block_t *o = l->o; int end = o[1].mark, at = l->at, sum = l->sum, k = l->k, best = -1, best_at = 0, best_sum = 0; u32 pc = l->pc, best_pc = 0;
+    block_t *o = l->o; int end = END_OF_MARKS(o), at = l->at, sum = l->sum, k = l->k, best = -1, best_at = 0, best_sum = 0; u32 pc = l->pc, best_pc = 0;
     int left = cpu68k.cycles + sum, over = 0;
     for (;;) {
         u32 m = marks[-(o->mark + k)]; if (!(m >> 20 & 1)) break;
@@ -2215,7 +2231,7 @@ void md_looks(int h, u32 vb) {
 static void bad_top(u32 *site) {
     if ((*site >> 21 & 31) == 15) { cpu68k.r[15] &= 0xffffff; return; }
     int end = *site >> 11 & 31; u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
-    block_t *b = block_at(home); int last = b[1].mark, to = home - b->start, at = marks[-b->mark] & 0x7fff, cb = 0, m = b->mark; u32 pc = b->pc & ~1; ins_t i;
+    block_t *b = block_at(home); int last = END_OF_MARKS(b), to = home - b->start, at = marks[-b->mark] & 0x7fff, cb = 0, m = b->mark; u32 pc = b->pc & ~1; ins_t i;
     look(pc, &i); while (m + 1 < last && at + (marks[-(m + 1)] & 255) <= to) m++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe, pc += i.len, look(pc, &i);
     if (!end && marks[-m] >> 15 & 1) cpu68k.fc = cpu68k.fv = 0;      // a logic instruction before leaves them out
     if (end) pc += i.len, cb += i.cyc;
@@ -2251,7 +2267,7 @@ void jit_do_fault(u32 *epc, u32 va) {
     }
     // the place may itself be an instruction moved into such a call: its last word tells from where
     u32 *home = site; while (IS_THUNK(home)) home = (u32 *)*(u32 *)((u32)home | 0x3c);
-    block_t *b = block_at(home); int end = b[1].mark, to = home - b->start;
+    block_t *b = block_at(home); int end = END_OF_MARKS(b), to = home - b->start;
     static block_t *in; static u32 in_gen; static int nth, cb, at;      // (a row of writes comes here one after another)
     if (b != in || in_gen != jit_flushes || at > to) in = b, in_gen = jit_flushes, nth = cb = 0, at = marks[-b->mark] & 0x7fff;
     for (int m = b->mark + nth + 1; m < end && at + (marks[-m] & 255) <= to; m++) nth++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe;
@@ -2392,7 +2408,7 @@ __attribute__((section(".crash.text"))) u32 jit_crash_pc(u32 at) {
     const block_t *o = 0; if (PART_OF(a) >= nparts) return ~0;
     for (const block_t *b = &blocks[parts[PART_OF(a)].first], *e = end_of(PART_OF(a)); b < e; b++) if (b->start <= a && LANE(b->start) == LANE(a) && (!o || b->start > o->start)) o = b;
     if (!o) return ~0;
-    int end = o[1].mark, n = marks[-o->mark] & 0x7fff; u32 pc = o->pc & ~1;
+    int end = END_OF_MARKS(o), n = marks[-o->mark] & 0x7fff; u32 pc = o->pc & ~1;
     for (int k = o->mark + 1; k < end; k++) { if ((n += marks[-k] & 255) > a - o->start) break; pc += STEP(marks[1 - k]); }
     return pc & 0xffffff;
 }
