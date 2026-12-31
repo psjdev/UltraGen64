@@ -80,9 +80,11 @@ int main(void) {
             was = first;
         }
         if (fr.nspr > most) most = fr.nspr;
+        fr.any_sh = t % 3 > 0; for (int l = 0; l < fr.height; l++) if (fr.any_sh && (t % 3 == 1 || l / 20 & 1)) fr.line[l].flags |= LF_SH; else fr.line[l].flags &= ~LF_SH;     // with shadow and highlight, all over or in bands
         render_ref(&fr, img[0], 320); draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
         int n = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) n += got[y][x] != img[y][x]; if (n) wrong++, debugf("%d lists, %d sprites: %d dots differ\n", g, fr.nspr, n);
     }
+    fr.any_sh = 0; for (int l = 0; l < fr.height; l++) fr.line[l].flags &= ~LF_SH;
     debugf("MANY SPRITES: %d of 40 differ, up to %d sprites\n", wrong, most);
     // graphics that change before and while the picture is shown, some KBs of them twice, at any line
     wrong = 0; int two = 0; extern int in_display; for (int t = 0; t < 200; t++) {

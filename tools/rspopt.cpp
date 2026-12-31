@@ -70,7 +70,7 @@ static Op dec(u32 w) {
         if (st && rs) o.mem = 3;
     } else if (c == 0x32 || c == 0x3a) {
         int st = c == 0x3a, k = rd, e = w >> 7 & 15; static const int sz[12] = { 1, 2, 4, 8, 16, 16, 8, 8, 16, 16, 16, 16 }; o.ruse = 1u << rs; o.load = !st; o.store = st;
-        int off = (int)(w & 127) << 25 >> 25; u8 l = 255; if (k < 4) { l = 0; for (int b = e; b < e + sz[k] && b < 16; b++) l |= 1 << (b >> 1); }
+        int off = (int)(w & 127) << 25 >> 25; u8 l = 255; if (k < 4) { l = 0; for (int b = e; b < e + sz[k] && b < 16; b++) l |= 1 << (b >> 1); } else if (k == 5 && !st) l = 0x7f;       // (the rest of an unaligned one: goes on with the value that LQV began)
         if (k == 11) { fprintf(stderr, "transpose not handled\n"); exit(1); }
         if (st) V(rt, l); else D(rt, l);
         if (rs == 0) { o.mem = st ? 2 : 1; o.maddr = off * sz[k]; o.msize = sz[k]; } else if (st) o.mem = 3;
@@ -97,7 +97,7 @@ static void webs() {
             for (int r = 0; r < 32; r++) o.web[k][r] = -1; o.wdef[k] = -1; u32 use = k ? o.vuse : o.ruse, def = k ? o.vdef : o.rdef; int touched = -1;
             for (int r = 0; r < 32; r++) if (use >> r & 1 && pool[k] >> r & 1) { if (cur[r] < 0) { fprintf(stderr, "pool register %d (%s) is read before it is written: %08x\n", r, k ? "vector" : "scalar", o.w); exit(1); } o.web[k][r] = cur[r]; webops[k][cur[r]]++; }
             for (int r = 0; r < 32; r++) if (def >> r & 1 && pool[k] >> r & 1) {
-                bool p = k && o.vld[r] != 255; if (!(p && (part[r] || (o.w >> 26 == 0x32 && !(o.w >> 11 & 31) && cur[r] >= 0) || (o.w >> 26 == 18 && cur[r] >= 0)))) { cur[r] = webops[k].size(); webops[k].push_back(0); webreg[k].push_back(r); }
+                bool p = k && o.vld[r] != 255; if (!(p && (part[r] || (o.w >> 26 == 0x32 && (!(o.w >> 11 & 31) || (o.w >> 11 & 31) == 5) && cur[r] >= 0) || (o.w >> 26 == 18 && cur[r] >= 0)))) { cur[r] = webops[k].size(); webops[k].push_back(0); webreg[k].push_back(r); }
                 part[r] = p; if (use >> r & 1 && o.web[k][r] == cur[r]) ; else webops[k][cur[r]]++; o.wdef[k] = cur[r];
             }
         }

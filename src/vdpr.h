@@ -29,6 +29,7 @@
 #define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word */
 #define VP_ATTRS  0xEE0     /* the same for sprites */
 #define VP_GROUPS 0xF00     /* 20 x first line, line after the last, a word of VP_LISTS: from where to where sprites hold */
+#define VP_SOON   0xF02     /* rsp_sprites.S leaves there instead, for each 8 lines, which 32 pixels it has drawn to: 30 halfwords, bit 0 on the left */
 #define VP_LISTS  0xF04     /* 15 x sprites of 16 lines, every 8 bytes: where they are, and how many in the upper 8 bits */
 #define VPARAMS   0x120
 // The same for rsp_plan.S, which runs before it. Its memory:
@@ -98,6 +99,7 @@
 #define SP_FIRST  0x8E4
 #define SP_LAST   0x8E8
 #define SP_NEXT   0x8EC
+#define SP_SOON   0x902     /* VP_SOON in the making, one more before and behind */
 #define VK1       0xFA0     /* constants of rsp_vdp.S */
 // For rsp_gather.S, in RDRAM: numbers from draw.c, then copies of the lines and of their columns' heights, which rsp_cols.S makes
 #define G_ROWS    0x00      /* P_ROWS, P_ARENA */

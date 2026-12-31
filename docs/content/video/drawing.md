@@ -40,7 +40,7 @@ flowchart TB
 1. **Prepare**, as described above.
 2. **Sprites** are drawn into a separate layer by `src/rsp_sprites.S`, one after the other in the order of the list. A sprite is drawn eight lines at a time: the RSP fetches that part of the layer, puts the sprite behind the pixels that are already there, and writes it back. Small tables count the sprites and pixels of every line, because the original has limits: 20 sprites and 320 pixels per line in the 320-pixel mode, 16 sprites and 256 pixels in the 256-pixel mode. If the frame has no sprites, this program isn't loaded.
 3. **Tile rows.** Tiles are stored with four bits per pixel. The RSP decodes them to one byte per pixel and adds the palette and priority.
-4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Shadow and highlight are applied here too.
+4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Frames with shadow and highlight have a loop of their own. It handles 16 pixels at a time with bit logic instead of comparisons, and skips the sprite part for every 32 pixels that no sprite touches.
 5. **Colours.** A last program, `src/rsp_colors.S`, makes the palettes and the command list for the RDP, see [below](#applying-colours-on-the-rdp).
 
 In these layers, each pixel is one byte:

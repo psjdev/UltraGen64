@@ -106,6 +106,11 @@ _start:
     slti t1, t0, SP_LIST
     bnez t1, 1b
     vor vfull, vz, vR.R_FULL
+    li t0, SP_SOON-2
+    sqv vz, 0x00, t0
+    sqv vz, 0x10, t0
+    sqv vz, 0x20, t0
+    sqv vz, 0x30, t0
     lw layer, VP_SLAYER(zero)
     move t2, layer
     lw t3, VP_SMASK(zero)
@@ -296,6 +301,31 @@ row:                                # 8 lines
     nop
     mtc0 t4, COP0_DMA_READ
 pats_here:
+    # who puts the lines together wants to know which 32 pixels may have some
+    sra t1, sx, 5
+    bgez t1, 1f
+    sll t3, wide, 3
+    li t1, 0
+1:  addu t2, sx, t3
+    addiu t2, -1
+    srl t2, 5
+    li t3, 2
+    sllv t3, t3, t2
+    li t4, 1
+    sllv t4, t4, t1
+    subu t3, t4
+    addiu t1, ytop, 8
+    addiu t2, ytop, 15
+    srl t1, 3
+    sll t1, 1
+    srl t2, 3
+    sll t2, 1
+    lhu t0, SP_SOON-2(t1)
+    or t0, t3
+    sh t0, SP_SOON-2(t1)
+    lhu t0, SP_SOON-2(t2)
+    or t0, t3
+    sh t0, SP_SOON-2(t2)
     # what the layer has there
     sll rectr, ytop, 8              # x SPITCH
     sll t1, ytop, 7
@@ -862,6 +892,16 @@ cells_hv:
 
 # ---- on to the planes ----
 done:
+    li t0, SP_SOON-2
+    lqv $v16, 0x00, t0
+    lqv $v17, 0x10, t0
+    lqv $v18, 0x20, t0
+    lqv $v19, 0x30, t0
+    li t0, VP_SOON-2
+    sqv $v16, 0x00, t0
+    sqv $v17, 0x10, t0
+    sqv $v18, 0x20, t0
+    sqv $v19, 0x30, t0
     WAIT_IDLE t0
     lw s0, VP_VDP(zero)
     li t3, 0xFE0-1
