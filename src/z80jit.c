@@ -26,7 +26,6 @@ void *z_table[0x2000]; const u8 *z_bankp;
 extern void z_leave(void), z_leave_pc(void), z_link(void), z_jump(void), z_new(void), z_short(void), z_smc(void), z_rd(void), z_rd16(void), z_wr(void), z_wr16(void), z_step(void), z_stepend(void), z_stop(void), z_idle(void);
 extern int z_enter(void *code); extern void z80_interp(void); extern s32 z80_stop;
 extern u32 *z_resume, z_resume_pc;       // see z_translate()
-typedef struct { u16 lo, hi; u32 *code, *other, *out; } zblock_t;     // other: where it goes if the first instruction is another now; out: its jump out when the clocks don't suffice
 #define MAXB 1500
 #define CODE_BYTES (192 * 1024)
 #define LONGEST 20
