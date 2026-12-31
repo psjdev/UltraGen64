@@ -39,7 +39,7 @@ int main(void) {
 #ifndef PAGES
     own_memory(rom);
 #endif
-    jit_init(size > 0x400000 ? 512 * 1024 : 704 * 1024); jit_map(rom, size, ram);
+    jit_init(size > 0x400000 ? 448 * 1024 : 704 * 1024); jit_map(rom, size, ram);
     memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
     // once without looking: the first time through, a few places cost some clocks more or less until the
     // translator knows them
