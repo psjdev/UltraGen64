@@ -46,7 +46,7 @@ static void ways_gone(void) { memset(new_ways, 0, sizeof new_ways); }
 struct jit_ent jit_table[0x4000] PLACE(table) __attribute__((aligned(16)));
 typedef struct block {
     u32 pc; union { void *code; u32 *start; }; struct block *next, *more; u32 mark : 24, ways : 8;
-    u32 len : 12, first : 16, redo : 1, idle : 1, through : 1, gone : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
+    u32 len : 11, used : 1, first : 16, redo : 1, idle : 1, through : 1, gone : 1; u32 *miss; u16 *src;       // from work RAM: the next one from the same place, where it goes if the source is another, its source
 } block_t;
 #define END_OF_MARKS(b) ((int)((b)[1].mark - (b)->ways))       // (behind them: where its exits go, see way_out)
 #define HASH 4096
@@ -57,7 +57,8 @@ static u32 *code_base, *cp, *thunk_lo, *code_end;   // blocks grow up, rewritten
 // code. Each has its own piece of blocks[] and of marks[]; what lies in one never needs anything from an older one without
 // that being known: see clear_part().
 #define PARTS 9
-static struct part { u32 *base, *end; int first, n, marks0, marks, walked[2]; u32 *lcp[2], *thunk_lo, *side_thunks; block_t *last[2]; struct links *links; u32 age; } parts[PARTS]; static int nparts, here, around, behind; static u32 part_size, *spare_thunks;
+static struct part { u32 *base, *end; int first, n, marks0, marks, walked[2]; u32 *lcp[2], *thunk_lo, *side_thunks; block_t *last[2]; struct links *links; u32 age; } parts[PARTS]; static int nparts, here, front, around, behind;      // (front: the one emptied last; here may be an older one, see take_room)
+ static u32 part_size, *spare_thunks;
 #define PART_OF(a) (((u32)(a) - (u32)code_base) / part_size)
 #define IN_PART(a, p) ((u32)(a) - (u32)parts[p].base < part_size)
 const u8 *jit_rom; u8 *jit_ram;
@@ -1415,7 +1416,7 @@ void jit_flush(void), jit_next(void);
 // still says where it goes). Lowest bit: whether the part he lies in has been cleared an odd number of times.
 struct links { struct links *next; u32 n, at[30]; }; static struct links *link_pool, *link_free; static u32 link_room;
 static void links_reset(void) { link_free = 0; for (u32 k = 0; k < link_room; k++) link_pool[k].next = link_free, link_free = &link_pool[k]; }
-static int is_newer(int a, int b) { int x = here - a, y = here - b; return around ? (x < 0 ? x + nparts : x) < (y < 0 ? y + nparts : y) : a > b; }     // (will be cleared later)
+static int is_newer(int a, int b) { int x = front - a, y = front - b; return around ? (x < 0 ? x + nparts : x) < (y < 0 ? y + nparts : y) : a > b; }     // (will be cleared later)
 static int note_link(u32 *from, const void *to) {       // 0: no room
     int f = PART_OF(from), p = PART_OF(to); if (!is_newer(f, p)) return 1;
     struct links *l = parts[p].links; if (!l || l->n == 30) { if (!(l = link_free)) { jit_want_flush = 1; return 0; } link_free = l->next; l->next = parts[p].links; l->n = 0; parts[p].links = l; }
@@ -1427,8 +1428,16 @@ static void enter_part(int p) {
     struct part *a = &parts[p]; here = p; nblocks = a->n; nmarks = a->marks; blocks[nblocks].mark = nmarks; lcp[0] = a->lcp[0]; lcp[1] = a->lcp[1]; cp = lcp[0]; thunk_lo = a->thunk_lo; side_thunks = a->side_thunks; last_mem = 0;
 }
 static void leave_part(void) { struct part *a = &parts[here]; a->n = nblocks; a->marks = nmarks; a->lcp[0] = lcp[0]; a->lcp[1] = lcp[1]; a->thunk_lo = thunk_lo; a->side_thunks = side_thunks; }
+// Before the oldest part is cleared, what the others have left is used up: jit_pack() leaves a part when lane 0 is full.
+static int has_room(void) { return side_left() >= 1024 && (take_lane(jit_want_lane) || take_lane(!jit_want_lane)); }
 static void take_room(void) {
-    if (side_left() < 1024 || !(take_lane(jit_want_lane) || take_lane(!jit_want_lane))) { jit_next(); take_lane(0); }
+    if (has_room()) return;
+    int next = front + 1; if (next == nparts) next = 0;
+    if (nparts > 2 && !ahead && (around || !next)) {
+        leave_part(); for (int p = front; p != next; p = p ? p - 1 : nparts - 1) { enter_part(p); if (has_room()) return; }
+        enter_part(front);
+    }
+    jit_next(); take_lane(0);
 }
 int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop anywhere)
 // Such a stretch can be entered at each of its instructions too, so most don't need one of their own: where they lie, by address.
@@ -1439,7 +1448,7 @@ void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0; ways_gone();
     memset(hash, 0, sizeof hash); around = 0; pack_from = pack_end = pack_thunks = 0; memset(thunks_in, 0, sizeof thunks_in); memset(first_in, 0, sizeof first_in);
-    for (int i = 0; i < nparts; i++) empty_part(&parts[i]); links_reset(); behind = 0; enter_part(0);
+    for (int i = 0; i < nparts; i++) empty_part(&parts[i]); links_reset(); front = behind = 0; enter_part(0);
     spare_thunks = parts[nparts - 1].end; for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 1024) thunks_at(a & ~1023), thunks_at(a | 1023); if (hot & 1023) for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 0x4000) thunks_at(a + hot), thunks_at(a + hot - 4); memset(starts, 0, sizeof starts); memset(reach, 0, 16384); memset(rows_at, 0, sizeof rows_at);
     memset(warmth, 0, sizeof warmth); for (int i = 0; i < 0x4000; i++) jit_table[i].pc = 1;       // odd: never looked up
     memset(soon, 0, sizeof soon); if (jit_flushes && (was_wary || !jit_wary)) hunt = 0; was_wary = jit_wary; njobs = jobs_out = 0; memset(listed, 0, sizeof listed); memset(lived, 0xff, sizeof lived); memset(odd_seen, 0, sizeof odd_seen); memset(insides, 0, INSIDES * sizeof *insides); nvary = 0; memset(vary_at, 0, sizeof vary_at); memset(churn, 0, sizeof churn);
@@ -1525,7 +1534,7 @@ static block_t *enter_middle(u32 pc, ins_t *t, int n) {
 }
 static block_t *small_one(u32 pc, place_t *q) {
     place_t at = *q; block_t *o = at.of, *b = &blocks[nblocks++]; w(pc | 1); u32 *start = cp, *to = code_of(o, at.nth, at.at); int first = o->first - at.cyc;
-    b->pc = pc; b->len = 0; b->start = cp; b->mark = nmarks; b->ways = 0; b->src = (u16 *)to; b->redo = b->through = b->gone = 0; b->more = o->more; o->more = b;
+    b->pc = pc; b->len = 0; b->start = cp; b->mark = nmarks; b->ways = 0; b->src = (u16 *)to; b->used = 1; b->redo = b->through = b->gone = 0; b->more = o->more; o->more = b;
     w(HEAD(first)); b->miss = cp; jmp(to); addiu(CYC, CYC, at.cyc); nop();        // (room for ask_again())
     flush_icache(start, (u8 *)cp - (u8 *)start);
     block_t **h = &hash[pc >> 1 & (HASH - 1)]; b->next = *h; *h = b; jit_blocks++; jit_middles++; added(b); return b;
@@ -1627,7 +1636,7 @@ static block_t *compile(u32 pc) {
     }
 
     if (!in_ram) w(pc | 1);
-    block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->redo = b->idle = b->gone = 0; b->through = through && !single && (n == most || t[n - 1].kind == K_END) && !((t[n - 1].op & 0xff00) == 0x6000 || (t[n - 1].op & 0xfffe) == 0x4ef8);
+    block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->used = !ahead; b->redo = b->idle = b->gone = 0; b->through = through && !single && (n == most || t[n - 1].kind == K_END) && !((t[n - 1].op & 0xff00) == 0x6000 || (t[n - 1].op & 0xfffe) == 0x4ef8);
     u32 *start = cp; block_pc = pc | single; nexits = 0; nways = 0; way_last = start; nsrc_miss = 0; last_mem = 0; is_logic = 0; fused = 0; top16 = top8 = 0; tops = 0;
 #define FITS(words) if (cp_end - cp < (words) + 96) goto again_next      // (nothing is written over the end: other code may be there)
     if (in_ram) {
@@ -1813,7 +1822,7 @@ static void *get(u32 pc) {
         if (!(pc & 1) && (!warm(pc) || churned(pc))) { cpu68k.pc = pc; return jit_leave_nopc; }
         b = compile(pc);
     }
-    return b->code;
+    b->used = 1; return b->code;
 }
 static int cold(u32 pc) {
     if (churned(pc)) return 1;
@@ -1847,6 +1856,7 @@ static int odd_step(void) {
 // five of the eight parts; the rest goes to lane 1, for which it goes through the parts again (`behind`).
 static int ahead_lane(int k) {      // -1: nowhere
     u32 main = (u8 *)lcp[0] - (u8 *)parts[here].base, spare = (u8 *)lcp[1] - (u8 *)parts[here].base;
+    if (here != front) return -1;
     if (around) return spare > part_size / 2 || side_left() < side_size / nparts / 2 ? -1 : main > part_size / 8 * (k ? 4 : 5);
     if ((here * part_size + main) / nparts < part_size / 8 * (k ? 4 : 5)) { if (side_left() >= 1024 && take_lane(0)) return 0; if (nparts > 1) { jit_next(); return 0; } }
     return to_behind(rom_end <= 0x100000 ? 7 : hunt ? 4 : 2) ? 1 : -1;
@@ -2073,7 +2083,7 @@ int jit_pack(int full) {
         for (int k = 0; k < 96; k++) { int t = taken[(here_from >> 5) + k & 511]; meets += mine[k] < t ? mine[k] : t; }
     }
     int bad = meets * 24 > all;
-    if (sample_gen != jit_flushes || jit_want_flush || hot < 2048 || n < all / jit_share || n < 64 || side_left() < 12 * 1024) return 0;
+    if (sample_gen != jit_flushes || jit_want_flush || hot < 2048 || n < all / jit_share || n < 64 || (here == front && side_left() < 12 * 1024)) return 0;
     u32 piece = ((u32)lcp[0] + 0x3fff) & ~0x3fff;
     if (pack_from) for (block_t *b = &blocks[parts[PART_OF(pack_from)].first], *e = end_of(PART_OF(pack_from)); b < e && nh < MOST / 2; b++) if (b->start >= pack_from && b->start < pack_end) h[nh].b = b, h[nh].n = 1, h[nh++].size = size_of(b);
     for (int i = 0; i < n; i++) {
@@ -2111,7 +2121,7 @@ int jit_pack(int full) {
         if (more < n / 4 && best + all / 32 > meets) return 0;
         size = lines * 32; gap *= 32;
     }
-    if (piece + 0xc000 > (u32)thunk_lo) { if (nparts < 2) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
+    if (piece + 0xc000 > (u32)thunk_lo || side_left() < 12 * 1024) { if (nparts < 2) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
     u32 *was_from = pack_from, *was_end = pack_end, *was_thunks = pack_thunks, *was_top = pack_top; pack_end = pack_thunks = (u32 *)(piece + 0x3c00); pack_from = pack_end - (size + gap) / 4;
     thunks_at((u32)pack_end); memset(pack_end, 0, 1024); lcp[0] = (u32 *)(piece + 0x4000);
     nmoves = 0; u32 *to = pack_from; for (int i = 0; i < m; i++) { *to++ = h[i].b->pc | 1; moves[nmoves].from = (u32)h[i].b->start; moves[nmoves].len = h[i].size; moves[nmoves++].to = (u32)to; memcpy(to, h[i].b->start, h[i].size); to += h[i].size / 4; }
@@ -2265,6 +2275,7 @@ void jit_forget(int which) {
 }
 // All that was made in the oldest part goes, and who jumps there asks again.
 static void clear_part(int p) {
+    int was = ahead; ahead = 0;
     for (int k = 0; k < INSIDES; k++) if (insides[k].pc && IN_PART(insides[k].to, p)) insides[k].pc = 0;
     struct part *a = &parts[p]; int n = 0;
     no_stop();
@@ -2282,6 +2293,7 @@ static void clear_part(int p) {
     for (block_t *b = &blocks[a->first], *e = &blocks[a->n]; b < e; b++) {
         struct jit_ent *t = &JIT_ENT(b->pc); if (IN_PART(t->code, p)) t->pc = 1;
         block_t **h = &hash[b->pc >> 1 & (HASH - 1)], *c = b->more, *v, *nx; while (*h && *h != b) h = &(*h)->next;
+        if (*h && b->used && b->len) later(b->pc);          // (what has run is made again as soon as there is time)
         if (!*h && !b->len) continue;           // (replaced, and whose middle it jumped into may be gone too)
         if (*h && !b->len) *h = b->next;
         else if (*h) {
@@ -2299,13 +2311,13 @@ static void clear_part(int p) {
     memset(lates, 0, sizeof lates); if (pack_from && IN_PART(pack_from, p)) pack_from = pack_end = pack_thunks = 0;
     u32 kb = KB_OF(a->base); memset(first_in + kb, 0, part_size / 1024 * 2); for (int l = 0; l < 2; l++) memset(thunks_in[l] + kb / 8, 0, part_size / 8192);
     debugf("jit: part %d cleared, %d stretches, %d ways there\n", p, a->n - a->first, n);
-    empty_part(a); jit_flushes++;
+    empty_part(a); jit_flushes++; ahead = was;
 }
 void jit_next(void) {
     if (nparts < 2) { jit_flush(); return; }
-    leave_part(); int p = here + 1; if (p == nparts) p = 0, around = 1;
+    leave_part(); int p = front + 1; if (p == nparts) p = 0, around = 1;
     if (around) clear_part(p);
-    enter_part(p);
+    front = p; enter_part(p);
 }
 static int go_on_at(struct stop *q, u32 pc) {
     int need = q->of->first - q->sum; if (cpu68k.cycles < need) return run_part(q->of, q->nth, q->at, q->sum, pc);
@@ -2529,9 +2541,9 @@ void jit_init(u32 bytes) {
     reach = malloc(16384); insides = malloc(INSIDES * sizeof *insides); assertf(reach && insides, "jit: no memory");
     for (int k = 0; k < 256; k++) jit_ones[k] = 2 * __builtin_popcount(k);
     // 0: all the memory there is, but for a little that is asked for later: a cartridge's own memory, the menu's buffers
-    if (!bytes) { void *volatile p; bytes = 0x600000; while (!(p = malloc(bytes / 3 * 4 + 160 * 1024)) && bytes) bytes -= 16384; free(p); }
+    if (!bytes) { void *volatile p; bytes = 0x600000; while (!(p = malloc(bytes / 10 * 14 + 160 * 1024)) && bytes) bytes -= 16384; free(p); }
     debugf("jit: %ld KB\n", bytes >> 10);
-    code_base = memalign(0x4000, bytes); code_end = code_base + bytes / 4; link_room = bytes / 72 / sizeof *link_pool; side_size = bytes / 3 - link_room * sizeof *link_pool;
+    code_base = memalign(0x4000, bytes); code_end = code_base + bytes / 4; link_room = bytes / 72 / sizeof *link_pool; side_size = bytes / 10 * 4 - link_room * sizeof *link_pool;
     int most = (bytes - SPARE_THUNKS) / 0x20000; if (most > PARTS) most = PARTS;
     if (most < 1) most = 1;
     for (int n = most; n == most || n > 5; n--) { u32 size = (bytes - SPARE_THUNKS) / n & ~0x3fff; if (n * size > nparts * part_size) nparts = n, part_size = size; }     // (what is left over is little)
