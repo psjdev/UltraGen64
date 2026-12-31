@@ -17,6 +17,8 @@ Then it goes through the line records and works out where the pixels of plane A,
 
 Some games scroll the planes in columns, where each pair of tiles has its own height. For those frames, another program, `src/rsp_cols.S`, runs first. It draws these lines of a plane into a layer of their own: it lists which columns show which tiles on which lines, joins neighbours that stand at the same height, and passes on the place of each line. Lines whose columns all have the same height are treated like any other.
 
+If such a plane is also shifted sideways by a very different amount on every line, as in the wavy backgrounds of Red Zone, almost every line would need tiles of its own. Then `src/rsp_gather.S` puts these lines together from the decoded tile rows, in pieces of 16 pixels. It runs after the tile rows are ready.
+
 Only the interlaced mode with double height, which very few games use, isn't handled by these programs. For that, `draw.c` makes the same two lists on the CPU.
 
 ## Five steps

@@ -12,10 +12,10 @@
 #define VP_VDP    0xE80     /* rsp_vdp.S, and rsp_sprites.S, which comes before it if there are sprites */
 #define VP_COPY   0xE84     /* the copy of the video memory that is drawn from */
 #define VP_SPRITES 0xE88
-                            /* 0xE8C: 4 bytes unused */
+#define VP_GATHER 0xE8C     /* what rsp_gather.S gets (G_), which runs between the rows and the lines, or 0 */
 #define VP_STRIPS 0xE90     /* list and count */
 #define VP_NSTRIP 0xE94
-                            /* 0xE98: 4 bytes unused */
+#define VP_GCODE  0xE98     /* that program */
 #define VP_COLORS 0xE9C     /* what rsp_colors.S gets that comes next, 0 if nothing does */
 #define VP_SMASK  0xEA0     /* which strips of 8 lines have sprites, bit 0 on top */
 #define VP_SLAYER 0xEA4     /* where sprites are drawn to: lines of SPITCH, from 8 pixels left of the picture on */
@@ -81,6 +81,7 @@
 #define P_LAYEND  0xDD8     /* the layer ends here; P_MOST is made less by what it takes */
 #define P_HEIGHT  0xDDC
 #define P_PCODE   0xDE0     /* rsp_plan.S */
+#define P_GATHER  0xDE4     /* as VP_GATHER */
 #define PPARAMS   0xF0
 #define LINE_AT_A 32        /* flag of a line in the copy: hs_a and vs_a are the upper and the lower half of where its first pixel lies */
 #define LINE_AT_B 128
@@ -98,6 +99,30 @@
 #define SP_LAST   0x8E8
 #define SP_NEXT   0x8EC
 #define VK1       0xFA0     /* constants of rsp_vdp.S */
+// For rsp_gather.S, in RDRAM: numbers from draw.c, then copies of the lines and of their columns' heights, which rsp_cols.S makes
+#define G_ROWS    0x00      /* P_ROWS, P_ARENA */
+#define G_ARENA   0x04
+#define G_LAYER   0x08      /* where plane A's line 0 goes, 352 bytes each; plane B's come LAYER_B behind them */
+#define G_HEIGHT  0x0C
+#define G_NTS     0x10      /* the name tables, 2 halfwords */
+#define G_SHIFT   0x14      /* their planes_t's wsh, hmask, */
+#define G_DOWN    0x18
+#define G_ACROSS  0x1C      /* pixels across - 1 */
+#define G_NCOLS   0x20
+#define G_LINES   0x40
+#define G_COLS    0xF40
+#define LAYER_B   (240*352)
+/* its memory */
+#define GA_NT     0x000     /* as PL_NT */
+#define GA_HEAD   0x100
+#define GA_ROWS   0x140     /* where the 32 rows of each plane lie */
+#define GA_LINES  0x400     /* (at a multiple of 128) */
+#define GA_COLS   0x480
+#define GA_HIGH   0x280     /* the heights of 21 columns, and 128 bytes on those of plane B */
+#define GA_ROW    0x380     /* their rows x 4, and how far down in them the line is, in bytes */
+#define GA_SUB    0x3C0
+#define GA_RUNS   0x500     /* 2 x 48 bytes */
+#define GA_LINE   0x580
 /* the memory of rsp_cols.S */
 #define CL_LINES  0x000     /* 8 lines */
 #define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
@@ -106,6 +131,7 @@
 #define CL_FROM   0x180     /* the last line that each column has that height on, */
 #define CL_HAVE2  0x340     /* and the same for the other one */
 #define CL_OTHER  0x3C0     /* and its registers */
+#define CL_BUF    0x400     /* 640 bytes; before that G_ */
 #define CL_SAVE   0x1C0
 #define CL_RA     0x1D4
 #define CL_OUT    0x200     /* 2 x 8 strips (at a multiple of 512) */

@@ -329,7 +329,14 @@ decode_go:
 #define ccnt    k1
 #define vS      $v05
 lines:
-    lw nseg, VP_NSEG(zero)
+    lw t0, VP_GATHER(zero)      # rsp_gather.S makes lines out of the rows first, and loads this program again
+    beqz t0, 1f
+    lw s0, VP_GCODE(zero)
+    WAIT_IDLE t0
+    li t3, 0xFE0-1
+    j 0x1fe0
+    li t2, 0x1000
+1:  lw nseg, VP_NSEG(zero)
     li segp, LISTB+128
     li seta, 0
     li outl, LOUT

@@ -55,7 +55,7 @@ flowchart LR
   MD --> VDP[vdp.c, fast.c, bulk.c<br/>VDP]:::cpu
   MD --> SND[sound.c<br/>FM registers, PSG]:::cpu
   VDP --> DRAW[draw.c<br/>sprite list, parameters]:::cpu
-  DRAW --> RV[rsp_cols.S, rsp_plan.S,<br/>rsp_sprites.S, rsp_vdp.S, rsp_colors.S]:::rsp
+  DRAW --> RV[rsp_cols.S, rsp_plan.S,<br/>rsp_sprites.S, rsp_vdp.S, rsp_gather.S, rsp_colors.S]:::rsp
   SND --> RF[rsp_fm.S]:::rsp
   RV --> RCP[rcp.c<br/>starts the RSP and the RDP]:::rdp
 ```
@@ -74,7 +74,7 @@ flowchart LR
 | `svpjit.c` | the recompiler for the SVP's program |
 | `vdp.c`, `vdp_queue.h`, `fast.c`, `bulk.c` | the video chip as the game sees it, with fast paths for common writes |
 | `mid.c` | graphics that change while they are being displayed |
-| `draw.c`, `rsp_cols.S`, `rsp_plan.S`, `rsp_sprites.S`, `rsp_vdp.S`, `rsp_colors.S` | drawing: the CPU passes on the frame. One RSP program after the other prepares columns that scroll separately, makes the display lists, draws the sprites, draws the planes, and makes the palettes and the RDP's command list |
+| `draw.c`, `rsp_cols.S`, `rsp_plan.S`, `rsp_sprites.S`, `rsp_vdp.S`, `rsp_gather.S`, `rsp_colors.S` | drawing: the CPU passes on the frame. One RSP program after the other prepares columns that scroll separately, makes the display lists, draws the sprites, draws the planes, and makes the palettes and the RDP's command list |
 | `sound.c`, `rsp_fm.S`, `fm.h` | sound: register writes become commands, and the RSP microcode synthesises the audio |
 | `rcp.c` | starts the RSP programs and the RDP, one after the other |
 | `render_ref.c`, `fmref.c` | drawing and FM synthesis in plain C, used as the reference in [tests](../testing.md) |

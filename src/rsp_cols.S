@@ -6,6 +6,8 @@
 #   listed as strips of 8 lines, of which the first and the last may be cut; neighbours that are alike go together. There are two
 #   layers, for pictures that have every other line at a very different place sideways: a line goes on in the one that has its
 #   columns, or takes the one that the line before didn't use.
+#   Where the lines are so different sideways that this gives strips of a line or two, rsp_gather.S does it instead, later on: then
+# each line gets one of its own in a layer (gather).
 #   First all of plane A, then of plane B, from the bottom to the top: so the layers can be put down from the end of the memory,
 #   and the rows of the name tables get what is left.
 ############################################################
@@ -73,7 +75,9 @@ _start:
     lw layer, P_LAYEND(zero)
     lw outr, P_STRIPS(zero)
     li outp, CL_OUT
+    lw t9, P_GATHER(zero)
     li plane, 0
+    bnez t9, gather
     lw source, P_LINES(zero)
 pass:
     lw target, P_LCOPY(zero)
@@ -272,6 +276,7 @@ next:
     lw source, P_LCOPY(zero)
     beqz plane, pass
     li plane, 2
+lists_end:
     # what is left of the list
     andi t1, outp, 0x7f
     beqz t1, 1f
@@ -307,6 +312,78 @@ next:
     li t3, 0xFE0-1
     j load
     li t2, 0x1000
+
+# For rsp_gather.S: every line that scrolls by columns gets one of its own in a layer of each plane. t9: what that program gets
+gather:
+    li t1, CL_BUF
+    li t2, G_LINES-1
+    COPY_IN t1, t9, t2
+    WAIT_IDLE t0
+    lw target, P_LCOPY(zero)
+    lw layer, CL_BUF+G_LAYER(zero)
+    lw t8, CL_BUF+G_NCOLS(zero)
+    move t7, layer              # this line's
+    addiu t6, t9, G_LINES       # the copies
+    li t5, 240/8
+1:  li t0, CL_LINES
+    li t1, 127
+    COPY_IN t0, source, t1
+    WAIT_IDLE t2
+    COPY_OUT t0, t6, t1
+    WAIT_IDLE t2
+    li linep, CL_LINES
+2:  lbu t4, 8(linep)
+    andi t0, t4, F_COLS
+    beqz t0, 3f
+    andi t0, t4, F_ON
+    beqz t0, 3f
+    andi t4, 0xff^F_COLS
+    lhu t1, 0(linep)
+    lhu t2, 2(linep)
+    subu t1, zero, t1
+    andi t1, 15
+    subu t1, t7, t1
+    addiu t1, 16
+    subu t2, zero, t2
+    andi t2, 15
+    subu t2, t7, t2
+    li t3, LAYER_B+16
+    addu t2, t3
+    sh t1, 4(linep)
+    srl t1, 16
+    sh t1, 0(linep)
+    sh t2, 6(linep)
+    srl t2, 16
+    sh t2, 2(linep)
+    ori t4, LINE_AT_A|LINE_AT_B
+3:  sb t4, 8(linep)
+    addiu linep, 16
+    andi t0, linep, 0x7f
+    bnez t0, 2b
+    addiu t7, PITCH
+    li t0, CL_LINES
+    li t1, 127
+    COPY_OUT t0, target, t1
+    WAIT_IDLE t2
+    addiu source, 128
+    addiu target, 128
+    addiu t5, -1
+    bnez t5, 1b
+    addiu t6, 128
+    # the heights, 8 lots at a time
+    lw source, P_COLS(zero)
+    li t0, CL_BUF
+    li t1, 639
+4:  COPY_IN t0, source, t1
+    WAIT_IDLE t2
+    COPY_OUT t0, t6, t1
+    WAIT_IDLE t2
+    addiu source, 640
+    addiu t8, -8
+    bgtz t8, 4b
+    addiu t6, 640
+    b lists_end
+    nop
 
 lines_out:
     li t0, CL_LINES
