@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.." && T=$(mktemp -d) && trap 'rm -r "$T"' EXIT || exit 1; bad=0
 tools/mk.sh t_md.z64 t_jit1.z64 t_jit2.z64 t_jit3.z64 || exit 1
 python3 tools/pack.py t_md.z64 bench/bench.bin $T/md.z64; mkdir $T/c; cp tests/sprites/*.bin $T/c; python3 tests/banks.py $T/c/banks.bin; for g in marks waits empty zero clear banks; do python3 tools/pack.py t_md.z64 $T/c/$g.bin $T/$g.z64; done
-${CC:-gcc} -O2 -w tests/host.c src/{m68k,z80,vdp,mid,md,wait,cart,copies,sound,fmref,render_ref}.c -lm -o $T/host || exit 1
+${CC:-gcc} -O2 -w tests/host.c src/{m68k,z80,vdp,mid,md,wait,cart,copies,svp,sound,fmref,render_ref}.c -lm -o $T/host || exit 1
 for g in marks waits empty zero clear banks; do COLOURS=1 HASH=1 $T/host $T/c/$g.bin 100 $T/x 100000 > $T/$g.pc || exit 1; done
 tools/emu.sh $T/md.z64 150 51 > $T/md & for k in 1 2 3; do tools/emu.sh t_jit$k.z64 150 5$((k + 1)) > $T/j$k & done; wait; for g in marks waits empty zero clear banks; do tools/emu.sh $T/$g.z64 60 51 > $T/$g; done
 d=$(paste -d' ' <(grep -a '^F ' $T/md | cut -d' ' -f1-4) <(head -100 tests/golden/genbench60.txt) | awk '$1 == "F" && $3 == $7 && $4 == $8 { n++ } END { print n + 0 }')
