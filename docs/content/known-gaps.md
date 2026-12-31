@@ -15,7 +15,7 @@ UltraGen64 is in development, and 0.2.6 is an early version. This is what is kno
 | Crackling sound and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. Causes were found and fixed in 0.2.4, but nobody has played these games there again yet |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is open |
 
-Several ways to stop for good were fixed in 0.2.5. Most games have only been played for seconds, so more may be left.
+Several ways to stop for good were fixed in 0.2.5. Most games have only been played for seconds, so more may be left. One, Sonic the Hedgehog, has been played from power-on to its end, with 0.2.6 in ares.
 
 ## Missing
 
