@@ -1,6 +1,6 @@
 ---
 sidebar_label: Drawing on the RSP and RDP
-description: How the RSP draws a frame in four steps, and how the RDP applies the colours.
+description: How the RSP prepares and draws a frame, and how the RDP applies the colours.
 ---
 
 # Drawing on the RSP and RDP
@@ -9,15 +9,19 @@ The RSP is a small vector processor that runs at 62.5 MHz and works on eight num
 
 ## Preparing the work
 
-`src/draw.c` runs on the CPU and turns the [line records](vdp.md) into display lists for the RSP. For each line, it works out where the pixels of plane A, plane B and the window are stored. Tile rows that haven't been decoded yet are added to a separate list.
+The CPU does little here. `src/draw.c` passes on the [line records](vdp.md) and makes the sprite list. The rest is done by a small RSP program of its own, `src/rsp_plan.S`, which runs before the drawing microcode and then loads it.
 
-Decoded rows are kept from one frame to the next, and are only decoded again if their tile numbers or tiles have changed. To detect that, the emulator uses 64 bits, one for each kilobyte of video memory, which are set by every write. In a scrolling level, most rows are already available.
+First it updates the RSP's copy of video memory. The game has to be able to write to video memory again as soon as possible, so the RSP sends a signal when the copy is complete, and only a write that comes before that signal has to wait. The CPU marks every kilobyte that was written. The RSP compares each of them with its old copy and notes which 32-byte pieces are really different. One piece is one tile, or 16 entries of a tile map.
 
-## Four steps on the RSP
+Then it goes through the line records and works out where the pixels of plane A, plane B and the window are stored. Decoded tile rows are kept from one frame to the next, and are only decoded again where their tile numbers or tiles have changed. The RSP keeps the table of these rows itself. In a scrolling level, most rows are already available. The result is two display lists: the parts of rows that have to be decoded, and the place of each layer on each line.
 
-```mermaid title="The four steps of the drawing microcode"
+About one frame in a hundred uses something this program doesn't handle: columns that scroll separately, or the interlaced mode with double height. For those, `draw.c` makes the same two lists on the CPU.
+
+## Four steps
+
+```mermaid title="From video memory to pixels"
 flowchart TB
-  V[(Video memory)]:::mem --> C[1. Copy<br/>changed 1 KB blocks]:::rsp
+  V[(Video memory)]:::mem --> C[1. Prepare<br/>update the copy, make the lists]:::rsp
   C --> VC[(Copy for the RSP)]:::mem
   VC --> S[2. Tile rows<br/>decode to pixels]:::rsp
   S --> R[(Decoded rows,<br/>cached)]:::mem
@@ -28,7 +32,7 @@ flowchart TB
   M --> O[(One byte per pixel)]:::mem
 ```
 
-1. **Copy.** The game has to be able to write to video memory again as soon as possible. The RSP updates its own copy of video memory and then sends a signal. Only a write that comes before that signal has to wait.
+1. **Prepare**, as described above.
 2. **Tile rows.** Tiles are stored with four bits per pixel. The RSP decodes them to one byte per pixel and adds the palette and priority.
 3. **Sprites** are drawn into a separate layer with the original limits: 20 sprites and 320 pixels per line in the 320-pixel mode, 16 sprites and 256 pixels in the 256-pixel mode. Sprites that come first in the list are drawn on top.
 4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Shadow and highlight are applied here too.
