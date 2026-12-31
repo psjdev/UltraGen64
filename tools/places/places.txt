@@ -342,3 +342,4 @@ jit_wait_soon 60 0 32 216
 odd_fixed 377 0 256 208
 vsram_put 20 0 752 440658
 note_vs 0 0 288 220000
+vdp_stat 90 0 396 100000

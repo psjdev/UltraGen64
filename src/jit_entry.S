@@ -78,6 +78,13 @@
 #define VDP_ADDR  240
 #define VDP_FILL  260
 #define VDP_VINT  245
+#define VDP_ODD   244
+#define VDP_DMA_END 256
+#define VDP_MARKED 596
+#define VDP_MARKS 600
+#define FRAME_HEIGHT 3940
+#define MD_LINES  68
+#define MD_PAL    168
 #define VDP_HINT  246
 #define VDP_HC    248
 #define VDP_LINE  252
@@ -738,13 +745,20 @@ fast_ra:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-    .macro SLOW name, fn, more, ld
+    .macro SLOW name, fn, more, ld, half=0
     .globl \name
 \name:
     IN
     jal ram_in
     li a0, \more
     bnez v0, 1f
+    .if \half
+    nop
+    jal vdp_stat
+    nop
+    bgtz v0, fast_done
+    sw v0, X_VAL(sp)
+    .endif
     lui AT, %hi(\fn)
     b slow_in
     addiu AT, AT, %lo(\fn)
@@ -752,10 +766,111 @@ fast_ra:
     b fast_done
     sw v1, X_VAL(sp)
     .endm
-    SLOW jit_s_lh,  jit_c_lh, 1, "lh $3, 0($2)"
-    SLOW jit_s_lhu, bus_r16, 1, "lhu $3, 0($2)"
+    SLOW jit_s_lh,  jit_c_lh, 1, "lh $3, 0($2)", 1
+    SLOW jit_s_lhu, bus_r16, 1, "lhu $3, 0($2)", 1
     SLOW jit_s_lw,  jit_c_lw, 3, "ulw $3, 0($2)"
 
+# The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes v0, v1, a0, ra. Games
+# that write to the chip word by word ask whether its queue is full before each of them.
+    .section .text.vdp_stat, "ax", @progbits
+    .weak frame
+vdp_stat:
+    lui v0, 0xff
+    ori v0, v0, 0x1c
+    and v0, v0, AT
+    lui v1, 0xc0
+    ori v1, v1, 4
+    bne v0, v1, 9f
+    lui v1, %hi(md)
+    addiu v1, v1, %lo(md)
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp); sw t8, FN(sp)
+    lw v0, MD_END(v1)
+    lw a0, MD_HELD(v1)
+    lw t8, MD_CLKS(v1)
+    subu v0, v0, a0
+    subu v0, v0, fp
+    multu v0, t8
+    lui a0, %hi(vdp)
+    addiu a0, a0, %lo(vdp)
+    li a3, 3420
+    mflo v0
+    srl v0, v0, 10                  # now, in master clocks
+    sll a1, t8, 1                   # (the time of 12 clocks: 12 * clk >> 10)
+    divu zero, v0, a3
+    addu a1, a1, t8
+    srl a1, a1, 8
+    lw a2, %gp_rel(queue_end)(gp)   # the interrupt of the first line below the picture has come, or does before this instruction ends
+    subu a2, a2, v0
+    addiu a2, a2, -1
+    sltu a2, a2, a1
+    lbu a1, VDP_VINT(a0)
+    lbu t8, MD_PAL(v1)
+    sltu a1, zero, a1
+    or a2, a2, a1
+    sll a2, a2, 7
+    or a2, a2, t8
+    ori a2, a2, 0x3600
+    lw t8, VDP_DMA_END(a0)
+    lbu a1, VDP_ODD(a0)
+    sltu t8, v0, t8
+    sll t8, t8, 1
+    or a2, a2, t8
+    sltu a1, zero, a1
+    sll a1, a1, 4
+    or a2, a2, a1
+    mfhi a1
+    mflo t8
+    slti a3, a1, 2690
+    xori a3, a3, 1
+    addu t8, t8, a3                 # the line
+    addiu a1, a1, -100              # the horizontal blank
+    sltiu a1, a1, 2905 - 100
+    xori a1, a1, 1
+    sll a1, a1, 2
+    or a2, a2, a1
+    lbu a1, VDP_REG1(a0)
+    andi a1, a1, 0x40
+    beqz a1, 1f                     # off, or below the picture
+    lw a3, %gp_rel(frame)(gp)
+    lw a3, FRAME_HEIGHT(a3)
+    slt a3, t8, a3
+    bnez a3, 2f
+    lw a1, MD_LINES(v1)
+    addiu a1, a1, -1
+    slt a1, t8, a1
+    beqz a1, 2f
+    nop
+1:  ori a2, a2, 8
+2:  sb zero, VDP_MARKS(a0)
+    lw a1, %gp_rel(in_display)(gp)
+    beqz a1, 4f
+    sb zero, VDP_ADDR+3(a0)
+    sw t8, VDP_MARKED(a0)
+    lui a1, %hi(queue)              # does a word wait, are there four?
+    addiu a1, a1, %lo(queue)
+    lw t8, %gp_rel(queue_at)(gp)
+    addiu a3, t8, 3
+    andi a3, a3, 3
+    sll a3, a3, 2
+    addu a3, a3, a1
+    lw a3, 0(a3)
+    sltu a3, v0, a3
+    beqz a3, 4f
+    sll t8, t8, 2
+    addu a1, a1, t8
+    lw a1, 0(a1)
+    sltu a1, v0, a1
+    sll a1, a1, 8
+    ori a1, a1, 0x200
+    xor a2, a2, a1
+4:  move v0, a2
+    lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp)
+    jr ra
+    lw t8, FN(sp)
+9:  jr ra
+    li v0, -1
+
+    .section .text.jit_slow, "ax", @progbits
 # writes to the video chip's data port, and the long ones to its command port, first try fast.c, which leaves the
 # 68000's registers alone
     .macro VDP_IN no
@@ -1204,7 +1319,7 @@ vram_go_on:
 
     .section .text.jit_slow, "ax", @progbits
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, the controllers, and the video chip's place of the beam
-    .macro FAST_LB name, z, pad, beam, slow, ld
+    .macro FAST_LB name, z, pad, beam, slow, ld, ext
     .globl \name
 \name:
     IN
@@ -1225,8 +1340,18 @@ vram_go_on:
     xori v0, v1, 0xc0
     bnez v0, 9f
     nop
-    jal \beam
+    jal vdp_stat
     nop
+    bltz v0, 5f                     # (the status, a byte of it?)
+    lw AT, X_ADDR(sp)
+    andi AT, AT, 1
+    beqzl AT, 1f
+    srl v0, v0, 8
+1:  \ext
+    b fast_done
+    sw v0, X_VAL(sp)
+5:  jal \beam
+    addiu a0, sp, X_ADDR
     b 4f
     nop
 2:  jal \z
@@ -1241,8 +1366,8 @@ vram_go_on:
     b slow_in
     addiu AT, AT, %lo(\slow)
     .endm
-    FAST_LB jit_s_lb,  fast_zlb,  fast_plb,  fast_vlb,  jit_c_lb, "lb $3, 0($2)"
-    FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, fast_vlbu, bus_r8,   "lbu $3, 0($2)"
+    FAST_LB jit_s_lb,  fast_zlb,  fast_plb,  fast_vlb,  jit_c_lb, "lb $3, 0($2)", "sll $2, $2, 24; sra $2, $2, 24"
+    FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, fast_vlbu, bus_r8,   "lbu $3, 0($2)", "andi $2, $2, 255"
     .globl jit_s_sb
 jit_s_sb:
     IN
