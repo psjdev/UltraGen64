@@ -1301,7 +1301,8 @@ static void flush_icache(void *a, u32 len) {
 }
 // Code in work RAM that a game writes into while it runs: an instruction whose operand has kept changing is left to
 // the interpreter, a stretch whose instructions have kept changing too.
-static struct { u16 pc, op; } vary[96]; static u32 vary_at[32]; static int nvary;     // (vary_at: a bit for each place that may be in the list)
+#define VARIES 256
+static __attribute__((section(".bss.apart"))) struct { u16 pc, op; } vary[VARIES]; static u32 vary_at[32]; static int nvary;     // (vary_at: a bit for each place that may be in the list)
 static u32 churn_pc[256]; static u8 churn[256];
 static int varies(u32 pc, u16 op) { if (!(vary_at[pc >> 6 & 31] >> (pc >> 1 & 31) & 1)) return 0; for (int k = 0; k < nvary; k++) if (vary[k].pc == (u16)pc && vary[k].op == op) return 1; return 0; }
 static int churned(u32 pc) { int h = pc >> 1 & 255; return churn[h] >= 3 && churn_pc[h] == (pc & ~1); }
@@ -2173,7 +2174,7 @@ void jit_drop(u32 pc) {
             }
             o += i.len;
         }
-        if (same && na && nvary + na <= 96) for (int k = 0; k < na; k++) { u16 op = code16(at[k]); if (!varies(at[k], op)) { vary[nvary].pc = at[k]; vary[nvary++].op = op; vary_at[at[k] >> 6 & 31] |= 1u << (at[k] >> 1 & 31); } }
+        if (same && na && nvary + na <= VARIES) for (int k = 0; k < na; k++) { u16 op = code16(at[k]); if (!varies(at[k], op)) { vary[nvary].pc = at[k]; vary[nvary++].op = op; vary_at[at[k] >> 6 & 31] |= 1u << (at[k] >> 1 & 31); } }
         else {
             int c = pc >> 1 & 255; if (churn_pc[c] != (pc & ~1)) churn_pc[c] = pc & ~1, churn[c] = 0;
             if (churn[c] < 3) churn[c]++;
