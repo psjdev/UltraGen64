@@ -16,7 +16,7 @@ awk -v off="${3:-${HOT_AT:-0x1400}}" '
 # lists that are written and read side by side (PLACE in md.h) get the two halves that are left between those
 function at(p) { print "        . = ALIGN(. - " p ", 0x2000) + " p ";" }     # counted from the start of .bss, which is at 0x1900
 /^    \.bss : \{/ { print "    . = ALIGN(. - 0x1900, 0x2000) + 0x1900;" }
-/\*\(\.bss\)/ { print "        *(.bss.place.first)"; at("0xe00"); print "        *(.bss.place.second.a)"; at("0xe00"); print "        *(.bss.place.second.b)"; at("0xe00"); print "        *(.bss.place.second.c)"; at("0"); print "        *(.bss.place.psg)"; at("0x10b0"); print "        *(.bss.place.z)"; at("0x300"); print "        *(.bss.place.table)"; at("0xd40"); print "        *(.bss.place.jit.a) *(.bss.place.jit.b) *(.bss.place.jit.c)"; at("0x1f00"); print "        *(.bss.place.turn)" }
+/\*\(\.bss\)/ { print "        *(.bss.place.first) *(.bss.place.first.pads)"; at("0xe00"); print "        *(.bss.place.second.a)"; at("0xe00"); print "        *(.bss.place.second.b)"; at("0xe00"); print "        *(.bss.place.second.c)"; at("0"); print "        *(.bss.place.psg)"; at("0x10b0"); print "        *(.bss.place.z)"; at("0x300"); print "        *(.bss.place.table)"; at("0xd40"); print "        *(.bss.place.jit.a) *(.bss.place.jit.b) *(.bss.place.jit.c)"; at("0x1f00"); print "        *(.bss.place.turn)" }
 /^ *__data_end = / { print "    __small = ALIGN(0x2000) + " off ";\n    .crash : { *(.crash.*) *src/crash.o(.text .text.* .rodata .rodata.* .data .data.* .sdata .sdata.* .sbss .sbss.* .bss .bss.*) }\n    . = ALIGN(8);" }
 /^ *\*\(\.(text|rodata|data|sdata|sbss|bss)(\.?\*)?\)$/ { sub(/\(/, "(EXCLUDE_FILE(*src/crash.o) ") }
 { print }

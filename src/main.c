@@ -74,7 +74,7 @@ static void show(int b) {
 // Once all is set up, the picture's interrupt comes straight here (irq.S), and the controllers are read here too, without libdragon's
 // many functions for both. They stay in use for interlaced pictures and GameCube controllers. Reading the controllers: what to ask goes into
 // the PIF's memory once, after that every look at the memory makes it ask them again.
-static u32 pad_ask[16] __attribute__((aligned(16))), pad_got[16] __attribute__((aligned(16))); static u8 pads_plain;
+static u32 pad_ask[16] PLACE(first.pads) __attribute__((aligned(16))), pad_got[16] PLACE(first.pads) __attribute__((aligned(16))); static u8 pads_plain;
 #define MI(r) (((volatile u32 *)0xA4300000)[r])
 #define SI(r) (((volatile u32 *)0xA4800000)[r])
 static void pads_start(void) {
