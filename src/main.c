@@ -251,7 +251,7 @@ int main(void) {
 #ifdef REPORT
     measure();
 #endif
-    jit_first(size, 3 * TICKS_PER_SECOND);
+    jit_first(size, TICKS_PER_SECOND / 2);
     for (int i = 0; i < 4; i++) alen[i] = LINES * MCLK_LINE / 1008 & ~1;
     atop = 4; disable_interrupts(); for (int i = 0; i < 4; i++) sound_done(); enable_interrupts();      // four silent pieces, two for the AI and two in store, so that the first pictures may take longer
     slot = vis; u32 n = 0, log0 = 0, tmax = 0; (void)log0;
