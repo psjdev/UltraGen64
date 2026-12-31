@@ -1,6 +1,5 @@
 ############################################################
-# Draws a noted frame (md.h, frame_t) the way src/render_ref.c does. Four steps:
-#   copy     brings the copy of the video memory up to date, then sets signal 0
+# Draws a noted frame (md.h, frame_t) the way src/render_ref.c does, from the lists that rsp_plan.S has made. Three steps:
 #   strips   unpacks the name table rows that are seen into rows of 8-bit pixels
 #   sprites  draws the sprites, 8 lines at a time, into a layer of their own
 #   lines    puts the layers of each line together
@@ -64,41 +63,6 @@ _start:
     lqv vK3, 0x20, t0
     lqv one, 0x30, t0
     lqv vEVEN, 0x50, t0
-
-# ---- copy ----
-    lw s0, VP_VRAM(zero)
-    lw s1, VP_COPY(zero)
-    lw t1, VP_DIRTY(zero)       # pages 0-31, bit 31 first
-    lw t5, VP_CLEAN(zero)
-    li t3, 0                    # which buffer
-    li t4, 1024-1
-    li s2, 2
-copy_word:
-    li t2, 32
-copy_page:
-    bgez t1, 1f
-    move t6, t5
-    li t6, 1024
-    WAIT_FULL t0
-    mtc0 t3, COP0_DMA_SPADDR
-    mtc0 s0, COP0_DMA_RAMADDR
-    mtc0 t4, COP0_DMA_READ
-    WAIT_FULL t0
-    mtc0 t3, COP0_DMA_SPADDR
-    mtc0 s1, COP0_DMA_RAMADDR
-    mtc0 t4, COP0_DMA_WRITE
-    xori t3, 0x400
-1:  addu s0, t6
-    sll t1, 1
-    addiu t2, -1
-    bnez t2, copy_page
-    addiu s1, 1024
-    addiu s2, -1
-    bnez s2, copy_word
-    lw t1, VP_DIRTY+4(zero)
-    WAIT_IDLE t0
-    li t0, SP_WSTATUS_SET_SIG0
-    mtc0 t0, COP0_SP_STATUS
 
 # ---- strips ----
 #define ntoff   a0

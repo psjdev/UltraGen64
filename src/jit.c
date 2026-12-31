@@ -1741,14 +1741,13 @@ static RARE void vary_in(ins_t *i) {
     if (vary_can(i)) i->vary = 1; else { i->kind = i->kind == K_NORMAL || i->kind == K_STEP ? K_STEP : K_STEPEND; i->uses = i->sets = fALL; i->cyc = i->dyn = 0; }
 }
 
-static block_t *compile(u32 pc) {
-    static ins_t t[65] PLACE(jit.a) __attribute__((aligned(16))); int most = jit_max_insns;
-    again: take_room(); cp = lcp[lane];
-    // an odd address: one that can stop behind any instruction, for when there are too few clocks left for a whole one
-    int single = pc & 1; pc &= ~1; int n = 0; u32 p = pc; int max = single ? 12 : most;
-    in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips);
+static ins_t the_ins[65] PLACE(jit.a) __attribute__((aligned(16))); static u8 live_in[65] PLACE(jit.b), label[65] PLACE(jit.b);        // (label: a branch further up goes there)
+static u32 the_end; static int goes_through; static block_t *there;
+// First what the stretch consists of, and which flags count. How many instructions; 0: something that is there will do (there)
+static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
+    ins_t *t = the_ins; int n = 0; u32 p = pc;
     // (nothing in the stretch over this one goes back, so there is no loop to look for)
-    if (!in_ram && !single && !jit_wary && wait_no(pc) == nwaits) { place_t at; if (middle(pc, &at) && at.of->through && at.of->pc + at.of->len > pc + 24) { block_t *in = small_one(pc, &at); return in; } }
+    if (!in_ram && !single && !jit_wary && wait_no(pc) == nwaits) { place_t at; if (middle(pc, &at) && at.of->through && at.of->pc + at.of->len > pc + 24) { there = small_one(pc, &at); return 0; } }
     int through = 1;
     u32 row = single || in_ram || jit_wary ? 0 : asking_loop(pc);
     while (n < max) {
@@ -1766,11 +1765,10 @@ static block_t *compile(u32 pc) {
             if (tgt == pc) break;
         }
     }
-    if (!in_ram && !single && n >= 4 && wait_no(pc) == nwaits) { block_t *in = enter_middle(pc, t, n); if (in) { return in; } }
+    if (!in_ram && !single && n >= 4 && wait_no(pc) == nwaits) { there = enter_middle(pc, t, n); if (there) return 0; }
     if (hunt && !in_ram && !single) for (int k = 0; k < n; k++) hunt_in(&t[k]);
-    int tail = t[n - 1].kind;
     // flags, from the end backwards
-    int live = fALL; static u8 live_in[65] PLACE(jit.b), label[65] PLACE(jit.b);        // (label: a branch further up goes there)
+    int live = fALL;
     for (int k = n - 1; k >= 0; k--) {
         ins_t *i = &t[k]; label[k] = 0;
         if (i->kind == K_COND) {
@@ -1793,6 +1791,17 @@ static block_t *compile(u32 pc) {
         live = (live & ~i->sets) | (fz ? 0 : i->uses);
         if (fz) { t[k - 1].need = live & t[k - 1].sets; }
     }
+    the_end = p; goes_through = through; return n;
+}
+
+static block_t *compile(u32 pc) {
+    ins_t *t = the_ins; int most = jit_max_insns;
+    again: take_room(); cp = lcp[lane];
+    // an odd address: one that can stop behind any instruction, for when there are too few clocks left for a whole one
+    int single = pc & 1; pc &= ~1;
+    in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips);
+    int n = gather(pc, single, single ? 12 : most); if (!n) return there;
+    u32 p = the_end; int through = goes_through, tail = t[n - 1].kind;
 
     if (!in_ram) w(pc | 1);
     block_t *b = &blocks[nblocks++]; b->pc = pc | single; b->len = p - pc; b->start = cp; b->mark = nmarks; b->more = 0; b->miss = 0; b->src = 0; b->used = !ahead; b->redo = b->idle = b->gone = 0; b->through = through && !single && (n == most || t[n - 1].kind == K_END) && !((t[n - 1].op & 0xff00) == 0x6000 || (t[n - 1].op & 0xfffe) == 0x4ef8);
