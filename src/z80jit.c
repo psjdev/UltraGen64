@@ -431,6 +431,7 @@ static int waits(const zi_t *t, int n) {
 
 // ---- making a stretch ----
 static void flush_icache(void *a, u32 len) { data_cache_hit_writeback(a, len); inst_cache_hit_invalidate(a, len); }
+int z80_has(u32 a) { return a - (u32)base < CODE_BYTES; }
 static void start_again(void) {
     for (int i = 0; i < nblk; i++) z_table[blk[i].lo] = z_new;       // (nothing else is ever in there)
     typedef u64 __attribute__((may_alias)) two; for (two *m = (two *)z_mem.mark, *e = m + 0x400; m < e; m += 2) { CLAIM(m); m[0] = m[1] = 0; }
@@ -444,9 +445,12 @@ void z80_flush(void) {
 }
 // Once a picture, if there's time left in it. What the sound program needed only to get started lies in front of what it plays
 // with, which then lies anywhere in the instruction cache. When nothing new has come up for a second, all is made again: only
-// what's in use comes back, side by side in the places that are kept for it.
+// what's in use comes back, side by side in the places that are kept for it. (z80_met: looks at the processor found pieces of it that
+// push each other out of the cache, see in_the_way() in jit.c. Then at once, but each time only after twice as long.)
+int z80_met;
 void z80_tidy(void) {
-    static u32 seen, calm, in_use = 1; u32 used = (cp - base) * 4;
+    static u32 seen, calm, in_use = 1, last, pause = 60; u32 used = (cp - base) * 4; last++;
+    if (z80_met && used > 0x4000 - ((u32)base & 0x3fff) && last >= pause) { start_again(); z80_met = in_use = calm = last = 0; if (pause < 4000) pause *= 2; return; }
     if (seen != z_blocks) { seen = z_blocks; calm = 0; return; }
     if (++calm < 60) return;
     if (!in_use) in_use = used;                         // (as much as came back)

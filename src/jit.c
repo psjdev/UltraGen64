@@ -2063,10 +2063,12 @@ struct late lates[64];
 // How many of the looks found the processor in code that shares its place in the instruction cache with other code that is busy
 // too, one of them translated: those push each other out all the time. Where code lies is chance, and such a pair can cost a fifth
 // of a picture in any game, however light.
+extern int z80_met __attribute__((weak)), z80_has(u32 a) __attribute__((weak));
 static int in_the_way(int all) {
-    static u32 most[512]; static s16 left[512]; int n = 0; memset(left, 0, sizeof left);
+    static u32 most[512]; static s16 left[512]; int n = 0, z = 0; memset(left, 0, sizeof left);
     for (int i = 0; i < all; i++) { u32 a = samples[i] >> 5; int p = a & 511; if (!left[p]) most[p] = a, left[p] = 1; else left[p] += most[p] == a ? 1 : -1; }
-    for (int i = 0; i < all; i++) { u32 a = samples[i], b = most[a >> 5 & 511] << 5; n += a >> 5 != b >> 5 && (a - jit_code_lo < jit_code_hi - jit_code_lo || b - jit_code_lo < jit_code_hi - jit_code_lo); }
+    for (int i = 0; i < all; i++) { u32 a = samples[i], b = most[a >> 5 & 511] << 5; if (a >> 5 == b >> 5) continue; if (a - jit_code_lo < jit_code_hi - jit_code_lo || b - jit_code_lo < jit_code_hi - jit_code_lo) n++; else if (&z80_met && z80_has(a) && z80_has(b)) z++; }
+    if (z * 100 > all) z80_met = 1;      // (the Z80's)
     return n;
 }
 // 16 KB for it that begin where the instruction cache does, in the newest part that has them (thunks go to lane 1 then)
