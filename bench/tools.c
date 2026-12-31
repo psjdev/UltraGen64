@@ -23,7 +23,7 @@ static void listen(void) { u16 b = mail.beat; n64 = mail.version && b != beat_ ?
 static u16 n64_lost(void) { return mail.repeated + mail.left + mail.gaps; }
 
 KEEP static u8 tool, can, again, tuned; KEEP static u16 stopped, loop_, cur, verdict_; KEEP static const char *doing;
-static const char *const kinds[] = { "PASS", "LATE", "RESULT", "TIME", "REPEATED", "LEFT OUT", "SOUND GAP", "CHECK", "STOPPED", "50HZ" };
+static const char *const kinds[] = { "PASS", "LATE", "RESULT", "TIME", "DROPPED", "SKIPPED", "AUDIO GAP", "CHECK", "STOPPED", "50HZ" };
 enum { PASS, LATE, RESULT, TIME, REPEATED, LEFT_OUT, GAP, CHECK, HALTED, FIFTY };
 static struct { u16 rounds, minutes, errors, round, test, kind, value; } run_ KEEP;
 
@@ -40,7 +40,7 @@ void hud(void) {      // the third row of the window
     if (tool == 4) {
         win(1, "ROUND"); win_(7, run_.rounds, 4); win(12, "ERR"); win_(16, run_.errors, 4);
         if (run_.kind) { win(21, "R"); win_(22, run_.round, 4); win_(27, run_.test, 2); win(30, kinds[run_.kind]); }
-    } else if (stopped) { win(1, "PICTURE"); win_(9, t_tick_, 3); win(14, doing ? n64 ? "A:STEP           B:MENU" : "B:STEP           A:MENU" : n64 ? "A:STEP  R:AGAIN  B:MENU" : "B:STEP  C:AGAIN  A:MENU"); }
+    } else if (stopped) { win(1, "FRAME"); win_(7, t_tick_, 3); win(14, doing ? n64 ? "A:STEP           B:MENU" : "B:STEP           A:MENU" : n64 ? "A:STEP  R:AGAIN  B:MENU" : "B:STEP  C:AGAIN  A:MENU"); }
     else if (doing) win(1, doing);
     else { win(1, "LOOP"); win_(6, loop_, 3); if (loop_ > 1) { win(11, "MAX AT"); win_(18, maxat, 3); win(24, kinds[verdict_]); } }
 }
@@ -136,7 +136,7 @@ static void picker(int n) {
     for (loop_ = 1;; loop_ = loop_ == 999 ? 2 : loop_ + 1) { one(n); verdict_ = verdict(n); if (loop_ == 1) mail.reset++; }      // (UltraGen64 translates the tools only now, so its first loop is slower)
 }
 static void table(const char *title, int kind) {
-    page(title, kind); put(1, 3, "TEST              AVG MAX LOST SCORE", WHITE);
+    page(title, kind); put(1, 3, "TEST              AVG MAX DROP SCORE", WHITE);
     for (int i = 0; i < PARTS; i++) {
         res_t *r = result(i); int y = 4 + i; u16 v = verdict(i); number(1, y, i + 1, 2, WHITE); put(4, y, names[i], WHITE);
         number(19, y, r->avg, 3, WHITE); number(23, y, r->max, 3, WHITE); number(28, y, r->lost, 3, WHITE); put(32, y, kinds[v], v == FIFTY ? WHITE : v ? RED : GREEN);
@@ -220,8 +220,8 @@ static void sliders(void) {
     CTRLL = VW(0x3f0 * 32); for (int i = 0; i < 8; i++) DATAL = 0x11111111; for (int y = 3; y < 28; y++) if (y < 16 ? !(y & 1) : y != 16 && y != 20 && y != 22 && y != 27) { CTRLL = VW(PB + y * 128); for (int x = 0; x < 64; x++) DATA = PRIO | P3 | 0x3f0; }      // plain ground behind the words, in front of the sprites
     static struct { s16 x, y, dx, dy; } o[80]; for (int i = 0; i < 80; i++) { o[i].x = modu(rnd(), 288) << 4; o[i].y = (modu(rnd(), 170) + 16) << 4; u16 r = rnd(); o[i].dx = r & 1 ? 16 : -16; o[i].dy = r & 2 ? 16 : -16; }
     for (int k = 0; k < 2; k++) for (int y = 0; y < 232; y++) { rast[k][y * 2] = skies[NIGHT * 261 + y]; rast[k][y * 2 + 1] = 0; }
-    put(1, 17, "UP DOWN: WHICH  LEFT RIGHT: HOW MUCH", WHITE); put(1, 18, n64 ? "R: UP BY ITSELF UNTIL PICTURES ARE LOST" : "C: UP BY ITSELF UNTIL PICTURES ARE LOST", WHITE); put(1, 19, n64 ? "A: ALL DOWN TO 0   B: MENU" : "B: ALL DOWN TO 0   A: MENU", WHITE);
-    static const char *const chip[4] = { "68000", "N64 PROCESSOR", "N64 RSP", "N64 GRAPHICS" }, *const count[4] = { "LATE", "LOST", "GAPS", "" };
+    put(1, 17, "UP DOWN: WHICH  LEFT RIGHT: HOW MUCH", WHITE); put(1, 18, n64 ? "R: RAISE UNTIL FRAMES DROP" : "C: RAISE UNTIL FRAMES DROP", WHITE); put(1, 19, n64 ? "A: ALL DOWN TO 0   B: MENU" : "B: ALL DOWN TO 0   A: MENU", WHITE);
+    static const char *const chip[4] = { "68000", "N64 PROCESSOR", "N64 RSP", "N64 GRAPHICS" }, *const count[4] = { "LATE", "DROP", "GAPS", "" };
     for (int i = 0; i < (n64 ? 4 : 1); i++) { put(1, 23 + i, chip[i], WHITE); put(19, 23 + i, "%  MOST", WHITE); put(30, 23 + i, "%", WHITE); put(33, 23 + i, count[i], WHITE); }
     if (!n64) put(1, 24, "THE N64'S SHARE: PLAY IT WITH DEBUG.Z64", WHITE);
     for (int i = 0; i < 6; i++) bar(i, i == at);
@@ -244,7 +244,7 @@ static void sliders(void) {
         if (up && !fresh && ++clock == 60) {       // a second without a loss: one more
             clock = 0; u16 lost = over, far = n64 ? n64_lost() : 0;
             if (lost || far) { put(1, 21, "THE LIMIT IS", GREEN); d = -1; up = 0; put(20, 21, lost ? "THE 68000 IS LATE" : "THE N64 IS LATE  ", RED); }
-            else if (val[at] >= load_[at].top) { up = 0; put(1, 21, "NO LIMIT: NOTHING WAS LOST AT ", GREEN); number(31, 21, val[at], 4, GREEN); fresh = 3; }
+            else if (val[at] >= load_[at].top) { up = 0; put(1, 21, "NO LIMIT: NO FRAME DROPPED AT ", GREEN); number(31, 21, val[at], 4, GREEN); fresh = 3; }
             else d = 1;
             if (d < 0) number(14, 21, val[at] ? val[at] - load_[at].step : 0, 4, GREEN);
         }
@@ -273,7 +273,7 @@ static void sounds(void) {
         s16 u = t == 59 ? 0 : t + 1; spr_(148 + (u < 30 ? u : u - 60) * 4, 72, 15, P2 | (T_SPR + S_BALL));
         if (new) {
             put(24, 4, from[src], GREEN); fm_tone(0, 1083, 4, src == 0 || src == 5 ? 20 : src == 1 || src == 2 ? 20 : 127, src == 1 ? 0x80 : src == 2 ? 0x40 : 0xc0); fm_go(); psg(1, 254, src == 3 || src == 5 ? 6 : 15); sine_(src == 4 || src == 5);
-            u16 a = shift < 0 ? -shift : shift; put(10, 20, shift < 0 ? "-" : shift ? "+" : " ", GREEN); number(11, 20, a, 2, GREEN); put(14, 20, "PICTURES,", WHITE); number(24, 20, divu(mulu(a, 1000), CTRL & 1 ? 50 : 60), 3, GREEN); put(28, 20, "MS", WHITE); new = 0;
+            u16 a = shift < 0 ? -shift : shift; put(10, 20, shift < 0 ? "-" : shift ? "+" : " ", GREEN); number(11, 20, a, 2, GREEN); put(14, 20, "FRAMES,", WHITE); number(22, 20, divu(mulu(a, 1000), CTRL & 1 ? 50 : 60), 3, GREEN); put(26, 20, "MS", WHITE); new = 0;
         }
         u16 hit = press(); if (++t == 60) t = 0;
         if (hit & A_) { hush(); return; }
@@ -321,7 +321,7 @@ static void item(int i, int on) {
 }
 static int menu(void) {
     tune(); page("TOOLS", 5); for (int i = 0; i < TOOLN + PARTS; i++) item(i, i == cur);
-    put(1, 22, "START: GO    IN A TEST: START STOPS IT,", WHITE); put(1, 23, n64 ? "A ONE PICTURE, R AGAIN, B BACK TO HERE" : "B ONE PICTURE, C AGAIN, A BACK TO HERE", WHITE); keep(0); if (run_.rounds) { put(1, 25, "THE LAST LONG RUN:", WHITE); first(26); }
+    put(1, 22, "START: GO    IN A TEST: START STOPS IT,", WHITE); put(1, 23, n64 ? "A ONE FRAME, R AGAIN, B BACK TO HERE" : "B ONE FRAME, C AGAIN, A BACK TO HERE", WHITE); keep(0); if (run_.rounds) { put(1, 25, "THE LAST LONG RUN:", WHITE); first(26); }
     for (u16 f = 0;; f++) {
         hero_(100, 124, WAVE + modu(f >> 3, 6), 0); u16 hit = press(), old = cur; static u16 held; held = pad & 15 ? held + 1 : 0; if (held > 20 && !(held & 3)) hit |= pad & 3;
         if (hit & (START | A_ | B_ | C_)) return cur;
@@ -351,7 +351,7 @@ void crashed(u32 no, u16 *sp) {
     fill(PA, 0x1000, 0); fill(PB, 0x1000, 0); fill(HS, 0x400, 0); fill(SAT, 0x280, 0); busy(); CTRL = 0x8f02; CTRLL = 0x40000010; for (int i = 0; i < 20; i++) DATAL = 0; load(font, T_FONT, 96);
     CTRLL = 0xc0000000; for (int i = 0; i < 64; i++) DATA = (i & 15) == 0 ? 0x006 : (i & 15) == 1 ? 0 : 0xeee;
     put(2, 3, "THE 68000 STOPPED", P0); put(2, 5, no < 12 ? what[no] : no >= 32 ? "TRAP" : "INTERRUPT", P0); put(30, 5, "NO", P0); number(33, 5, no, 2, P0);
-    if (p < PARTS) { put(2, 7, "TEST", P0); number(7, 7, p + 1, 2, P0); put(10, 7, names[p], P0); } put(27, 7, "PICTURE", P0); number(35, 7, f, 3, P0); if (inside && was < 6) put(2, 8, where[was], P0);
+    if (p < PARTS) { put(2, 7, "TEST", P0); number(7, 7, p + 1, 2, P0); put(10, 7, names[p], P0); } put(29, 7, "FRAME", P0); number(35, 7, f, 3, P0); if (inside && was < 6) put(2, 8, where[was], P0);
     u16 *q = long_ ? sp + 4 : sp; put(2, 10, "PC", P0); put(5, 10, hex((u32)q[1] << 16 | q[2], 8), P0); put(15, 10, "SR", P0); put(18, 10, hex(q[0], 4), P0); if (long_) { put(24, 10, "AT", P0); put(27, 10, hex((u32)sp[1] << 16 | sp[2], 8), P0); }
     for (int i = 0; i < 8; i++) { put(2, 12 + i, "D", P0); number(3, 12 + i, i, 1, P0); put(5, 12 + i, hex(regs[i], 8), P0); put(17, 12 + i, "A", P0); number(18, 12 + i, i, 1, P0); put(20, 12 + i, hex(regs[8 + i], 8), P0); put(32, 12 + i, hex(st[i], 4), P0); }
     put(2, 22, "ROM", P0); put(6, 22, hex(*(volatile u16 *)0x18e, 4), P0); put(12, 22, "A PHOTO OF THIS HELPS", P0);

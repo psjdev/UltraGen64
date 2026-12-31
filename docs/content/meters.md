@@ -89,4 +89,4 @@ The line for the debug output takes another 4% of one picture, at the end of a p
 
 Do not compare single parts of `debug.z64` and `ultragen64.z64` closer than some 7%. Which translated code is moved together, and when, depends on where a clock happened to catch the processor, so it comes out differently in the two, sometimes for the better.
 
-The tests of the game's own speed on the screen (`LINE` and `LOST` in GENBENCH60) say how a Genesis would do. They know nothing of the N64.
+The tests of the game's own speed on the screen (`LINE` and `DROP` in GENBENCH60) say how a Genesis would do. They know nothing of the N64.
