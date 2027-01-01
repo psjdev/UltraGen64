@@ -50,6 +50,8 @@ int main(void) {
         extern int jit_share; extern u32 *jit_sample_at, jit_code_lo, jit_code_hi; static u32 *so_far; jit_share = 1000;
         // (neither must throwing translated code away a part at a time; where the processor was before that says nothing then)
         void jit_turn(void); if (i % 7 == 6) jit_turn(), so_far = 0;
+        // (each stretch keeps the word with its address in front of it (HEAD in jit.c), also when the one before was cleared)
+        if (i % 7 == 6) for (u32 *q = (u32 *)jit_code_lo + 1; q < (u32 *)jit_code_hi; q++) assertf(*q >> 16 != 0x07ca || q[-1], "a stretch without its address at %p", q);
         // (sometimes as if the newest parts were full: then it goes into an older one, which is cleared soon)
         extern int jit_pack_skip; if (i % 7 == 5) { jit_pack_skip = i / 7 % 4; jit_look_around(37); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
         jit_look_around(37); u32 *first = jit_sample_at; if (so_far) jit_sample_at = so_far;
