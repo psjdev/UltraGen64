@@ -28,6 +28,9 @@ static inline u32 seen_word(void) { u32 *at = (u32 *)jit_x[8]; return at[-1] >> 
 extern u8 *jit_ram; extern const u8 *jit_rom;
 void jit_run(s32 cycles);          // cpu68k.cycles counts down from here
 extern int jit_max_insns;          // block length limit (tests set 1)
+#define WARM 14                 // visits before a stretch is recompiled,
+#define WARM_LATE 150           // and when much has been made in this frame already
+extern int jit_warm, jit_made;  // (main.c sets them back for each frame)
 extern u32 jit_blocks, jit_flushes, jit_faults, jit_steps;
 extern int jit_step_ops[16];
 u32 jit_code_used(void);

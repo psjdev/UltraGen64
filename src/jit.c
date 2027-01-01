@@ -1485,7 +1485,7 @@ int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop 
 #define INSIDES 1024
 static struct inside { u32 pc, *to; } *insides;
 #define warmth jit_warmth
-u8 warmth[0x4000]; int jit_warm = 14;     // see get()
+u8 warmth[0x4000]; int jit_warm = WARM, jit_made;      // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush &= BAD; changed = 0; ways_gone();
@@ -1824,6 +1824,7 @@ static block_t *compile(u32 pc) {
     int single = pc & 1; pc &= ~1;
     in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips);
     int n = gather(pc, single, single ? 12 : most); if (!n) return there;
+    if (!ahead && jit_warm == WARM && (jit_made += n) >= 40) jit_warm = WARM_LATE;
     u32 p = the_end; int through = goes_through, tail = t[n - 1].kind;
 
     if (!in_ram) w(pc | 1);
@@ -1960,7 +1961,8 @@ static block_t *compile(u32 pc) {
 
 #undef compile
 // Making a block costs as much as interpreting its instructions a hundred times, and a scene's start is full of code
-// that runs once. So the interpreter takes a stretch the first few times.
+// that runs once. So the interpreter takes a stretch the first few times. Once 40 instructions have been made in a frame, only what runs
+// far more often is made in the rest of it (jit_warm): a frame that is late costs more than a slower loop, and the next frame makes the others.
 
 // A slice of time can end behind any instruction, and the next one goes on there. Three of four stretches made while
 // games ran were for such places in the middle of one that is there already: those have to come up more often first.
@@ -2085,7 +2087,7 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
             if (ends) { if (JIT_ENT(pc).pc == pc || !cold(pc)) return; row = jit_max_insns; from = pc; continue; }
         }
         u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
-        if (!c) { u8 *n = warm_at(pc); if (*n < jit_warm) *n += jit_warm_step; else *warm_at(from) = 255; }
+        if (!c) { u8 *n = warm_at(pc); if (*n < jit_warm) *n += jit_warm == WARM ? jit_warm_step : 20; else *warm_at(from) = 255; }
         u32 to = cpu68k.pc; if (jit_want_flush) return;
         if (!--row || to - pc > 10 || op >> 12 == 6 || (to ^ pc) >> 7) { if (JIT_ENT(to).pc == to || !cold(to)) return; from = to; if (!row) row = jit_max_insns; }
         pc = to;
