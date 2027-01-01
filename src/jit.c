@@ -1511,7 +1511,9 @@ static void added(block_t *b) {
     at_place[b->pc >> 6 & 8191].start |= 1u << (b->pc >> 1 & 31); if (b->len) { at_place[b->pc >> 6 & 8191].row |= 1u << (b->pc >> 1 & 31); u8 *l = &reach[b->pc >> 1 & 16383]; int n = b->len >> 1; if (n > 255) n = 255; if (n > *l) *l = n; }
     u16 *f = &first_in[kb_slot((u32)b->start)]; if (!*f) *f = b - blocks + 1; parts[here].last[lane] = b; lcp[lane] = cp; blocks[nblocks].mark = nmarks; }
 // for: the code that goes there, which must not push it out of the instruction cache
+static void back_to(int p);
 static u32 *new_thunk(const u32 *from) {
+    int was = here, p = PART_OF(from); if (p < nparts && p >= 0 && is_newer(p, was)) { back_to(p); u32 *n = new_thunk(from); back_to(was); return n; }      // (never in an older part, which is cleared sooner)
     u32 t = (u32)thunk_lo;
     if (from >= pack_from && from < pack_end && pack_thunks < pack_end + 256) { t = (u32)pack_thunks; pack_thunks += 16; return (u32 *)t; }
     // They come closer to the code while more of that goes to lane 1: then they go there too, a KB at a time. (Nothing may
@@ -2137,13 +2139,15 @@ void *jit_resume(u32 pc) { struct stop *q = resume(pc); return q ? stop_again(q)
 // a RAM block whose source changed
 static u32 stale_code[8];
 void *jit_leave_stale_entry(void) { return stale_code; }
-static void go(u32 *from, void *to) { from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
+// (Where that lies in an older part, as after jit_pack(), what stands here has to change when that is cleared.)
+static void go(u32 *from, void *to) { note_link((u32 *)((u32)from | 2), to); from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
+static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; li(AT, pc); jmp(jit_jump); nop(); cp = save; flush_icache(at, 16); }
 // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
 // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
 static void ask_again(block_t *q) {
     block_t **p = &hash[q->pc >> 1 & (HASH - 1)]; while (*p && *p != q) p = &(*p)->next; if (*p) *p = q->next;
     JIT_ENT(q->pc).pc = 1; q->more = 0;
-    u32 *save = cp; cp = q->start; li(AT, q->pc); jmp(jit_jump); nop(); cp = save; flush_icache(q->start, 16);
+    ask_at(q->start, q->pc);
 }
 // b: the part it lies in may be cleared while another block is made
 #define AGE(b) parts[PART_OF((b)->start)].age
@@ -2498,8 +2502,9 @@ static void clear_part(int p) {
     no_stop(); clear_some(p, 1 << 20); clearing = -1;
     for (struct links *l = a->links, *nx; l; l = nx) {
         for (int k = 0; k < l->n; k++) {
-            u32 *at = (u32 *)(l->at[k] & ~3); if (l->at[k] & 2) {       // (in front of a head)
-                if (!((l->at[k] ^ parts[PART_OF(at)].age) & 1) && *at >> 31 && !(*at & 1) && IN_PART(*at, p)) *at = block_at(at + 1)->pc | 1;
+            u32 *at = (u32 *)(l->at[k] & ~3); if (l->at[k] & 2) {       // (in front of a head, or a head that something took the place of)
+                if (!((l->at[k] ^ parts[PART_OF(at)].age) & 1) && *at >> 26 == 2 && IN_PART(target_of(*at), p)) ask_at(at, block_at(at)->pc), n++;
+                else if (!((l->at[k] ^ parts[PART_OF(at)].age) & 1) && *at >> 31 && !(*at & 1) && IN_PART(*at, p)) *at = block_at(at + 1)->pc | 1;
                 continue;
             }
             if ((l->at[k] ^ parts[PART_OF(at)].age) & 1 || *at >> 26 != 2 || !IN_PART(target_of(*at), p)) continue;
