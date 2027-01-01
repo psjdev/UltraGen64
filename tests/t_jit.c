@@ -127,13 +127,14 @@ ok: (void)bytep; *pp = p; return 1;
 }
 
 static u32 behind;              // behind the last instruction
+u8 md_look;                     // (jit_wait_sample() sets it, for md.c)
 static int brief;               // so many clocks, not a random number of them
-static int fails, flags, odds;  // flags: address registers start with something in the upper byte. odds: A0 is odd
+static int fails, flags, odds;  // flags: address registers start with something in the upper byte (1: code for it, 2: the interpreter as long as they do). odds: A0 is odd
 static void one(u32 pc, int n, int endpc) {
     static m68k_t st, a, b; memset(&st, 0, sizeof st);
     for (int i = 0; i < 8; i++) st.r[i] = i < 4 ? (rnd() & 3 ? rnd() : (rnd() & 1 ? 0 : 0x7fff7f80 + (rnd() & 0xff))) : (u32)(s32)((s16)rnd() >> 5 & ~1);
     for (int i = 0; i < 8; i++) st.r[8 + i] = i == 4 ? 0x40000 + (rnd() & 0x3fffe) : i == 5 ? 0xc02000 + (rnd() & 0x1ffe) : (rnd() & 1 ? 0xffff0000 : 0x00ff0000) + 0x4000 + (rnd() & 0x7ffe);
-    jit_wary = flags; if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
+    jit_wary = flags == 1; jit_want_flush = flags == 2 ? 4 : 0; jit_wait_sample(); if (flags) for (int i = 0; i < 7; i++) if (!(rnd() & 3)) st.r[8 + i] = (st.r[8 + i] & 0xffffff) | rnd() << 24;      // flags in the upper byte
     st.r[8] |= odds;
     cpu68k = st; cpu68k.super = 1; cpu68k.imask = 7; m68k_set_ccr(rnd() & 31); cpu68k.pc = pc; cpu68k.cycles = -1; cpu68k.othersp = 0x00ff8000; st = cpu68k;
     nj = 0; logging = 1; int cy = 0, few = brief ? brief : rnd() & 3 ? 1 << 30 : 1 + (rnd() & 63); u32 at = pc;
@@ -174,7 +175,7 @@ int main(void) {
     for (int w = 2; w < 8; w++) jit_window(w, rom + (w & 1) * 0x80000);     // as peek() has it
     int total = 0, packs = 0;
     for (int round = 0; round < 12 && fails < 12; round++) {
-        jit_flush(); jit_want_lane = round >> 1 & 1; flags = round >= 8; jit_odd = round & 1 ? 200 : 0;
+        jit_flush(); jit_want_lane = round >> 1 & 1; flags = round < 8 ? 0 : 1 + (round >> 1 & 1); jit_odd = round & 1 ? 200 : 0;
         for (int i = 0; i < ROMSZ; i += 4) *(u32 *)(rom + i) = 0x4e724e72;
         u16 *p = (u16 *)(rom + 0x400), *lim = (u16 *)(rom + 0x3f000);
         while (p < lim && fails < 12) {

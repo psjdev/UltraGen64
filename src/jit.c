@@ -368,7 +368,7 @@ static int loads2(const ins_t *i) {          // the ones that may come out of it
     if ((op & 0xf1c0) == 0x2040 && (jit_wary || m != 1) && ((op & 0x3f) != 0x3c || x == 0x80)) l = x;
     else if ((r == 9 || r == 13) && (op & 0x1c0) == 0x1c0 && ((op & 0x3f) != 0x3c || x == 0x80)) l = x;
     else if ((op & 0xf1c0) == 0x41c0 && (m == 6 || (op & 0x3f) == 0x3b || (jit_wary && (m == 2 || m == 5) && n != 7))) l = x;
-    else if ((op & 0xffc0) == 0x4cc0) { u32 list = code16(i->pc + 2); l = list >> 8; if (!jit_wary && __builtin_popcount(list) > 4) l &= 0x80; }    // (a longer list is mostly data being copied)
+    else if ((op & 0xffc0) == 0x4cc0) { u32 list = code16(i->pc + 2); l = list >> 8; if (!jit_wary && __builtin_popcount(list) > 4 && op != 0x4cdf) l &= 0x80; }    // (a longer list is mostly data being copied, but for what comes back from the stack)
     else if ((op & 0xf1f8) == 0xc148) l = x | 1 << n; else if ((op & 0xf1f8) == 0xc188) l = 1 << n;
     else if ((op & 0xfff8) == 0x4e58) l = 1 << n | (jit_wary ? 0x80 : 0);
     return l;
@@ -684,9 +684,14 @@ u16 jit_ops[65536]; void jit_print_ops(void) { for (int k = 0; k < 14; k++) { in
 #endif
 void jit_div0_c(void) { cpu68k.fc = cpu68k.fv = cpu68k.fn = 0; cpu68k.fz = 1; cpu68k.cycles -= 38; m68k_exception(5, cpu68k.pc); }
 static void go_wary(void) { jit_wary = jit_want_flush = 1; memset(tagged, 0, sizeof tagged); ntagged = 0; }
+// The first of them go to the interpreter, for as long as an address register holds one (run_bad()): many games have one in a few hundred
+// instructions only. Everything is made again when that takes more than a 16th of the time, with one frame to begin with.
+static int bad_left = 128000;
+#define BAD 4       // in jit_want_flush: an address register holds what recompiled code must not see
+static int is_bad(void) { u32 *r = cpu68k.r, b = 0; for (int q = 8; q < 15; q++) b |= r[q] >> 30 == 2; return b; }
 static void look_c(int l) {
     if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff;
-    if (l) for (int q = 0; q < 7; q++) if (l >> q & 1 && cpu68k.r[8 + q] >> 30 == 2) go_wary();
+    if (l) for (int q = 0; q < 7; q++) if (l >> q & 1 && cpu68k.r[8 + q] >> 30 == 2 && !jit_wary) jit_want_flush |= BAD;
 }
 void jit_interp_c(void) {
     u32 op = code16(cpu68k.pc); jit_steps++; jit_step_ops[op >> 12]++;
@@ -2612,6 +2617,7 @@ static int look_rest, look_fails;
 void jit_wait_soon(void) { if (look_rest > 12) look_rest = 12; }        // (pictures are full: time to know is short)
 #define KNOWN(pc) wait_known[(pc) >> 1 & 1023]
 void jit_wait_sample(void) {
+    if (bad_left < 128000) bad_left += 8000;
     u32 pc = cpu68k.pc; md_look = 0;
     if (look_rest) look_rest--; else if (nwaits < WAITS && KNOWN(pc) != (u8)(pc >> 11 | 1)) md_look = 1;
 }
@@ -2635,7 +2641,7 @@ static void bad_top(u32 *site) {
     look(pc, &i); while (m + 1 < last && at + (marks[-(m + 1)] & 255) <= to) m++, at += marks[-m] & 255, cb += marks[-m] >> 7 & 0xfe, pc += i.len, look(pc, &i);
     if (!end && marks[-m] >> 15 & 1) cpu68k.fc = cpu68k.fv = 0;      // a logic instruction before leaves them out
     if (end) pc += i.len, cb += i.cyc;
-    if (!jit_wary && cpu68k.r[*site >> 21 & 31] >> 30 == 2) go_wary();
+    if (!jit_wary && cpu68k.r[*site >> 21 & 31] >> 30 == 2) jit_want_flush |= BAD;
     else if (!is_tagged(pc)) {
         if (ntagged > 700) memset(tagged, 0, sizeof tagged), ntagged = 0, jit_want_flush = 1;
         u32 h = pc >> 1 & 1023; while (tagged[h]) h = (h + 1) & 1023; tagged[h] = pc; ntagged++;
@@ -2780,10 +2786,25 @@ void jit_init(u32 bytes) {
     enable_interrupts();
 }
 
+static __attribute__((noinline, section(".text.asks"))) void run_bad(void) {
+    while (look_c(0), is_bad()) {
+        if (cpu68k.cycles <= 0) return;
+        if (bad_left < 0) { go_wary(); return; }
+        if (cpu68k.irq && m68k_take_irq()) cpu68k.cycles -= 56;
+        if (cpu68k.stopped) { cpu68k.cycles = 0; return; }
+        int was = cpu68k.cycles; u32 pc = cpu68k.pc, p = pc & 0xffffff; const u8 *at = p >= 0xe00000 ? ram + (p & 0xffff) : p < 0x400000 && win[p >> 19] ? win[p >> 19] + (p & 0x7ffff) : 0;
+        if (!at || pc & 1 || spy || hidden >= 0 || (p & 0xffff) >= 0xff80 || !cold_run(&cpu68k, (const u16 *)at, pc)) { if (cpu68k.cycles <= 0) return; cpu68k.cycles -= step68k(); }
+        bad_left -= was - cpu68k.cycles; if (jit_want_flush & 3) return;
+    }
+    jit_want_flush &= ~BAD;
+}
 void jit_run(s32 cycles) { cpu68k.cycles = cycles; jit_go(); }
 void jit_go(void) {
     while (cpu68k.cycles > 0) {
-        if (jit_want_flush) { if (jit_want_flush & 1) jit_flush(); else jit_want_flush = 0, jit_forget(changed); }
+        if (jit_want_flush) {
+            int want = jit_want_flush; if (want & 1) jit_flush(); else if (jit_want_flush = 0, want & 2) jit_forget(changed);
+            if (want & BAD && !jit_wary) { jit_want_flush |= BAD; run_bad(); continue; }
+        }
         if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff;
         if (cpu68k.irq && m68k_take_irq()) cpu68k.cycles -= 56;
         if (cpu68k.stopped) { cpu68k.cycles = 0; return; }
