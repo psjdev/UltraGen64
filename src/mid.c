@@ -127,23 +127,23 @@ static inline void cell_seen(u32 c, int l, int to) {
     if (l < t) { int e = to < t ? to : t; if (e > p->last) p->last = e; int n = p->above + e - l; p->above = n > 255 ? 255 : n; l = e; }
     if (l < to) { if (l < p->first) p->first = l; int n = p->below + to - l; p->below = n > 255 ? 255 : n; }
 }
+static inline u64 names(const u8 *p) { u64 v = *(const u64 *)p; return __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? __builtin_bswap64(v) : v; }       // four names of a map
 // Bit 0: does one of four names stand for a cell in these KBs?
-static inline u64 kbs(u64 v, u64 all) { if (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) v = __builtin_bswap64(v); return all >> (~(u32)v >> 5 & 63) | all >> (~(u32)(v >> 16) >> 5 & 63) | all >> (~(u32)(v >> 32) >> 5 & 63) | all >> (~(u32)(v >> 48) >> 5 & 63); }
+static inline u64 kbs(u64 v, u64 all) { return all >> (~(u32)v >> 5 & 63) | all >> (~(u32)(v >> 16) >> 5 & 63) | all >> (~(u32)(v >> 32) >> 5 & 63) | all >> (~(u32)(v >> 48) >> 5 & 63); }
 // The line at which most of them are right if the picture is cut there. *show: without the KBs that need no cut.
 ASKS static int best_cut(const frame_t *f, const seen_t *seen, int n, u64 *show) {
     int H = f->height; const u64 all = *show; cell_lines(H, all);
-    #define SHOWN(c) (*show >> (63 - ((c) >> 5)) & 1)
+    #define SHOWN(c) ((long long)(all << ((c) >> 5)) < 0)
     for (int i = 0; i < n; i++) {
         const seen_t *s = &seen[i]; int to = s->mask & SEEN_WIN ? s->line + 8 : i + 1 < n && s[1].line > s->line && !(s[1].mask & SEEN_WIN) ? s[1].line : H, mask = s->mask & 127;
         const u8 *o = *show & BIT(s->nt >> 10) ? old_of(s->nt >> 10) : 0; int was = -1, l = s->line, t = 0;       // o: up to its change the old map
         for (int c = 0, e; c < s->count; c = e) {              // by fours: most name nothing that changed
             int at = (s->first + c) & mask; u32 a = (s->nt + at * 2) & 0xffff; e = c + 4 - (at & 3); if (e > s->count) e = s->count;
             if (o) { if ((int)(a >> 5) != was) { was = a >> 5; cell_seen(was, l, to); t = cells[was].at; if (t > to) t = to; } }
-            u64 any = kbs(*(const u64 *)(vram + (a & ~7u)), all); if (l < t) any |= kbs(*(const u64 *)(o + (a & 1016)), all);
-            if (any & 1) for (; c < e; c++, a += 2) {
-                u32 g; if (l < t) { const u8 *q = o + (a & 1023); g = (q[0] << 8 | q[1]) & 0x7ff; if (SHOWN(g)) cell_seen(g, l, t); }
-                g = VR16(a) & 0x7ff; if (SHOWN(g)) cell_seen(g, l < t ? t : l, to);
-            }
+            int from = l;
+            if (l < t) { u64 v = names(o + (a & 1016)); if (kbs(v, all) & 1) { v <<= (at & 3) * 16; for (int k = c; k < e; k++, v <<= 16) { u32 g = (u32)(v >> 48) & 0x7ff; if (SHOWN(g)) cell_seen(g, l, t); } } from = t; }
+            if (from >= to) continue;
+            u64 v = names(vram + (a & ~7u)); if (kbs(v, all) & 1) { v <<= (at & 3) * 16; for (int k = c; k < e; k++, v <<= 16) { u32 g = (u32)(v >> 48) & 0x7ff; if (SHOWN(g)) cell_seen(g, from, to); } }
         }
     }
     for (int i = 0; i < f->nspr; i++) {
@@ -154,7 +154,7 @@ ASKS static int best_cut(const frame_t *f, const seen_t *seen, int n, u64 *show)
         }
     }
     static s16 gain[MAXH + 2]; memset(gain, 0, sizeof gain);
-    #define EACH for (int k = 0; k < 64; k++) if (*show & BIT(k)) for (int c = k * 32; c < k * 32 + 32; c++)
+    #define EACH for (int k = 0; k < 64; k++) if (all & BIT(k)) for (int c = k * 32; c < k * 32 + 32; c++)
     EACH if (cells[c].above || (!cells[c].sure && cells[c].below)) {
         int v = cells[c].above + cells[c].below, from = cells[c].last, to = cells[c].below ? cells[c].first : H; if (!cells[c].sure) from = cells[c].at, to = H;
         gain[from] += v; gain[to + 1] -= v;

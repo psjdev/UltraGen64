@@ -448,10 +448,10 @@ static __attribute__((noinline)) const u16 *row_colours(const u16 *s, int n, int
 }
 int jit_row_c(u32 d) {
     u32 *from = &cpu68k.r[8 + (d & 7)], a = *from & 0xffffff, n = d >> 6 & 63, per = 1 + (d >> 12 & 1), clocks = d >> 16, words = n * per; const u16 *s, *e;
-    if (V->fill || a & 1 || !(V->code & 1)) return 0;
+    s32 all = n * clocks; if (V->fill || a & 1 || !(V->code & 1) || cpu68k.cycles < all) return 0;       // (the clocks run out on the way: the stop is at a single one)
     if (a >= 0xe00000) { if ((a & 0xffff) + words * 2 > 0x10000) return 0; s = (const u16 *)(jit_ram + (a & 0xffff)); }
     else if (a >= 0x400000 || (a & 0x7ffff) + words * 2 > 0x80000 || !(s = (const u16 *)jit_window_at(a))) return 0;
-    V->pending = 0; e = s + words; s32 all = n * clocks;
+    V->pending = 0; e = s + words;
     if (!in_display && (V->code & 15) == 1 && !(V->addr & 1) && !(R(15) & 1) && (u32)(V->addr + words * R(15)) <= 0x10000
         && (V->addr >= sat_base + 640 || V->addr + words * R(15) <= sat_base)) {
         u32 o = V->addr, inc = R(15); TOUCH(); for (; s < e; o += inc) { DIRTY(o); VW16(o, *s++); }

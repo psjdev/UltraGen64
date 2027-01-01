@@ -413,7 +413,7 @@ static int waits(const zi_t *t, int n) {
     for (int k = 0; k < n; k++) {
         const zi_t *i = &t[k]; int op = i->op, r = 0, wm = 0, z = op & 7, y = op >> 3 & 7; if (i->pre || bytes_change(i, 0, i->len)) return 0;
         #define RB(n) (1 << (n))
-        if (op == 0) ;
+        if (op == 0 || op == 0xfb) ;        // (EI: an interrupt that waits for it doesn't come this far, see one())
         else if (op == 0x3a) { u32 a = rw(i->pc + 1); if (a >= 0x4000 && a < 0x6000) kind = 2; else if (a >= 0x2000) return 0; wm = RB(7); }
         else if (op >= 0x40 && op < 0x80 && z != 6 && y != 6) { r = RB(z); wm = RB(y); }
         else if (op >= 0x80 && op < 0xc0 && z != 6) { r = RB(z) | RB(7) | (i->uses ? 256 : 0); wm = 256 | (y == 7 ? 0 : RB(7)); }
@@ -531,7 +531,7 @@ void *z_translate(u32 pc) {
     before = after = count = paid = waits_for = 0; int open = 1;
     for (int k = 0; k < n; k++) {
         zi_t *i = &t[k]; before = after; after += i->cyc; count += i->r; next_pc = i->pc + i->len; cur = i; hl = i->x; int op = i->op;
-        if (exact) { int c = i->kind == K_STEPEND ? 0 : i->cyc; paid = before + c; defer(L_STOP, i->pc, c, count - i->r); w(BLEZ(CYC)); addiu(CYC, CYC, -c); }
+        if (exact) { int c = i->kind == K_STEPEND ? 0 : i->cyc; paid = before + c; defer(L_STOP, i->pc, c, count - i->r); later[nlater - 1].cost = k && !i[-1].pre && i[-1].op == 0xfb; w(BLEZ(CYC)); addiu(CYC, CYC, -c); }
         if (k) for (int b = 0; b < 4; b++) if (i->check >> b & 1) compare(i->pc, b, L_EXIT, i->pc, paid - before, count - i->r), later[nlater - 1].cost = before;
         switch (i->kind) {
         case K_OP: one(i, need[k]); break;
@@ -569,7 +569,8 @@ void *z_translate(u32 pc) {
         typeof(later[0]) *x = &later[k]; patch(x->at, cp);
         switch (x->kind) {
         case L_NEXT: if (!miss) { miss = cp; jmp(z_new); li(V0, pc); } else { jmp(miss); nop(); } break;
-        case L_STOP: addiu(CYC, CYC, x->cyc); refresh(x->r); jal(z_stop); li(V0, x->pc); jmp(x->at); if (z_keep_r) addiu(R, R, -x->r); else nop(); break;       // (the next turn starts behind the jal)
+        case L_STOP: addiu(CYC, CYC, x->cyc); refresh(x->r); if (x->cost) { lui(V1, ((u32)&z80 + 0x8000) >> 16); li(V0, 1); IT(SB, V0, V1, (u32)&z80.ei_wait); }       // (no interrupt right behind EI)
+            jal(z_stop); li(V0, x->pc); jmp(x->at); if (z_keep_r) addiu(R, R, -x->r); else nop(); break;       // (the next turn starts behind the jal)
         case L_STEP: if (x->cyc) addiu(CYC, CYC, x->cyc); refresh(x->r); jmp(z_stepend); li(V0, x->pc); break;
         case L_EXIT:
             if (idle && x->pc == pc) { refresh(x->r); if (x->cyc) addiu(CYC, CYC, x->cyc); li(A0, x->cost); li(A1, x->r); li(A2, idle - 1); jmp(z_idle); li(V0, pc); }

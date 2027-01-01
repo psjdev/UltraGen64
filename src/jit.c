@@ -699,6 +699,7 @@ void jit_interp_c(void) {
 // a loop that only waits for memory to change can go straight to the next event; one that waits for
 // a chip (2; its address: idle_reg + idle_off) to when the bits it looks at may change
 static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;
+#define SIGN_NEXT (k + 1 < n && t[k + 1].kind == K_COND && (t[k + 1].op & 0xfe00) == 0x6a00)      // BPL or BMI comes next
 static int idle_loop(ins_t *t, int n) {
     idle_with = 0; if (n > 6) return 0;
     u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0; idle_mask = 0;
@@ -715,7 +716,9 @@ static int idle_loop(ins_t *t, int n) {
         if (m == 7 && (ea & 7) < 2) { u32 a = (ea & 7) ? code32(t[k].pc + t[k].len - 4) : (u32)(s16)code16(t[k].pc + t[k].len - 2); if ((a & 0xffffff) < 0xe00000) { if (kind == 2) return 0; kind = 2; idle_reg = ZR; idle_off = a; } }
         else if (m == 2 || m == 5) { if (kind == 2) return 0; kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + t[k].len - 2) : 0; }
         sz = op >> 6 & 3;
-        if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3) { idle_mask = 0xffff; continue; }  // tst
+        if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3) {                                  // tst (for its sign: the interrupt flag of the status alone)
+            idle_mask = !sz && SIGN_NEXT && (n == 2 || (n == 3 && k == 1 && !m && loaded >> (op & 7) & 1)) ? 0x8080 : 0xffff; continue;
+        }
         if (r == 11 && !(op & 0x100) && m == 0 && sz == 1 && idle_mask == 0xff00) {         // what is left of the chip's word, against another Dn
             int x = op & 7, y = op >> 9 & 7; if (masked >> y & 1) { int z = x; x = y; y = z; }
             if (masked >> x & 1 && !(loaded >> y & 1) && n == 4) { with = 1 + y; continue; }
@@ -731,7 +734,7 @@ static int idle_loop(ins_t *t, int n) {
             if (op & 0x100) idle_mask = 0xffff; else { u32 b = 1u << (code16(t[k].pc + 2) & (m ? 7 : 31)); idle_mask |= m ? b * 0x101 : b; }
             continue;
         }
-        if (r >= 1 && r <= 3 && (op >> 6 & 7) == 0 && (m == 7 || m == 2 || m == 5)) { loaded |= 1 << (op >> 9 & 7); masked &= ~(1 << (op >> 9 & 7)); continue; }   // load to Dn
+        if (r >= 1 && r <= 3 && (op >> 6 & 7) == 0 && (m == 7 || m == 2 || m == 5)) { loaded |= 1 << (op >> 9 & 7); masked &= ~(1 << (op >> 9 & 7)); if (r == 1 && n == 2 && SIGN_NEXT) idle_mask = 0x8080; continue; }   // load to Dn
         if (r == 12 && !(op & 0x100) && sz < 2 && masked >> (op >> 9 & 7) & 1 && (m == 7 || m == 2 || m == 5)) { u32 v = known[op >> 9 & 7]; idle_mask |= sz ? v & 0xffff : (v & 0xff) * 0x101; continue; }     // and.w chip,Dn
         if (r == 12 && !(op & 0x100) && sz < 3 && ea == 0x3c && loaded >> (op >> 9 & 7) & 1) { int x = op >> 9 & 7; masked |= 1 << x; known[x] = 0xffff; idle_mask |= sz == 2 ? code32(t[k].pc + 2) : code16(t[k].pc + 2); continue; }     // and #n to one, the other way to write it
         if (r == 0 && (op & 0xff00) == 0x0200 && m == 0 && loaded >> (op & 7) & 1) { masked |= 1 << (op & 7); known[op & 7] = 0xffff; idle_mask |= sz == 2 ? code32(t[k].pc + 2) : code16(t[k].pc + 2); continue; } // andi to a loaded Dn
@@ -1298,7 +1301,8 @@ static void flush_icache(void *a, u32 len) {
 }
 // Code in work RAM that a game writes into while it runs: an instruction whose operand has kept changing is left to
 // the interpreter, a stretch whose instructions have kept changing too.
-static struct { u16 pc, op; } vary[96]; static u32 vary_at[32]; static int nvary;     // (vary_at: a bit for each place that may be in the list)
+#define VARIES 256
+static __attribute__((section(".bss.apart"))) struct { u16 pc, op; } vary[VARIES]; static u32 vary_at[32]; static int nvary;     // (vary_at: a bit for each place that may be in the list)
 static u32 churn_pc[256]; static u8 churn[256];
 static int varies(u32 pc, u16 op) { if (!(vary_at[pc >> 6 & 31] >> (pc >> 1 & 31) & 1)) return 0; for (int k = 0; k < nvary; k++) if (vary[k].pc == (u16)pc && vary[k].op == op) return 1; return 0; }
 static int churned(u32 pc) { int h = pc >> 1 & 255; return churn[h] >= 3 && churn_pc[h] == (pc & ~1); }
@@ -2170,7 +2174,7 @@ void jit_drop(u32 pc) {
             }
             o += i.len;
         }
-        if (same && na && nvary + na <= 96) for (int k = 0; k < na; k++) { u16 op = code16(at[k]); if (!varies(at[k], op)) { vary[nvary].pc = at[k]; vary[nvary++].op = op; vary_at[at[k] >> 6 & 31] |= 1u << (at[k] >> 1 & 31); } }
+        if (same && na && nvary + na <= VARIES) for (int k = 0; k < na; k++) { u16 op = code16(at[k]); if (!varies(at[k], op)) { vary[nvary].pc = at[k]; vary[nvary++].op = op; vary_at[at[k] >> 6 & 31] |= 1u << (at[k] >> 1 & 31); } }
         else {
             int c = pc >> 1 & 255; if (churn_pc[c] != (pc & ~1)) churn_pc[c] = pc & ~1, churn[c] = 0;
             if (churn[c] < 3) churn[c]++;

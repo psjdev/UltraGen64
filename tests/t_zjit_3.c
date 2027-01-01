@@ -20,6 +20,7 @@ u32 fm_wait(u32 t) { return 0; }
 static u8 ram0[0x2000], ram1[0x2000];
 static u8 op(void) {
     u32 r = rnd() & 15; if (r < 2) { static const u8 j[8] = { 0x20, 0x28, 0x10, 0x30, 0x38, 0xc2, 0xca, 0xcd }; return j[rnd() & 7]; }
+    if (r == 12 && rnd() & 1) return 0xfb;
     if (r == 2) return 0xcb; if (r == 3) return 0xdd; if (r == 4) return 0xed; if (r == 5) return 0xfd; if (r == 6) return 0x32; if (r == 7) return 0x3a;
     return rnd();
 }
@@ -40,7 +41,7 @@ int main(void) {
             side = nlog = 0; z80.cycles = n; z80_interp(); a = z80; int n0 = nlog; memcpy(ram1, z80_ram, 0x2000);
             z80 = s0; for (int i = 0; i < 0x2000; i++) if (z80_ram[i] != ram0[i]) { z80_ram[i] = ram0[i]; void z80_poked(u32); z80_poked(i); }
             side = 1; nlog = 0; z80_run(n); b = z80; runs++;
-            a.ei_wait = b.ei_wait = 0; if (!z_exact) a.af.b.l = b.af.b.l = 0;
+ if (!z_exact) a.af.b.l = b.af.b.l = 0;
             int f = memcmp(&a, &b, sizeof a) != 0, m = memcmp(ram1, z80_ram, 0x2000) != 0, l = n0 != nlog || memcmp(log_[0], log_[1], n0 * 4);
             if (!z_exact && m) { m = 0; break; }        // flags nobody was thought to read can reach memory by way of changed code
             if (f || m || l) {
@@ -52,7 +53,7 @@ int main(void) {
                     for (int i = 0; i < 0x2000; i++) if (z80_ram[i] != ram0[i]) { z80_ram[i] = ram0[i]; void z80_poked(u32); z80_poked(i); }
                     z80 = s0; z80.cycles = m2; side = nlog = 0; z80_interp(); a = z80; memcpy(ram1, z80_ram, 0x2000);
                     for (int i = 0; i < 0x2000; i++) if (z80_ram[i] != ram0[i]) { z80_ram[i] = ram0[i]; void z80_poked(u32); z80_poked(i); }
-                    z80 = s0; side = 1; nlog = 0; z80_run(m2); b = z80; if (!z_exact) a.af.b.l = b.af.b.l = 0; a.ei_wait = b.ei_wait = 0;
+                    z80 = s0; side = 1; nlog = 0; z80_run(m2); b = z80; if (!z_exact) a.af.b.l = b.af.b.l = 0;
                     if (memcmp(&a, &b, sizeof a) || memcmp(ram1, z80_ram, 0x2000)) { extern u8 *z_changed; debugf("from here with %d clocks:", m2); P(a); P(b); debugf("\n changed:"); for (int i = 0; i < 32; i++) debugf(" %d", z_changed[(s0.pc.w + i) & 0x1fff]); debugf("\n"); break; }
                 }
                 break;
