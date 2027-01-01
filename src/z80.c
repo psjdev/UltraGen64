@@ -10,7 +10,7 @@ extern u8 flat[0x10000]; extern u8 z80_in_port(u32 p); extern void z80_out_port(
 #define OUT(p, v) z80_out_port(p, v)
 #else
 #ifndef N64
-u8 z80_ram[0x2000];
+u8 z80_ram[0x2000] __attribute__((aligned(8)));
 #endif
 s32 z80_lim = Z80_NOLIM, z80_pen; u32 z80_rom_reads;
 static inline u32 RD(u32 a) { a &= 0xffff; return a < 0x4000 ? z80_ram[a & 0x1fff] : z80_read_ext(a); }

@@ -30,7 +30,7 @@ enum { fC = 1, fV = 2, fZ = 4, fN = 8, fX = 16, fALL = 31, fNZVC = 15 };
 
 extern void jit_enter(void *code); extern void jit_idle(void);
 extern void jit_divu(void), jit_divs(void), jit_div0(void), jit_setccr(void), jit_rte(void), jit_setsr(void), jit_user(void), jit_getsr(void);
-extern void jit_leave(void), jit_leave_nopc(void), jit_link(void), jit_jump(void), jit_ask_odd(void), jit_interp(void);
+extern void jit_leave(void), jit_leave_nopc(void), jit_link(void), jit_jump(void), jit_ask_odd(void), jit_moved(void), jit_interp(void);
 extern void jit_s_lb(void), jit_s_lbu(void), jit_s_lh(void), jit_s_lhu(void), jit_s_lw(void);
 extern void jit_s_sb(void), jit_s_sh(void), jit_s_sw(void);
 extern u8 jit_vec_tlb[], jit_vec_tlb_end[], jit_vec_gen[], jit_vec_gen_end[], jit_vec_page[], jit_vec_page_end[], jit_vec_gen_page[], jit_vec_gen_page_end[];
@@ -2139,7 +2139,7 @@ void *jit_do_link(u32 *site) {
     u32 pc = way_of(site), *age = &parts[PART_OF(site)].age, was = *age;
     void *code = get(pc); if (code == jit_leave_nopc && !(pc & 1)) return into_middle(pc);
     if (was == *age && code != jit_leave_nopc && note_link(site, code)) {
-        *site = 2u << 26 | ((u32)code >> 2 & 0x3ffffff);
+        *site = 3u << 26 | ((u32)code >> 2 & 0x3ffffff);        // (with ra, by which jit_moved knows who came)
         flush_icache(site, 4);
     }
     return code;
@@ -2154,6 +2154,11 @@ void *jit_do_short(u32 to, u32 *head) {
     return code;
 }
 void *jit_do_odd(u32 pc) { return get(pc); }
+void *jit_lookup(u32 pc);
+void *jit_do_moved(u32 *site, u32 nth) {
+    const block_t *b = &blocks[nth]; if (site >= code_base && site < code_end && *site == (3u << 26 | ((u32)b->start >> 2 & 0x3ffffff))) return jit_do_link(site);
+    return b->pc & 1 ? get(b->pc) : jit_lookup(b->pc);
+}
 void *jit_lookup(u32 pc) {
     struct stop *q = resume(pc); void *c;
     if (q && (c = stop_again(q))) return c;
@@ -2169,6 +2174,9 @@ static u32 stale_code[8];
 void *jit_leave_stale_entry(void) { return stale_code; }
 // (Where that lies in an older part, as after jit_pack(), what stands here has to change when that is cleared.)
 static void go(u32 *from, void *to) { note_link((u32 *)((u32)from | 2), to); from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
+// What jit_pack() has moved, or what was made again, tells jit_moved which one it was, and whoever came by a linked exit goes to the new place
+// at once from then on. (A jump from here to there stood in the way for good: Shinobi 3 spent a fifth of its time on them.)
+static void has_moved(block_t *b) { u32 *at = b->start; at[0] = 2u << 26 | ((u32)jit_moved >> 2 & 0x3ffffff); at[1] = 0x34010000 | (b - blocks); flush_icache(at, 8); }      // (ori at, zero, its number)
 // (three words: a stretch that is one jump has no more, and the word behind them names the next one's address)
 static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; lui(AT, pc >> 16); jmp(pc & 1 ? jit_ask_odd : jit_jump); ori(AT, AT, pc & 0xffff); cp = save; flush_icache(at, 12); }
 // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
@@ -2183,7 +2191,7 @@ static void ask_again(block_t *q) {
 static void make_again(block_t **h) {       // h: where the hash has it
     block_t *b = *h; u32 *age = &AGE(b), was = *age, pc = b->pc; *h = b->next; b->gone = 1;
     for (block_t *q = b->more, *nx; q; q = nx) nx = q->more, ask_again(q);
-    void *nc = compile(pc)->code; if (was == *age) { go(b->code, nc); JIT_ENT(pc).pc = 1; }
+    compile(pc); if (was == *age) { has_moved(b); JIT_ENT(pc).pc = 1; }
 }
 void jit_drop(u32 pc) {
     block_t **h = &hash[pc >> 1 & (HASH - 1)], *b, *last; int n = 1;
@@ -2218,9 +2226,9 @@ void jit_drop(u32 pc) {
             if (churn[c] == 3 && !(pc & 1)) { *h = b->next; go(b->code, last->miss); JIT_ENT(pc).pc = 1; return; }
         }
     }
-    *h = b->next; void *nc = compile(pc)->code;     // the old code now always goes to the new block
+    *h = b->next; compile(pc);     // the old code now always goes to the new block
     if (was != *age) return;
-    go(b->code, nc); JIT_ENT(pc).pc = 1;
+    has_moved(b); JIT_ENT(pc).pc = 1;
 }
 // ---- the busiest stretches, side by side ----
 // Stretches lie in the order in which they were met. Two that take turns and share a place in the instruction cache read each
@@ -2360,7 +2368,7 @@ int jit_pack(int full) {
         if (i >= m) q[15] = moved_to(q[15]);
         for (; q < e; q++) { if (calls(*q, jit_link)) continue; if (JUMPS(*q)) {
             u32 to = moved_to(target_of(*q)); *q = (*q & 0xfc000000) | (to >> 2 & 0x3ffffff);
-            if (i < m && *q >> 26 == 2 && to - (u32)code_base < nparts * part_size && q != (u32 *)moved_to((u32)h[i].b->miss)) note_link(q, (void *)to);       // (the way to another version isn't an exit)
+            if (i < m && (*q >> 26 == 2 || !IS_THUNK(to)) && to - (u32)code_base < nparts * part_size && q != (u32 *)moved_to((u32)h[i].b->miss)) note_link(q, (void *)to);       // (the way to another version isn't an exit)
         } }
     }
     for (int k = 0; k < more_thunks; k++) flush_icache(pack_more[k], 64);
@@ -2378,7 +2386,10 @@ int jit_pack(int full) {
         block_t *b = h[i].b; if (!b->len) { block_t *o = block_at(home_of((u32 *)now[i]->src)); for (block_t **p = &o->more; *p; p = &(*p)->more) if (*p == b) { *p = now[i]; break; } }
     }
     for (int i = 0; i < m; i++) {
-        block_t *b = h[i].b; go(b->start, now[i]->start); JIT_ENT(b->pc).pc = 1; b->next = b->more = 0;
+        block_t *b = h[i].b, *v = b->src && b->len ? find(b->pc) : 0; has_moved(b);
+        while (v && v->more != now[i]) v = v->more;
+        if (v) go(v->miss, now[i]->code);       // (the version before it, of code in work RAM, leads to it)
+        JIT_ENT(b->pc).pc = 1; b->next = b->more = 0;
         if (b->len && !b->src) for (block_t *q = now[i]->more; q; q = q->more) if (!q->len) { q->src = (u16 *)moved_to((u32)q->src); q->miss[0] = 2u << 26 | ((u32)q->src >> 2 & 0x3ffffff); flush_icache(q->miss, 4); }
     }
     for (int k = 0; k < STOPS; k++) stops[k].pc = 1;
@@ -2537,7 +2548,7 @@ static void clear_part(int p) {
                 else if (!((l->at[k] ^ parts[PART_OF(at)].age) & 1) && *at >> 31 && !(*at & 1) && IN_PART(*at, p)) *at = block_at(at + 1)->pc | 1;
                 continue;
             }
-            if ((l->at[k] ^ parts[PART_OF(at)].age) & 1 || *at >> 26 != 2 || !IN_PART(target_of(*at), p)) continue;
+            if ((l->at[k] ^ parts[PART_OF(at)].age) & 1 || !JUMPS(*at) || !IN_PART(target_of(*at), p)) continue;
             *at = 3u << 26 | ((u32)jit_link >> 2 & 0x3ffffff); flush_icache(at, 4); n++;
         }
         nx = l->next; l->next = link_free; link_free = l;
