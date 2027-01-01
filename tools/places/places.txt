@@ -63,7 +63,6 @@ vdp_write 385 0 640 67259
 lfo_run_to 98 0 960 66354
 code32 110 0 192 64221
 set_reg 94 0 128 62394
-fast_vlb 318 0 640 59670
 z_run_on 107 0 672 55397
 jit_interp_c 367 0 480 55212
 run_cold 144 0 1024 55072
