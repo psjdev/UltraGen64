@@ -49,7 +49,7 @@ moments of the most demanding games and GENBENCH60. The `@N` lines keep function
 
 - After functions have grown or shrunk, run `tools/places/again.sh`. It moves all of them back to the positions found by the search
   (`places.txt`).
-- After larger changes, repeat the search: record scenes with the patched ares (`N64_LINES`), then run `tools/places/units.py`, `search.cpp` and
+- After larger changes, repeat the search: record each game's slowest frames and a few ordinary ones with the patched ares (`N64_LINES`), then run `tools/places/units.py`, `search.cpp` and
   `layout.py`. The comments at the top of each file explain how.
 
 ## Making a release

@@ -2251,8 +2251,8 @@ static u32 extent(const block_t *b) {       // (a KB of thunks may lie behind it
     }
     return 0;
 }
-static u32 *pack_top;           // where the code there ends; what is behind it is free up to the thunks
-static u32 size_of(const block_t *b) { u32 s = extent(b); return b->start >= pack_from && b->start < pack_top && s > (u32)((u8 *)pack_top - (u8 *)b->start) ? (u32)((u8 *)pack_top - (u8 *)b->start) : s; }
+static u32 *pack_top;           // where the code there ends; what is behind it is free up to the thunks (old when pack_from and pack_end are 0)
+static u32 size_of(const block_t *b) { u32 s = extent(b); return b->start >= pack_from && b->start < pack_end && s > (u32)((u8 *)pack_top - (u8 *)b->start) ? (u32)((u8 *)pack_top - (u8 *)b->start) : s; }
 static struct { u32 from, len, to; } moves[80 + 64]; static int nmoves;
 #define THUNKS_MOST 56
 static u32 moved_to(u32 a) { for (int i = 0; i < nmoves; i++) if (a - moves[i].from < moves[i].len) return a - moves[i].from + moves[i].to; return a; }
@@ -2384,7 +2384,8 @@ int jit_pack(int full) {
     // the new ones take their places: in the lists, and behind the first word of the old ones
     for (int i = 0; i < m; i++) { block_t **p = at[i]; for (int k = 0; k < m; k++) { if (p == &h[k].b->next) p = &now[k]->next; if (p == &h[k].b->more) p = &now[k]->more; } *p = now[i]; }
     for (int i = 0; i < m; i++) {
-        block_t *b = h[i].b; if (!b->len) { block_t *o = block_at(home_of((u32 *)now[i]->src)); for (block_t **p = &o->more; *p; p = &(*p)->more) if (*p == b) { *p = now[i]; break; } }
+        // (all of a stretch's small ones in one go, each through the new one before it: one by one the later ones got lost)
+        if (!h[i].b->len) for (block_t **p = &block_at(home_of((u32 *)now[i]->src))->more; *p; p = &(*p)->more) for (int k = 0; k < m; k++) if (*p == h[k].b) { *p = now[k]; break; }
     }
     for (int i = 0; i < m; i++) {
         block_t *b = h[i].b, *v = b->src && b->len ? find(b->pc) : 0; has_moved(b);
@@ -2566,7 +2567,11 @@ void jit_next(void) {
     front = p; enter_part(p);
 }
 // For the tests: who still jumps into what was cleared is caught
-void jit_turn(void) { jit_next(); u32 *a = parts[here].base, *e = parts[here].end; for (u32 *p = a; p < e; p++) *p = 13; flush_icache(a, (u8 *)e - (u8 *)a); }      // (BREAK)
+void jit_turn(void) { jit_next(); u32 *a = parts[here].base, *e = parts[here].end; for (u32 *p = a; p < e; p++) *p = 13; flush_icache(a, (u8 *)e - (u8 *)a);      // (BREAK)
+    // (and each small one must be in the list of the stretch that it leads into: that is how it hears of a clearing)
+    for (int q = 0; q < nparts; q++) if (q != here) for (block_t *b = &blocks[parts[q].first], *to = &blocks[parts[q].n], *o; b < to; b++)
+        if (!b->len && b->miss && IS_HEAD(*b->start) && *b->miss >> 26 == 2) { for (o = block_at(home_of((u32 *)b->src))->more; o && o != b; o = o->more) { } assertf(o, "%lx isn't in the list of its stretch", b->pc); }
+}
 static int go_on_at(struct stop *q, u32 pc) {
     int need = q->of->first - q->sum; if (cpu68k.cycles < need) return run_part(q->of, q->nth, q->at, q->sum, pc);
     cpu68k.cycles += q->sum; jit_enter(code_of(q->of, q->nth, q->at)); return 1;
