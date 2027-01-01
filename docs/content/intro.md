@@ -52,7 +52,7 @@ Every diagram on this site uses the same colours: <span className="chip chip--cp
 
 :::caution[In development, no game is ready yet]
 
-Version 0.3.0 is an early release. Most games boot, and many ran without a dropped frame in a short test. Demanding games still drop a few frames, and longer play is mostly untested.
+Version 0.3.1 is an early release. Most games boot, and many ran without a dropped frame in a short test. Demanding games still drop a few frames, and longer play is mostly untested.
 
 UltraGen64 has not been tested on a real console. All speeds on this site were measured in [ares](https://ares-emu.net/), an N64 emulator for the PC. ares counts CPU and RSP cycles, including cache misses, but not the load on the RDP or the time chips spend waiting for shared memory. Expect a real console to be slower. Nobody knows yet by how much.
 
