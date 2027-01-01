@@ -62,33 +62,33 @@ The RSP figure covers both drawing and FM sound. When the tour runs from start t
 
 ## Games
 
-For version 0.3.0, 108 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding games. The others are 30 games that were also tested with version 0.2.8, and 36 more picked at random.
+For version 0.3.1, 113 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding games. The others are 64 games that were also tested with version 0.3.0, and 7 more picked at random.
 
 | Result after 33 seconds | Files |
 |---|---:|
-| no dropped frames, no audio dropouts | 81 |
-| less than 1% of frames dropped | 25 |
+| no dropped frames, no audio dropouts | 86 |
+| less than 1% of frames dropped | 26 |
 | 1% or more dropped | 0 |
-| doesn't run: a damaged dump of Theme Park (U) and a modified one of Super Street Fighter II, which Genesis Plus GX can't start either | 2 |
+| doesn't run: a modified dump of Super Street Fighter II, which Genesis Plus GX can't start either | 1 |
 
 This is not an average of the whole library, because the most demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
 
 ### Compared with the previous release
 
-A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.0 compared with 0.2.8:
+A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.1 compared with 0.3.0:
 
-| | 0.2.8 | 0.3.0 |
+| | 0.3.0 | 0.3.1 |
 |---|---:|---:|
-| 42 most demanding games, 33 seconds each: dropped frames | 287 | 42 |
-| the same games: audio dropouts | 102 | 1 |
-| all 72 games tested with both releases, 33 seconds each: dropped frames | 314 | 50 |
-| the same games: audio dropouts | 117 | 1 |
+| 42 most demanding games, 33 seconds each: dropped frames | 42 | 42 |
+| the same games: audio dropouts | 1 | 1 |
+| all 106 games tested with both releases, 33 seconds each: dropped frames | 54 | 52 |
+| the same games: audio dropouts | 1 | 1 |
 
-The 42 most demanding games also need 20% less CPU time than with 0.2.8. Lawnmower Man still drops the most frames: 8, instead of 102.
+0.3.1 mainly fixes two faults, so little changes here. With 0.2.8, the 42 most demanding games still dropped 287 frames and had 102 audio dropouts. Lawnmower Man drops the most frames: 7.
 
-Part of the difference comes from how a scene is handled that takes too long for many frames in a row. Since 0.3.0 its sound gets up to 15% longer (2% in European games) instead of breaking off, so the game and its music run a little slower for that moment.
+Since 0.3.0, when a scene takes too long for many frames in a row, its sound gets up to 15% longer (2% in European games) instead of breaking off. The game and its music then run a little slower for that moment.
 
-No game is marked as slower than before. Undead Line, Gargoyles and Techno Clash each drop one frame more than with their best earlier release.
+No game is marked as slower than before. F1 World Championship drops 3 frames instead of 0 and Alien Soldier 2 instead of 1.
 
 A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 
