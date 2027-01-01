@@ -497,12 +497,21 @@ void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_
 static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 // Pushes don't look for marks: code in the 16 bytes right below the stack stays with the interpreter. (A program that has run away gets there.)
 static inline int by_stack(u32 p, int len) { return (int)((p + len - 1 - z80.sp.w + 16) & 0x1fff) < len + 15; }
+// Empty memory is a row of NOPs. Until a game has loaded its sound program (or if it never does) the Z80 runs through that, and
+// made into stretches it took 300 of them in one frame. Nobody makes any of it: z_run_on goes over it. How many at pc, up to most; 0: below 16
+static int nops(u32 pc, int most) {
+    u32 a = pc & 0x1fff, e = 0x2000, k = a; for (; k < a + 16; k++) if (k >= e || z80_ram[k]) return 0;
+    if (a + most < e) e = a + most;
+    while (k < e && !z80_ram[k]) k++; return k - a < most ? k - a : most;
+}
+extern void z_to_c(void);
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
+    if (!exact && !rb(pc) && nops(pc, 16)) { z80.pc.w = pc; return z_to_c; }
     if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) start_again();
     int n = 0; u32 p = pc, top = (pc | 0x1fff) + 1; total = 0;
     while (n < LONGEST) {
-        zi_t *i = &t[n]; look(p, i); if (p + i->len > top || by_stack(p, i->len)) break;
+        zi_t *i = &t[n]; look(p, i); if (p + i->len > top || by_stack(p, i->len) || (!i->op && !i->pre && nops(p, 16))) break;
         if (!z_keep_r && i->op == 0xed && (i->op2 & 0xef) == 0x4f) z_keep_r = 1, start_again();       // (LD R,A and LD A,R)
         // code that keeps changing goes to the interpreter, unless it's only an operand
         int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
@@ -679,7 +688,7 @@ void zc_idle(s32 c, u32 r, int fm) {
 // 1: when there were too few clocks for the next stretch: to the end of the turn. 0: when it's by the stack: past that.
 static int few(void) {
     u32 pc = z80.pc.w;
-    if (pc < 0x4000 && by_stack(pc, 4)) { do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && by_stack(z80.pc.w, 4)); z80_stop = 0; return z80.cycles <= 0; }
+    if (pc < 0x4000 && by_stack(pc, 4)) { if (z80.cycles <= 0) return 1; do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && by_stack(z80.pc.w, 4)); z80_stop = 0; return z80.cycles <= 0; }
     if (pc < 0x4000 && shorts[pc & 0x1fff] < z_few && ++shorts[pc & 0x1fff] == z_few) make_twin(pc);
     z80_interp(); return 1;
 }
@@ -694,11 +703,12 @@ void z_run_on(s32 fresh) {
             continue;
         }
         z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (z_enter(c) && few()) return; continue; }
+        if (!z80_ram[pc & 0x1fff]) { int n = nops(pc, (z80.cycles + 3) / 4); if (n) { z80.pc.w = pc + n; z80.r += n; z80.cycles -= n * 4; continue; } }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc & 0x1fff] < z_cold) {
             cold[pc & 0x1fff]++; u32 q;
-            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x4000 && z_table[z80.pc.w] == z_new);
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x4000 && z_table[z80.pc.w] == z_new && (z80_ram[z80.pc.w & 0x1fff] || !nops(z80.pc.w, 16)));
             z80_stop = 0; if (z80.cycles <= 0) return;
             pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x4000) continue;
         }
