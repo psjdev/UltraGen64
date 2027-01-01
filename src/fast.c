@@ -7,7 +7,7 @@
 #define R(n) vdp.reg[n]
 __attribute__((noinline)) void waited(void) {
     if (md.stepping || jit_x[8] == (u32)fast_late) return;
-    struct late *l = LATE_OF(jit_x[8]); if (l->ra == jit_x[8] && l->gen == jit_flushes && cpu68k.cycles >= l->rest) return;       // (most of the time: there's enough for the rest of it)
+    u32 ra = jit_x[8]; struct late *l = LATE_OF(ra, 0); if (l->ra != ra) l = LATE_OF(ra, 1); if (IS_LATE(l, ra) && cpu68k.cycles >= l->rest) return;       // (most of the time: there's enough for the rest of it)
     jit_x[10] = jit_x[8], jit_x[8] = (u32)fast_late;
 }
 _Static_assert(__builtin_offsetof(md_t, per_clk) == 80 && __builtin_offsetof(md_t, clk) == 84, "queue_wait() in jit_entry.S has these");

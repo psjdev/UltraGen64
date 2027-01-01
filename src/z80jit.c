@@ -94,7 +94,7 @@ static void look(u32 pc, zi_t *i) {
                     case 3: i->cyc = 20; i->len = 4; return;
                     case 4: i->sets = fALL; return;
                     case 6: i->kind = K_STEP; return;
-                    case 7: { static const u8 t[8] = { 9, 9, 9, 9, 18, 18, 8, 8 }; i->cyc = t[o >> 3 & 7]; i->uses = fALL; i->kind = (o >> 3 & 7) < 6 ? K_STEPEND : K_STEP; return; }
+                    case 7: { static const u8 t[8] = { 9, 9, 9, 9, 18, 18, 8, 8 }; i->cyc = t[o >> 3 & 7]; if (o == 0x5f || o == 0x67 || o == 0x6f) { i->sets = fALL & ~fC; return; } i->uses = fALL; i->kind = (o >> 3 & 7) < 6 ? K_STEPEND : K_STEP; return; }
                     default: i->uses = fALL; i->kind = K_STEPEND; return;
                 }
                 if ((o & 0xf7) == 0xa0) { i->cyc = 16; i->sets = fP | fH | fN | fXY; return; }     // LDI, LDD
@@ -338,6 +338,14 @@ static void one(zi_t *i, int need) {            // everything without a jump
         case 2: adcsbc16(p, o & 8, need); return;
         case 3: at_word(o & 8 ? 1 : 3, p, 2); return;
         case 4: move(A1, A); li(A, 0); alu(2, A1, need); return;
+        case 7:
+            if (o != 0x5f) {        // RRD, RLD
+                rd(T5, HL); if (o & 8) { sll(T0, T5, 4); andi(AT, A, 15); srl(T5, T5, 4); } else { srl(T0, T5, 4); sll(AT, A, 4); andi(T5, T5, 15); }
+                or_(T0, T0, AT); andi(A, A, 0xf0); or_(A, A, T5); andi(T5, T0, 0xff); fl_begin(); fl_table(A, need, SZPT); fl_end(need, fALL & ~fC); wr(T5, HL); return;
+            }
+            // LD A,R: some sound programs make a random number of it in every round of their main loop
+            lui(V1, ((u32)&z80 + 0x8000) >> 16); IT(LBU, T5, V1, (u32)&z80.r7); addiu(A, R, count); andi(A, A, 0x7f); or_(A, A, T5);
+            fl_begin(); fl_table(A, need, SZT); if (need & fP) { IT(LBU, AT, V1, (u32)&z80.iff2); sltu(AT, ZR, AT); sll(AT, AT, 2); fl_or(AT); } fl_end(need, fALL & ~fC); return;
         }
         return;
     }
@@ -487,12 +495,14 @@ void *z_translate(u32 pc) { u32 t = TICKS_READ(); void *b = z_translate2(pc); z_
 // which looks at the clocks before each instruction: the first one goes on there when they don't suffice for all of it, and the
 // next turn goes on in it where this one stopped (z_resume). A row of short turns so stays out of the interpreter.
 static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
+// Pushes don't look for marks: code in the 16 bytes right below the stack stays with the interpreter. (A program that has run away gets there.)
+static inline int by_stack(u32 p, int len) { return (int)((p + len - 1 - z80.sp.w + 16) & 0x1fff) < len + 15; }
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
     if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) start_again();
     int n = 0; u32 p = pc, top = (pc | 0x1fff) + 1; total = 0;
     while (n < LONGEST) {
-        zi_t *i = &t[n]; look(p, i); if (p + i->len > top) break;
+        zi_t *i = &t[n]; look(p, i); if (p + i->len > top || by_stack(p, i->len)) break;
         if (!z_keep_r && i->op == 0xed && (i->op2 & 0xef) == 0x4f) z_keep_r = 1, start_again();       // (LD R,A and LD A,R)
         // code that keeps changing goes to the interpreter, unless it's only an operand
         int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
@@ -504,9 +514,10 @@ void *z_translate(u32 pc) {
         if (i->kind == K_END || total > 170) break;
         if (i->kind == K_COND && (i->op & 0xc7) != 0xc0 && target(i) == pc) break;
     }
-    // Pushes don't look for marks: what lies right below the stack stays with the interpreter. (A program that has run away gets there.)
-    if (((p - 1 - z80.sp.w + 16) & 0x1fff) < p - 1 - pc + 16) n = 0;
-    if (!n) { li(V0, pc); jmp(z_short); nop(); void *c = cp - 3; flush_icache(c, 16); return c; }
+    if (!n) {       // (nobody keeps this one: the stack may be elsewhere the next time)
+        static u32 none[4]; if (exact) return 0;
+        u32 *save = cp; cp = none; li(V0, pc); jmp(z_short); nop(); cp = save; flush_icache(none, 16); return none;
+    }
     zi_t *l = &t[n - 1]; int live = fALL;
     if (l->kind == K_OP || l->kind == K_STEP || l->kind == K_COND) live = live_at(p, 2); else if (l->kind == K_END && l->op != 0xc9 && l->op != 0xe9 && !bytes_change(l, 0, l->len)) live = live_at(target(l), 2);
     for (int k = n - 1; k >= 0; k--) {
@@ -593,7 +604,7 @@ static __attribute__((noinline)) void make_twin(u32 pc) {
 }
 // from z_link: the exit whose jal is at site
 void *z_do_link(u32 *site) {
-    u32 f = z_flushes, pc = site[2] & 0xffff; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc]; if (f != z_flushes) return c;
+    u32 f = z_flushes, pc = site[2] & 0xffff; void *c = z_table[pc] == z_new ? z_translate(pc) : z_table[pc]; if (f != z_flushes || z_table[pc] == z_new) return c;
     *site = 2u << 26 | ((u32)c >> 2 & 0x3ffffff); flush_icache(site, 4);
     u32 *b = site - (site[2] >> 16); s32 far_ = (u32 *)c - b - 1; if (b != site && far_ == (s16)far_) *b = (*b & 0xffff0000) | (far_ & 0xffff), flush_icache(b, 4);
     return c;
@@ -665,17 +676,24 @@ void zc_idle(s32 c, u32 r, int fm) {
 }
 // The usual way into translated code and out of it is z80_run in z80_entry.S. It comes here for the rest: at once,
 // after a stretch (fresh is 0 then), or when too few clocks are left for the next one (z_run_few).
-void z_run_few(void);
+// 1: when there were too few clocks for the next stretch: to the end of the turn. 0: when it's by the stack: past that.
+static int few(void) {
+    u32 pc = z80.pc.w;
+    if (pc < 0x4000 && by_stack(pc, 4)) { do { z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !(z80.irq && z80.iff1) && by_stack(z80.pc.w, 4)); z80_stop = 0; return z80.cycles <= 0; }
+    if (pc < 0x4000 && shorts[pc & 0x1fff] < z_few && ++shorts[pc & 0x1fff] == z_few) make_twin(pc);
+    z80_interp(); return 1;
+}
 void z_run_on(s32 fresh) {
     if (fresh && z80.cycles < 12 && !(z_resume && z_resume_pc == z80.pc.w)) { z80_interp(); return; }       // (not worth the way into translated code and out of it)
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
         if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x4000) {
-            if (pc >= 0x4000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
+            // (no sound program is there, but one that has crashed can get there: some of it at a time)
+            if (pc >= 0x4000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles > 200 ? z80.cycles - 200 : 0; z80_interp(); z80_stop = 0; }
             else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
             continue;
         }
-        z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (!z_enter(c)) continue; z_run_few(); return; }
+        z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (z_enter(c) && few()) return; continue; }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc & 0x1fff] < z_cold) {
@@ -684,10 +702,11 @@ void z_run_on(s32 fresh) {
             z80_stop = 0; if (z80.cycles <= 0) return;
             pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x4000) continue;
         }
-        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc])) { z_run_few(); return; }
+        if (z_table[pc] == z_new && by_stack(pc, 4)) { if (few()) return; continue; }
+        if (z_enter(z_table[pc] == z_new ? z_translate(pc) : z_table[pc]) && few()) return;
     }
 }
-void z_run_few(void) { u32 pc = z80.pc.w; if (pc < 0x4000 && shorts[pc & 0x1fff] < z_few && ++shorts[pc & 0x1fff] == z_few) make_twin(pc); z80_interp(); }
+void z_run_few(void) { if (!few()) z_run_on(0); }
 
 // For the screen after a crash (crash.c). (Not a function in here: that alone changed what the compiler makes of others.)
 asm(".globl z_blk, z_nblk, z_base, z_end\n z_blk = blk\n z_nblk = nblk\n z_base = base\n z_end = far_end");

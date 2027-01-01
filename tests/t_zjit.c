@@ -24,11 +24,11 @@ static u8 op(void) {
     return rnd();
 }
 int main(void) {
-    debug_init_isviewer(); z_vector(); u32 bad = 0, runs = 0, end = TICKS_READ() + TICKS_PER_SECOND * 25; z80_reset();
+    debug_init_isviewer(); z_vector(); u32 bad = 0, runs = 0, astray = 0, end = TICKS_READ() + TICKS_PER_SECOND * 25; z80_reset();
     for (int prog = 0; (s32)(end - TICKS_READ()) > 0 && bad < 6; prog++) {
         // programs live in a small area, so that they get at each other's code now and then
         for (int i = 0; i < 0x2000; i++) z80_ram[i] = op();
-        for (int i = 1; i < 0x2000; i++) if (z80_ram[i - 1] == 0xed && rnd() & 1) { static const u8 b[4] = { 0xa0, 0xa0, 0xa8, 0xb0 }; z80_ram[i] = b[rnd() & 3]; }
+        for (int i = 1; i < 0x2000; i++) if (z80_ram[i - 1] == 0xed && rnd() & 1) { static const u8 b[8] = { 0xa0, 0xa0, 0xa8, 0xb0, 0xb0, 0x5f, 0x67, 0x6f }; z80_ram[i] = b[rnd() & 7]; }
         for (int i = 2; i < 0x2000; i++) if (z80_ram[i - 2] == 0x32 || z80_ram[i - 2] == 0x3a || z80_ram[i - 2] == 0xcd || z80_ram[i - 2] == 0xc3) if (rnd() & 7) z80_ram[i] = (rnd() & 3) ? rnd() & 0x3f : 0x40;
         z_cold = prog % 5 ? 0 : 128; z_few = prog % 3 ? 1 : 8; z80_flush(); z_exact = prog & 1 || prog < 40; z_keep_r = 1; memset(&z80, 0, sizeof z80); u8 *r = (u8 *)&z80; for (int i = 0; i < 24; i++) r[i] = rnd();
         z80.hl.w &= 0x1fff; z80.de.w &= 0x3fff; z80.sp.w = 0x1a00 + (rnd() & 0x5ff); z80.ix.w &= 0x1fff; z80.iy.w = 0x1f80 + (rnd() & 0xff); z80.pc.w = rnd() & 0x3fff; z80.im = 1;
@@ -37,12 +37,16 @@ int main(void) {
             static u16 fa[6]; static u8 fv[6][3]; static u16 pc0; if (!k) { pc0 = z80.pc.w = rnd() % 0xe00 | (rnd() & 0x2000); for (int i = 0; i < 6; i++) { fa[i] = (pc0 & 0x1fff) + rnd() % 24; for (int j = 0; j < 3; j++) fv[i][j] = op(); } }
             if (prog & 2) { if (rnd() & 3) z80.pc.w = pc0, z80.halted = 0; for (int i = 0; i < 6; i++) if (rnd() & 1) { u8 v = fv[i][rnd() % 3]; if (z80_ram[fa[i]] != v) { z80_ram[fa[i]] = v; void z80_poked(u32); z80_poked(fa[i]); } } }
             int n = 1 + (rnd() & (k & 1 ? 1023 : 63)); z80_t s0 = z80, a, b; memcpy(ram0, z80_ram, 0x2000);
-            side = nlog = 0; z80.cycles = n; z80_interp(); a = z80; int n0 = nlog; memcpy(ram1, z80_ram, 0x2000);
+            side = nlog = 0; z80.cycles = n; int lost = 0;
+            // (a program that runs in its own stack writes over itself, and pushes don't look for recompiled code: see by_stack() in z80jit.c)
+            while (z80.cycles > 0 && !z80.halted) { if ((u32)((z80.pc.w - z80.sp.w + 64) & 0x1fff) < 128) lost = 1; z80_stop = z80.cycles - 1; z80_interp(); } z80_stop = 0; if (z80.cycles > 0) z80_interp();
+            a = z80; int n0 = nlog; memcpy(ram1, z80_ram, 0x2000);
             z80 = s0; for (int i = 0; i < 0x2000; i++) if (z80_ram[i] != ram0[i]) { z80_ram[i] = ram0[i]; void z80_poked(u32); z80_poked(i); }
             side = 1; nlog = 0; z80_run(n); b = z80; runs++;
  if (!z_exact) a.af.b.l = b.af.b.l = 0;
             int f = memcmp(&a, &b, sizeof a) != 0, m = memcmp(ram1, z80_ram, 0x2000) != 0, l = n0 != nlog || memcmp(log_[0], log_[1], n0 * 4);
             if (!z_exact && m) { m = 0; break; }        // flags nobody was thought to read can reach memory by way of changed code
+            if ((f || m || l) && lost && b.cycles <= 0) { astray++; break; }
             if (f || m || l) {
                 bad++; debugf("prog %d run %d (%d clocks): regs %d ram %d log %d, from %x\n", prog, k, n, f, m, l, s0.pc.w);
                 debugf(" code:"); for (int i = 0; i < 64; i++) debugf(" %02x", ram0[(s0.pc.w + i) & 0x1fff]);
@@ -59,5 +63,5 @@ int main(void) {
             }
         }
     }
-    debugf("Z80 JIT: %ld runs, %ld wrong; %ld stretches, %ld changes of code, %ld twins\nDONE\n", runs, bad, z_blocks, z_changes, z_twins); for (;;) ;
+    debugf("Z80 JIT: %ld runs, %ld wrong, %ld programs left in their own stack; %ld stretches, %ld changes of code, %ld twins\nDONE\n", runs, bad, astray, z_blocks, z_changes, z_twins); for (;;) ;
 }
