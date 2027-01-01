@@ -128,10 +128,11 @@
 #define GA_LINES  0x400     /* (at a multiple of 128) */
 #define GA_COLS   0x480
 #define GA_HIGH   0x280     /* the heights of 21 columns, and 128 bytes on those of plane B */
-#define GA_ROW    0x380     /* their rows x 4, and how far down in them the line is, in bytes */
+#define GA_ROW    0x380     /* where GA_ROWS has their rows, and how far down in them the line is, in bytes */
 #define GA_SUB    0x3C0
-#define GA_RUNS   0x500     /* 2 x 48 bytes */
-#define GA_LINE   0x580
+#define GA_PIECES 0x500     /* 2 x 21 pieces of 16 pixels, of two lines each, as they come */
+#define GA_PIECES2 0x7A0
+#define GA_LINE   0xA40     /* two lines */
 /* the memory of rsp_cols.S */
 #define CL_LINES  0x000     /* 8 lines */
 #define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
