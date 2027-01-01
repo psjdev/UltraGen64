@@ -916,18 +916,30 @@ strips:
     andi t2, 0xfc
     lw t3, PL_BITS(t2)
     sllv t3, t3, t1
-.macro CELL n
-    lhu t1, PL_NTB+\n*2(t0)
-    srl t2, t1, 3
-    andi t2, 0xfc
-    lw t4, PL_BITS(t2)
-    sllv t4, t4, t1
-    or t3, t4
-.endm
-    CELL 0
-    CELL 1
-    CELL 2
-    CELL 3
+    lhu t1, PL_NTB+0(t0)        # and its four patterns
+    lhu t2, PL_NTB+2(t0)
+    lhu t4, PL_NTB+4(t0)
+    lhu t5, PL_NTB+6(t0)
+    srl t6, t1, 3
+    srl t7, t2, 3
+    srl t8, t4, 3
+    srl t9, t5, 3
+    andi t6, 0xfc
+    andi t7, 0xfc
+    andi t8, 0xfc
+    andi t9, 0xfc
+    lw t6, PL_BITS(t6)
+    lw t7, PL_BITS(t7)
+    lw t8, PL_BITS(t8)
+    lw t9, PL_BITS(t9)
+    sllv t6, t6, t1
+    sllv t7, t7, t2
+    sllv t8, t8, t4
+    sllv t9, t9, t5
+    or t3, t6
+    or t7, t8
+    or t3, t7
+    or t3, t9
     bgez t3, 5f
     li t0, 1
     sllv t0, t0, pc
