@@ -143,11 +143,17 @@ void md_vblank(void) {
     t_wait += TICKS_READ() - t; due[b] = slot;
     cur ^= 1; fbh40[b] = fr.h40; fbfield[b] = fr.field; rcp_picture(&fr, pix[cur], fbs[b], 320); { extern u32 draw_t; u32 t1 = TICKS_READ(); draw_frame(&fr, pix[cur]); draw_t += TICKS_READ() - t1; } rdp_fb = b;
 }
+#ifdef PROF
+// plays by itself (but for the test game, which goes on without): through the menus with start and the buttons, then to the right, jumping and shooting
+static __attribute__((noinline)) u32 plays_itself(int p) {       // (out of the way, so that the rest lies where it does in the release; ~0: a recording plays)
+    if (replay_on) return ~0;
+    static u32 n; if (p || !memcmp(jit_rom + 0x120, "GENBENCH", 8)) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
+    return (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0);
+}
+#endif
 static u32 pads(int p) {
 #ifdef PROF
-    // plays by itself (but for the test game, which goes on without, and a recording, src/replay.c): through the menus with start and the buttons, then to the right, jumping and shooting
-    static u32 n; if (!replay_on) { if (p || !memcmp(jit_rom + 0x120, "GENBENCH", 8)) return 0; n++; u32 k = n & 127; if (n < 1500) return k < 6 ? 0x80 : k > 63 && k < 70 ? n & 128 ? 0x40 : 0x10 : 0;
-    return (n % 1000 < 800 ? 8 : 4) | (n % 50 < 12 ? 0x20 : 0) | (n % 24 < 6 ? 0x40 : 0) | (n % 170 < 8 ? 0x10 : 0) | (n % 600 < 5 ? 0x80 : 0); }
+    u32 own = plays_itself(p); if (~own) return own;
 #endif
     if (pad_own == 2 && !replay_on) {
         u32 v = ((volatile u32 *)UncachedAddr(pad_got))[p * 2], r = 0; if (v & 0xc000) return 0;        // nobody there
@@ -274,6 +280,9 @@ int main(void) {
     u32 sp; asm volatile("move %0, $sp" : "=r"(sp)); volatile char *pad = __builtin_alloca((sp - STACK_AT) & 0x1fff); pad[0] = 0; return game_main();
 }
 static int game_main(void) {
+#ifdef PROF
+    asm volatile(".set push; .set noreorder; b 1f; nop; .space 48; 1: .set pop");     // (as long as in the release, so that all behind it lies where it does there)
+#endif
     debug_init_isviewer(); joypad_init(); timer_close();     // (its timer for the pads would put off the next look of jit_look_around() by a minute)
     // The game lies at the end of the memory, at a place for large pages; the console's own memories fit behind it. What
     // everything else leaves over is for translated code.
