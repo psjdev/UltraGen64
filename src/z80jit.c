@@ -671,7 +671,8 @@ void z_run_on(s32 fresh) {
     while (z80.cycles > 0) {
         u32 pc = z80.pc.w;
         if ((z80.irq && z80.iff1) || z80.halted || pc >= 0x4000) {
-            if (pc >= 0x4000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles - 1; z80_interp(); z80_stop = 0; }
+            // (no sound program is there, but one that has crashed can get there: some of it at a time)
+            if (pc >= 0x4000 && !z80.irq && !z80.halted) { z80_stop = z80.cycles > 200 ? z80.cycles - 200 : 0; z80_interp(); z80_stop = 0; }
             else { z80_stop = z80.irq ? z80.cycles - 1 : 0; if (z80_stop < 0) z80_stop = 0; z80_interp(); z80_stop = 0; }
             continue;
         }
