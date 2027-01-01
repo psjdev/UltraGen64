@@ -2093,7 +2093,7 @@ int jit_ahead(void) {                // one stretch; 0: nothing to do
     }
     if (around) return clear_ahead();
     if (hunt) { ahead = 1; int more = hunt_step(); ahead = 0; if (more) return 1; }
-    return odd_step();
+    return odd_step() || clear_ahead();
 }
 // before the game starts: what can be found of it
 // Games that keep something in the upper byte of an address register: they are translated for that from the start (see
@@ -2573,10 +2573,15 @@ static int clear_some(int p, int most) {        // 0: none is left
     }
     ahead = was; clear_at = to; return to < a->n;
 }
+static int is_filled(u32 eighths) {        // the newest part, so far: one of its lanes or its tables
+    u32 most = part_size / 8 * eighths, base = (u32)parts[here].base; return (u32)lcp[0] - base >= most || (u32)lcp[1] - base >= most || side_left() <= side_size / nparts / 8 * (8 - (int)eighths);
+}
 static int clear_ahead(void) {
-    if (!around || here != front) return 0;
+    if (here != front || nparts < 2) return 0;
+    // The first time round it begins late: what goes is the code of the game's beginning, and much of that still runs
+    if (!around) { if (front != nparts - 1 || !is_filled(7)) return 0; around = 1; }
     int p = front + 1 == nparts ? 0 : front + 1; if (clearing == p && clear_at == parts[p].n) return 0;
-    if ((u32)((u8 *)lcp[0] - (u8 *)parts[here].base) < part_size / 2 && (u32)((u8 *)lcp[1] - (u8 *)parts[here].base) < part_size / 2 && side_left() > side_size / nparts / 2) return 0;
+    if (!is_filled(4)) return 0;
     clear_some(p, 24); return 1;
 }
 static void clear_part(int p) {
