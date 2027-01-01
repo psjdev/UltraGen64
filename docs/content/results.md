@@ -62,33 +62,47 @@ The RSP figure covers both drawing and FM sound. When the tour runs from start t
 
 ## Games
 
-For version 0.3.1, 113 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 42 of them are the most demanding games. The others are 64 games that were also tested with version 0.3.0, and 7 more picked at random.
+For version 0.3.2, 112 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 32 of them are among the most demanding games. Another 30 were also tested with version 0.3.1, and 50 more were picked at random from those that no release had been tested with.
 
 | Result after 33 seconds | Files |
 |---|---:|
-| no dropped frames, no audio dropouts | 86 |
-| less than 1% of frames dropped | 26 |
+| no dropped frames, no audio dropouts | 89 |
+| less than 1% of frames dropped | 23 |
 | 1% or more dropped | 0 |
-| doesn't run: a modified dump of Super Street Fighter II, which Genesis Plus GX can't start either | 1 |
 
-This is not an average of the whole library, because the most demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
+This is not an average of the whole library, because demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
+
+### Whole playthroughs
+
+Short tests mostly measure the start of a game. These games were played in ares from power-on to the end, with recorded button presses:
+
+| Game | Version | Length | Dropped frames | Audio dropouts |
+|---|---|---:|---:|---:|
+| Sonic 3 & Knuckles | 0.3.1 | 188 minutes | 9 | 0 |
+| Sonic the Hedgehog 3 | 0.3.0 | 102 minutes | 3 | 0 |
+| Sonic & Knuckles | 0.3.0 | 82 minutes | 3 | 0 |
+| Sonic Spinball | 0.2.8 | 53 minutes | 54 | 19 |
+| Knuckles in Sonic 2 | 0.2.7 | 59 minutes | 2 | 0 |
+| Sonic the Hedgehog 2 | 0.2.7 | 54 minutes | 0 | 0 |
+| Sonic the Hedgehog | 0.2.7 | 45 minutes | 0 | 0 |
+| Dr. Robotnik's Mean Bean Machine | 0.2.7 | 18 minutes | 2 | 0 |
 
 ### Compared with the previous release
 
-A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.1 compared with 0.3.0:
+A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.2 compared with 0.3.1:
 
-| | 0.3.0 | 0.3.1 |
+| | 0.3.1 | 0.3.2 |
 |---|---:|---:|
-| 42 most demanding games, 33 seconds each: dropped frames | 42 | 42 |
+| 32 of the most demanding games, 33 seconds each: dropped frames | 42 | 37 |
 | the same games: audio dropouts | 1 | 1 |
-| all 106 games tested with both releases, 33 seconds each: dropped frames | 54 | 52 |
-| the same games: audio dropouts | 1 | 1 |
+| all 62 games tested with both releases, 33 seconds each: dropped frames | 52 | 45 |
+| the same games: audio dropouts | 1 | 2 |
 
-0.3.1 mainly fixes two faults, so little changes here. With 0.2.8, the 42 most demanding games still dropped 287 frames and had 102 audio dropouts. Lawnmower Man drops the most frames: 7.
+The 50 games picked at random drop 2 frames together. Lawnmower Man, Kid Chameleon and Lillehammer '94 drop the most: 5 each.
 
 Since 0.3.0, when a scene takes too long for many frames in a row, its sound gets up to 15% longer (2% in European games) instead of breaking off. The game and its music then run a little slower for that moment.
 
-No game is marked as slower than before. F1 World Championship drops 3 frames instead of 0 and Alien Soldier 2 instead of 1.
+No game is marked as slower than before. NHL 97 drops 3 frames instead of 1.
 
 A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 
