@@ -432,9 +432,9 @@ static void io_addr(u32 abs) { li(RA, abs); IT(SW, RA, SP_, X_ADDR); }
 // Address registers that point at the video chip as a stretch is made for the 68000 that waits for it, or that it sets to that itself.
 // Unrolled code has rows of such accesses, and to find out about each by a fault costs far more than the access. A wrong guess only
 // makes an access slow.
-static u32 chip_regs, chip_at[7]; static int ahead;
+static u32 chip_regs, chip_at[7], chip_was[7]; static int ahead;
 static int on_a_chip(u32 a) { return (a & 0xffffe0) == 0xc00000; }
-static void chips_now(int on) { chip_regs = 0; if (on) for (int k = 0; k < 7; k++) if (on_a_chip(chip_at[k] = cpu68k.r[8 + k])) chip_regs |= 1 << k; }
+static void chips_now(int on) { chip_regs = 0; if (on) for (int k = 0; k < 7; k++) if (on_a_chip(chip_at[k] = cpu68k.r[8 + k])) chip_regs |= 1 << k, chip_was[k] = chip_at[k]; }
 static void chips_after(const ins_t *i) {       // MOVEA, LEA
     u16 op = i->op; int x = op >> 9 & 7; if (((op & 0xe1c0) != 0x2040 && (op & 0xf1c0) != 0x41c0) || x == 7) return;
     chip_regs &= ~(1 << x); if ((op & 0xf1ff) != 0x207c && (op & 0xf1ff) != 0x41f9) return;
@@ -446,6 +446,28 @@ static void chips_guess(const ins_t *i) {       // MOVE.L #command,(An) or 4(An)
     u16 op = i->op; int x = op >> 9 & 7, far = (op & 0xf1ff) == 0x217c; if (!ahead || (!far && (op & 0xf1ff) != 0x20bc) || x == 7) return;
     u32 v = code32(i->pc + 2); if (v & 0xff0c || !(v >> 30 & 1) || (far && code16(i->pc + 6) != 4)) return;
     chip_regs |= 1 << x; chip_at[x] = far ? 0xc00000 : 0xc00004;
+}
+// Other signs, in the code from pc on: settings of the chip (8xxx, 9xxx to 4(An)), or several writes to one (An) that doesn't step, which makes
+// no sense in memory. Two do for a register that has pointed there before (chip_was).
+static RARE void chips_ahead(u32 pc) {
+    u8 puts[8] = { 0 }, far[8] = { 0 }, over = 0;
+    for (int k = 0; k < 40; k++) {
+        ins_t i; look(pc, &i); u32 op = i.op, x = op >> 9 & 7, to = op >> 6 & 7, y = op & 7, by = op >> 3 & 7; if (i.kind >= K_END) break;
+        int move = op >> 12 == 3 || op >> 12 == 2; u32 was = over;
+        if (move && to == 2) { if (!(over >> x & 1)) puts[x] += 1 + ((op & 0xf1ff) == 0x30bc && code16(pc + 2) >> 13 == 4); }
+        else if (move && to == 5 && code16(pc + i.len - 2) == 4) { if (!(over >> x & 1)) far[x] += 1 + 3 * ((op & 0xf1ff) == 0x317c && code16(pc + 2) - 0x8000u < 0x1800); }
+        else if ((op & 0xffb8) == 0x48a8 && code16(pc + 4) == 4) far[y] += over >> y & 1 ? 0 : 2;
+        else if (move && (to == 1 || to == 3 || to == 4)) over |= 1 << x;
+        else if ((op & 0xf1c0) == 0x41c0 || (op >> 12 == 13 && (op >> 6 & 3) == 3) || (op >> 12 == 9 && (op >> 6 & 3) == 3)) over |= 1 << x;
+        if (by == 3 || by == 4) over |= 1 << y;
+        for (int z = 0; z < 7; z++) if (over >> z & 1 && !(was >> z & 1)) { u32 v = chip_was[z]; if (!(far[z] >= 4 || (far[z] >= 2 && puts[z]) || puts[z] >= 4 || (v && puts[z] + far[z] >= 2))) puts[z] = far[z] = 0; else puts[z] |= 128; }
+        pc += i.len;
+    }
+    for (int z = 0; z < 7; z++) {
+        if (over >> z & 1 && !(puts[z] & 128)) continue;
+        u32 v = chip_was[z], n = puts[z] & 127, f = far[z];
+        if (f >= 4 || (f >= 2 && n) || n >= 4 || (v && n + f >= 2)) chip_regs |= 1 << z, chip_at[z] = v ? v : 0xc00000;
+    }
 }
 static __attribute__((noinline)) int on_chip(int r, const addr_t *a, int what) {       // what: size, + 4 for a write
     static void (*const go[])(void) = { jit_s_lb, jit_s_lh, jit_s_lw, 0, jit_s_sb, jit_s_sh, jit_s_sw };
@@ -1833,7 +1855,7 @@ static block_t *compile(u32 pc) {
     again: take_room(); cp = lcp[lane];
     // an odd address: one that can stop behind any instruction, for when there are too few clocks left for a whole one
     int single = pc & 1; pc &= ~1;
-    in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips);
+    in_ram = (pc & 0xffffff) >= 0xe00000; int chips = !single && !ahead; chips_now(chips); if (ahead && !single && !in_ram) chips_ahead(pc); u32 chips_first = chip_regs;
     int n = gather(pc, single, single ? 12 : most); if (!n) return there;
     if (!ahead && jit_warm == WARM && (jit_made += n) >= 40) jit_warm = WARM_LATE;
     u32 p = the_end; int through = goes_through, tail = t[n - 1].kind;
@@ -1853,7 +1875,7 @@ static block_t *compile(u32 pc) {
     // the last instruction must find clocks left, as if they were counted one by one
     int first = 1; b->first = 1; if (!single) for (int k = 0; k < n - 1; k++) first += t[k].cyc + (t[k].kind == K_STEP ? 134 : t[k].dyn);
     b->first = first; if (in_ram || cp != start) w(carry(pc)); w(HEAD(first));
-    chips_now(chips); int lazy_to = 0, lazy_d = 0; nparts_of = 0; int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
+    chips_now(chips); if (ahead) chip_regs = chips_first; int lazy_to = 0, lazy_d = 0; nparts_of = 0; int cyc = 0, row_end = -1, seen = 0, pend = 0; u32 *stop[16], *at = start, *row_out = 0;
     for (int k = 0; k < n; k++) {
         ins_t *i = &t[k]; u16 op = i->op; int ea = op & 63; addr_t a; FITS(0); if (!single) chips_guess(i);
         if (single && k) { addiu(CYC, CYC, -cyc); cyc = 0; stop[k] = cp; w(carry(i->pc)); w(HEAD(1)); }
