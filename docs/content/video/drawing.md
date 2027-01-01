@@ -17,7 +17,7 @@ Then it goes through the line records and works out where the pixels of plane A,
 
 Some games scroll the planes in columns, where each pair of tiles has its own height. For those frames, another program, `src/rsp_cols.S`, runs as soon as the copy is complete. It works from copies of the lines and column heights, so the game doesn't have to wait for it. It draws these lines of a plane into a layer of their own: it lists which columns show which tiles on which lines, joins neighbours that stand at the same height, and passes on the place of each line. Lines whose columns all have the same height are treated like any other.
 
-If such a plane is also shifted sideways by a very different amount on every line, as in the wavy backgrounds of Red Zone, almost every line would need tiles of its own. Then `src/rsp_gather.S` puts these lines together from the decoded tile rows, in pieces of 16 pixels. It runs after the tile rows are ready.
+If such a plane is also shifted sideways by a very different amount on every line, as in the wavy backgrounds of Red Zone, almost every line would need tiles of its own. Then `src/rsp_gather.S` puts these lines together from the decoded tile rows, in pieces of 16 pixels. Each copy from main memory brings a piece of two lines. It runs after the tile rows are ready.
 
 Only the interlaced mode with double height, which very few games use, isn't handled by these programs. For that, `draw.c` makes the same two lists on the CPU.
 
@@ -38,9 +38,9 @@ flowchart TB
 ```
 
 1. **Prepare**, as described above.
-2. **Sprites** are drawn into a separate layer by `src/rsp_sprites.S`, one after the other in the order of the list. A sprite is drawn eight lines at a time: the RSP fetches that part of the layer, puts the sprite behind the pixels that are already there, and writes it back. Small tables count the sprites and pixels of every line, because the original has limits: 20 sprites and 320 pixels per line in the 320-pixel mode, 16 sprites and 256 pixels in the 256-pixel mode. If the frame has no sprites, this program isn't loaded.
+2. **Sprites** are drawn into a separate layer by `src/rsp_sprites.S`, one after the other in the order of the list. The RSP fetches all tiles of a sprite at once and draws it eight lines at a time: it fetches that part of the layer, puts the sprite behind the pixels that are already there, and writes it back. The next eight lines are already on their way while it works. Small tables count the sprites and pixels of every line, because the original has limits: 20 sprites and 320 pixels per line in the 320-pixel mode, 16 sprites and 256 pixels in the 256-pixel mode. If the frame has no sprites, this program isn't loaded.
 3. **Tile rows.** Tiles are stored with four bits per pixel. The RSP decodes them to one byte per pixel and adds the palette and priority.
-4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Frames with shadow and highlight have a loop of their own. It handles 16 pixels at a time with bit logic instead of comparisons, and skips the sprite part for every 32 pixels that no sprite touches.
+4. **Lines.** Plane B, plane A or the window, and the sprites are combined by priority, eight pixels at a time. Frames with shadow and highlight have a loop of their own. It handles 16 pixels at a time with bit logic instead of comparisons, and skips the sprite part for every 32 pixels that no sprite touches. Lines on which no sprite can change the brightness have a shorter loop, too.
 5. **Colours.** A last program, `src/rsp_colors.S`, makes the palettes and the command list for the RDP, see [below](#applying-colours-on-the-rdp).
 
 In these layers, each pixel is one byte:
