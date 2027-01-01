@@ -1246,7 +1246,7 @@ static int reads_like_code(u32 pc, int strict) {
         look(pc, &i); u32 op = i.op; if (op == 0 || op == 0xffff || pc >= rom_end) return 0;
         if (i.kind == K_STEPEND && op != 0x4e72 && op != 0x46fc && (op & 0xfff0) != 0x4e40) return 0;
         if (strict && (i.kind >= K_STEP || op < 0x40 || (op >> 12 == 0 && !(op & 0x1c0) && code16(pc + 2) > 0xff))) return 0;
-        if (i.kind == K_END) return !strict || k > 1;
+        if (i.kind == K_END) return !strict || k > 1 || ((op & 0xfffe) == 0x4ef8 || op == 0x4efa || op == 0x6000 ? reads_like_code(goes_to(pc, op), 0) : 0);     // (a row of jumps)
         if (i.kind == K_COND) { u32 t = pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(pc + 2)); if (t & 1 || t >= rom_end) return 0; }
         pc += i.len;
     }
@@ -1256,7 +1256,17 @@ static RARE void hunt_in(const ins_t *i) {
     u32 op = i->op, pc = i->pc & 0xffffff, t;
     if ((op & 0xf1fe) == 0x41f8 || (op & 0xf1ff) == 0x41fa) {                               // LEA
         t = op & 2 ? pc + 2 + (s16)code16(pc + 2) : op & 1 ? code32(pc + 2) : (u32)(s16)code16(pc + 2);
-        if (t < rom_end) job(t, t, 0), job(t, 0, 1), job(t, t, 2);
+        if (t < rom_end) {
+            job(t, t, 0), job(t, 0, 1), job(t, t, 2);
+            // or the end of an unrolled loop that is entered from behind: where the repeating begins
+            if (!(t & 1) && t > 0x400) for (int l = 2; l <= 16; l += 2) {
+                u32 a = t - 2 - l, low = t > 0x1200 ? t - 0x1000 : 0x200; while (a > low && (code16(a) == code16(a + l) || (code16(a - 2) == 0x6100 && code16(a - 2 + l) == 0x6100 && (u16)(code16(a) - l) == code16(a + l)))) a -= 2;
+                if (a + 2 + 5 * l > t) continue;
+                if (a <= low) break;       // (nothing but filling)
+                for (a += 2; a < t - 4 * l; a += 2) if ((t - a) % l == 0) { if (reads_like_code(a, 0)) later(a); break; }
+                break;
+            }
+        }
     } else if ((op & 0xf03f) == 0x203c || op == 0x4879) job(code32(pc + 2), 0, 0);          // a number that may be an address
     else if ((op & 0xf1ff) == 0x207b || (op & 0xf1ff) == 0x203b) job(pc + 2 + (s8)code16(pc + 2), 0, 1);       // MOVE.L t(PC,Dn)
     else if ((op & 0xf1ff) == 0x303b || (op & 0xf1ff) == 0xd0fb) {                          // MOVE.W t(PC,Dn), then JMP b(PC,Dn)
@@ -1789,7 +1799,7 @@ static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
             if (tgt == pc) break;
         }
     }
-    if (within && n >= 4) { there = enter_middle(pc, t, n, &over); if (there) return 0; }
+    if (within && n >= 2) { there = enter_middle(pc, t, n, &over); if (there) return 0; }
     if (hunt && !in_ram && !single) for (int k = 0; k < n; k++) hunt_in(&t[k]);
     // flags, from the end backwards
     int live = fALL;
