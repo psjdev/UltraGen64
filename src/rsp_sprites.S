@@ -106,8 +106,6 @@ _start:
     li t0, VK1
     lqv vK1, 0x00, t0
     lqv vK2, 0x10, t0
-    li t1, 0x1010
-    mtc2 t1, vK2.e5
     lqv vlane, 0x40, t0
     lqv veven, 0x50, t0
     vor vones, vz, vK2.e7
@@ -257,7 +255,6 @@ sprite:
     srl t0, attr, 13
     sll t0, 2
     lhu t0, VP_ATTRS(t0)
-    srl t0, 4
     mtc2 t0, vat.e0
     # from which 8 lines of it to which
     subu srow, slo, sy

@@ -27,7 +27,7 @@
 #define VP_WIDTH  0xEB4     /* 320 or 256 */
 #define VP_MAXSPR 0xEB8     /* sprites a line */
 #define VP_NTS    0xEBC     /* what the rows of the name tables are counted from */
-#define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word */
+#define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word: the attributes / 16, and what every pixel gets */
 #define VP_ATTRS  0xEE0     /* the same for sprites */
 #define VP_GROUPS 0xF00     /* 20 x first line, line after the last, a word of VP_LISTS: from where to where sprites hold */
 #define VP_SOON   0xF02     /* rsp_sprites.S leaves there instead, for each 8 lines, which 32 pixels it has drawn to: 30 halfwords, bit 0 on the left */

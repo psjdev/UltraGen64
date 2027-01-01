@@ -14,7 +14,7 @@
     .space VPARAMS
     .align 4
 K1:     .half 0xF000, 0x0F00, 0x00F0, 0x000F, 0x1000, 0x0100, 16, 1
-K2:     .half 0x0F0F, 0x0101, 0x4040, 0x0400, 0x00FF, 8, 7, 0xFFFF
+K2:     .half 0x0F0F, 0x0101, 0x4040, 0x0400, 0x00FF, 0x1010, 7, 0xFFFF
 K3:     .half 0x1F80, 0x2000, 0x4000, 0x1F00, 0x0780, 0x0700, 64, 0x2800   /* pixels times 128, as luv loads them */
 ONES:   .half 1, 1, 1, 1, 1, 1, 1, 1
 LANE:   .half 0, 1, 2, 3, 4, 5, 6, 7
@@ -27,9 +27,7 @@ EVEN:   .half 1, 0, 1, 0, 1, 0, 1, 0
 #define vK2   $v02
 #define vK3   $v03
 #define one   $v04
-#define vat   $v05
-#define c0v   $v06
-#define c1v   $v07
+#define vat   $v05          /* attributes / 16 */
 #define vEVEN $v31
 
 /* row pointers */
@@ -214,102 +212,101 @@ eight:                          # 8 pixels each from v16-v23
     addiu p7, 8
 
 # ---- a pattern of 32 bytes at t8, for the name table word in cellw, to 8 rows at p0-p7 ----
-# t7: table of attributes. Uses t0-t2, v6, v7, v16-v29.
+# t7: table of attributes. Uses t0, t1, v6-v30. Two lines are 8 bytes of two pixels, and so are two rows.
+.macro TWO from, pa, pb, mirror
+    lpv $v06.e0, \from, t8
+    .if \mirror
+    vand $v07, $v06, vK1.e1
+    vmudl $v06, $v06, vK1.e6
+    vor $v06, $v06, $v07
+    vor $v07, vz, $v06.q1
+    vmrg $v06, $v07, $v06.q0        # (VCC: every other lane)
+    .else
+    vand $v07, $v06, vK1.e0
+    vand $v06, $v06, vK1.e1
+    vmudl $v07, $v07, vK1.e4
+    vmadl $v06, $v06, vK1.e5
+    .endif
+    vadd $v07, $v06, vK2.e0         # colour 0 stays below 16
+    vand $v07, $v07, vK2.e5
+    vmudn $v07, $v07, vat.e0        # the attributes, where there is something
+    vmadn $v07, one, vat.e1         # the priority for shadow, everywhere
+    vmadn $v06, $v06, one
+    .if \mirror
+    slv $v06.e2, 0, \pa
+    slv $v06.e0, 4, \pa
+    slv $v06.e6, 0, \pb
+    slv $v06.e4, 4, \pb
+    .else
+    sdv $v06.e0, 0, \pa
+    sdv $v06.e4, 0, \pb
+    .endif
+    addiu \pa, 8
+    addiu \pb, 8
+.endm
 decode:
     srl t0, cellw, 13
     sll t0, 2
     addu t0, t7
-    llv vat.e0, 0, t0
     andi t1, cellw, 0x1000
     bnez t1, vflip
+    llv vat.e0, 0, t0
     andi t1, cellw, 0x800
-    lqv c0v, 0x00, t8
-    beqz t1, decode_go
-    lqv c1v, 0x10, t8
-hflip:                          # turn the four pixels of each word around, and the two words
-#ifdef PLAIN
-    OPT_BEGIN hflip, 0x3fff0000, 0
-    vne $v29, vEVEN, vz
-    .irp v, $v06, $v07
-    vand $v16, \v, vK1.e0
-    vand $v17, \v, vK1.e1
-    vand $v18, \v, vK1.e2
-    vand $v19, \v, vK1.e3
-    vmudl $v20, $v16, vK1.e6
-    vmadl $v20, $v17, vK1.e4
-    vmudn $v21, $v18, vK1.e6
-    vmadn $v21, $v19, vK1.e4
-    vor $v20, $v20, $v21
-    vor $v21, vz, $v20.q1
-    vmrg \v, $v21, $v20.q0
-    .endr
-    OPT_END hflip
-#else
-#include "../rsp/opt/rsp_vdp_hflip.inc"
-#endif
-    j decode_go
+    bnez t1, decode_h
     nop
-vflip:
-    llv c0v.e0, 28, t8
-    llv c0v.e2, 24, t8
-    llv c0v.e4, 20, t8
-    llv c0v.e6, 16, t8
-    llv c1v.e0, 12, t8
-    llv c1v.e2, 8, t8
-    llv c1v.e4, 4, t8
-    bnez t1, hflip
-    llv c1v.e6, 0, t8
-decode_go:
-    # two bytes of pixels a lane: each word's first two (u) and last two (w)
-.macro DEC v, ra, rb, rc, rd
-    vand $v16, \v, vK1.e0
-    vand $v17, \v, vK1.e1
-    vand $v18, \v, vK1.e2
-    vand $v19, \v, vK1.e3
-    vmudl $v20, $v16, vK1.e4
-    vmadl $v20, $v17, vK1.e5
-    vmudn $v21, $v18, vK1.e6
-    vmadn $v21, $v19, one
-    vadd $v22, $v20, vK2.e0         # colour 0 stays below 16
-    vadd $v23, $v21, vK2.e0
-    vmudl $v22, $v22, vK1.e4
-    vmudl $v23, $v23, vK1.e4
-    vand $v22, $v22, vK2.e1
-    vand $v23, $v23, vK2.e1
-    vmudn $v22, $v22, vat.e0        # the attributes, where there is something
-    vmadn $v22, $v20, one
-    vmadn $v20, one, vat.e1         # the priority for shadow, everywhere
-    vmudn $v23, $v23, vat.e0
-    vmadn $v23, $v21, one
-    vmadn $v21, one, vat.e1
-    ssv $v20.e0, 0, \ra
-    ssv $v21.e0, 2, \ra
-    ssv $v20.e1, 4, \ra
-    ssv $v21.e1, 6, \ra
-    ssv $v20.e2, 0, \rb
-    ssv $v21.e2, 2, \rb
-    ssv $v20.e3, 4, \rb
-    ssv $v21.e3, 6, \rb
-    ssv $v20.e4, 0, \rc
-    ssv $v21.e4, 2, \rc
-    ssv $v20.e5, 4, \rc
-    ssv $v21.e5, 6, \rc
-    ssv $v20.e6, 0, \rd
-    ssv $v21.e6, 2, \rd
-    ssv $v20.e7, 4, \rd
-    ssv $v21.e7, 6, \rd
-    addiu \ra, 8
-    addiu \rb, 8
-    addiu \rc, 8
-    addiu \rd, 8
-.endm
 #ifdef PLAIN
-    OPT_BEGIN decode, 0x3fff0000, 0
-    DEC $v06, p0, p1, p2, p3
-    DEC $v07, p4, p5, p6, p7
+    OPT_BEGIN decode, 0x7fffffc0, 0
+    TWO 0, p0, p1, 0
+    TWO 8, p2, p3, 0
+    TWO 16, p4, p5, 0
+    TWO 24, p6, p7, 0
     OPT_END decode
 #else
 #include "../rsp/opt/rsp_vdp_decode.inc"
+#endif
+    jr ra
+    nop
+vflip:
+    andi t1, cellw, 0x800
+    bnez t1, decode_hv
+    nop
+#ifdef PLAIN
+    OPT_BEGIN decode_v, 0x7fffffc0, 0
+    TWO 0, p7, p6, 0
+    TWO 8, p5, p4, 0
+    TWO 16, p3, p2, 0
+    TWO 24, p1, p0, 0
+    OPT_END decode_v
+#else
+#include "../rsp/opt/rsp_vdp_decode_v.inc"
+#endif
+    jr ra
+    nop
+decode_h:
+#ifdef PLAIN
+    OPT_BEGIN decode_h, 0x7fffffc0, 0
+    vne $v08, vEVEN, vz
+    TWO 0, p0, p1, 1
+    TWO 8, p2, p3, 1
+    TWO 16, p4, p5, 1
+    TWO 24, p6, p7, 1
+    OPT_END decode_h
+#else
+#include "../rsp/opt/rsp_vdp_decode_h.inc"
+#endif
+    jr ra
+    nop
+decode_hv:
+#ifdef PLAIN
+    OPT_BEGIN decode_hv, 0x7fffffc0, 0
+    vne $v08, vEVEN, vz
+    TWO 0, p7, p6, 1
+    TWO 8, p5, p4, 1
+    TWO 16, p3, p2, 1
+    TWO 24, p1, p0, 1
+    OPT_END decode_hv
+#else
+#include "../rsp/opt/rsp_vdp_decode_hv.inc"
 #endif
     jr ra
     nop
@@ -697,3 +694,5 @@ seg_load:
 4:  WAIT_IDLE t0                # nothing pushes out the lines of the one before
     jr ra
     nop
+
+    .org 0xFE0                  # (no more fits: the loader of the program before stands there)
