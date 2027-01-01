@@ -65,7 +65,7 @@ tests/replay.sh GAME.bin GAME.play                    # both builds
 
 A recording identifies the game by its SHA-256 hash and contains no data from it. Games that store measured times in their memory, such as GENBENCH60, don't give the same result in both builds.
 
-Seven games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2, Sonic the Hedgehog 3 (Europe), Sonic & Knuckles, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball (Europe). The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
+Eight games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2, Sonic the Hedgehog 3 (Europe), Sonic & Knuckles, Sonic 3 & Knuckles, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball (Europe). The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
 
 ## Sound
 
