@@ -30,7 +30,7 @@ enum { fC = 1, fV = 2, fZ = 4, fN = 8, fX = 16, fALL = 31, fNZVC = 15 };
 
 extern void jit_enter(void *code); extern void jit_idle(void);
 extern void jit_divu(void), jit_divs(void), jit_div0(void), jit_setccr(void), jit_rte(void), jit_setsr(void), jit_user(void), jit_getsr(void);
-extern void jit_leave(void), jit_leave_nopc(void), jit_link(void), jit_jump(void), jit_interp(void);
+extern void jit_leave(void), jit_leave_nopc(void), jit_link(void), jit_jump(void), jit_ask_odd(void), jit_interp(void);
 extern void jit_s_lb(void), jit_s_lbu(void), jit_s_lh(void), jit_s_lhu(void), jit_s_lw(void);
 extern void jit_s_sb(void), jit_s_sh(void), jit_s_sw(void);
 extern u8 jit_vec_tlb[], jit_vec_tlb_end[], jit_vec_gen[], jit_vec_gen_end[], jit_vec_page[], jit_vec_page_end[], jit_vec_gen_page[], jit_vec_gen_page_end[];
@@ -2131,6 +2131,7 @@ void *jit_do_short(u32 to, u32 *head) {
     void *code = get(to); if (was == *age && code != jit_leave_nopc && head[-1] == to && note_link((u32 *)((u32)(head - 1) | 2), code)) head[-1] = (u32)code;
     return code;
 }
+void *jit_do_odd(u32 pc) { return get(pc); }
 void *jit_lookup(u32 pc) {
     struct stop *q = resume(pc); void *c;
     if (q && (c = stop_again(q))) return c;
@@ -2146,7 +2147,7 @@ static u32 stale_code[8];
 void *jit_leave_stale_entry(void) { return stale_code; }
 // (Where that lies in an older part, as after jit_pack(), what stands here has to change when that is cleared.)
 static void go(u32 *from, void *to) { note_link((u32 *)((u32)from | 2), to); from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
-static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; li(AT, pc); jmp(jit_jump); nop(); cp = save; flush_icache(at, 16); }
+static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; li(AT, pc); jmp(pc & 1 ? jit_ask_odd : jit_jump); nop(); cp = save; flush_icache(at, 16); }
 // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
 // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
 static void ask_again(block_t *q) {
