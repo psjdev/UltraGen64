@@ -1,6 +1,6 @@
 // The Z80 translator against the interpreter: random programs, random lengths of run. Everything
 // must be equal: registers, clocks, memory, and each outside access with its time.
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include "../src/md.h"
 #include "../src/z80.h"

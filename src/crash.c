@@ -1,14 +1,14 @@
 // The screen after a crash: what one photo of it has to tell. Which build, which game, which test and picture of the test
 // game, what went wrong, where, and how the processor got there. The same goes to the debug log. A button leads on to
-// libdragon's own pages.
+// The RDK's own pages.
 //
 // None of this runs before a crash, and it isn't in anyone's way: the linker puts it into a gap that is there anyhow
-// (.crash, see tools/order.sh), and libdragon's two ways in are caught by the linker too (--wrap in the Makefile).
+// (.crash, see tools/order.sh), and the RDK's two ways in are caught by the linker too (--wrap in the Makefile).
 //
 // A crash can come anywhere: in an interrupt, with floating point off, with a broken stack or heap. So: no waiting for
 // interrupts, no floating point, no malloc. The picture goes where the game was, right under the stack. And a step in here that
 // crashes itself comes back in at crash(), which goes on with the next one.
-#include <libdragon.h>
+#include <rdk.h>
 #include <backtrace.h>
 #include <stdarg.h>
 #include "jit.h"
@@ -45,7 +45,7 @@ static const char version[25] = VERSION;                      // (always as long
 static void look(reg_block_t *r, int code) {
     c = (struct crash *)(0x80000000 + get_memory_size() - 65536); memset(c, 0, sizeof *c); c->part = -1; c->bad = bad_address;
     for (int i = 0; i < 32; i++) c->r[i] = r->gpr[i];
-    if (crash_sp) c->r[29] = crash_sp + (bad_address == crash_sp + 40 ? 576 : 0);      // (libdragon's handler has already taken its 576 bytes and failed at the first one)
+    if (crash_sp) c->r[29] = crash_sp + (bad_address == crash_sp + 40 ? 576 : 0);      // (the RDK's handler has already taken its 576 bytes and failed at the first one)
     c->was = (u32)r; c->sr = r->sr; c->cause = r->cr; c->pc = r->epc + (r->cr >> 31 ? 4 : 0); c->code = code;
 }
 static const char *failed(u32 *with) {
@@ -65,7 +65,7 @@ static void explain(void) {
     u32 with; const char *s = failed(&with);
     if (!c->code) snprintf(c->what, sizeof c->what, "%s: %08lX", s, with);
     else if (c->code == 1) {
-        // libdragon's assertf(): the message and what was asked for. The first line in case the message itself can't be read.
+        // the RDK's assertf(): the message and what was asked for. The first line in case the message itself can't be read.
         const char *asked = (const char *)c->r[4], *text = (const char *)c->r[5]; va_list args = (va_list)c->r[6];
         snprintf(c->what, sizeof c->what, "FAILED: %s", asked); if (text) vsnprintf(c->what + 8, sizeof c->what - 8, text, args);
     } else snprintf(c->what, sizeof c->what, "C++ EXCEPTION: %s", (const char *)c->r[5]);
@@ -91,14 +91,14 @@ static int over, unknown;
 static void called(void *arg, backtrace_frame_t *f) {
     u32 at = (u32)arg; int n = strlen(f->func); if (f->func[0] == '?') { unknown = !f->is_inline; return; }
     if (c->ncalls >= 7 || over || (c->code && (!memcmp(f->func, "debug_assert", 12) || !memcmp(f->func, "__inspector", 11)))) return;
-    if (c->ncalls && !memcmp(c->call[c->ncalls - 1], f->func, n) && c->call[c->ncalls - 1][n] == '+') return;       // (libdragon takes a function that was stopped for one that calls nothing, now and then, and then it comes twice)
+    if (c->ncalls && !memcmp(c->call[c->ncalls - 1], f->func, n) && c->call[c->ncalls - 1][n] == '+') return;       // (the RDK takes a function that was stopped for one that calls nothing, now and then, and then it comes twice)
     const char *file = strrchr(f->source_file, '/'); file = file ? file + 1 : f->source_file; char *s = c->call[c->ncalls++]; if (c->ncalls == 1) c->pc = at;
     snprintf(s, 72, f->source_line ? "%.42s+%lX %.18s:%d" : "%.50s+%lX", f->func, f->func_offset + (at - f->addr), file, f->source_line);
     if (!strcmp(f->func, "main")) over = 1;
 }
 static void name(u32 at) {
     u32 *p = (u32 *)at; backtrace_symbols_cb((void **)&p, 1, 0, called, (void *)at);
-    // In the middle of a long function libdragon only finds the places where it calls something, so take the last one before this
+    // In the middle of a long function the RDK only finds the places where it calls something, so take the last one before this
     for (int i = 0; i < 1000 && unknown; i++) if (*--p >> 26 == 3 || (*p & 0xfc00003f) == 9) unknown = 0, backtrace_symbols_cb((void **)&p, 1, 0, called, (void *)at);
     if (unknown && c->ncalls < 7) snprintf(c->call[c->ncalls++], 72, "%08lX", at);
     unknown = 0;
@@ -106,7 +106,7 @@ static void name(u32 at) {
 static void calls(void) {
     void *at[32]; int i = 1; const char *whose; u32 v;
     // The way through assembly is a guess, and may end in another crash: the function itself is there by then
-    // (not for recompiled code: there is nothing in there that libdragon could go by)
+    // (not for recompiled code: there is nothing in there that the RDK could go by)
     int here = MEMORY(c->pc), n = 1; if (here && in_game(c->pc, &whose) != ~0u) i = 0, at[0] = (void *)c->pc, here = 2;
     if (here == 1) name(c->pc);
     if (here < 2) n = backtrace(at, 32);
@@ -163,14 +163,14 @@ static void page(surface_t *to, exception_t *ex, joypad_buttons_t *keys) {
 }
 static void show(void) {
     surface_t s = surface_make_linear((u8 *)c - W * H * 2, FMT_RGBA16, W, H); page(&s, 0, 0); data_cache_hit_writeback_invalidate(s.buffer, W * H * 2);
-    // Straight to the hardware: libdragon's functions leave it to the next interrupt. The timing stays as it is, if there is one.
+    // Straight to the hardware: the RDK's functions leave it to the next interrupt. The timing stays as it is, if there is one.
     if (!(VI(0) & 3)) vi_init(), vi_reset();
     int pal = get_tv_type() == TV_PAL; VI(1) = PhysicalAddr(s.buffer); VI(2) = W; if (!VI(9)) VI(9) = pal ? 128 << 16 | 768 : 108 << 16 | 748; if (!VI(10)) VI(10) = pal ? 95 << 16 | 569 : 37 << 16 | 511;
     VI(12) = 1024; VI(13) = 1024; VI(6) |= 1; VI(0) = 0x3000 | 2 << 8 | 2;
 }
 void int_library(void);        // (irq.S)
 static void wait_for_a_button(void) {
-    int hit = 0; int_library(); for (u32 was = ~0;;) {      // and until it's let go: libdragon's pages would take it for the next one
+    int hit = 0; int_library(); for (u32 was = ~0;;) {      // and until it's let go: the RDK's pages would take it for the next one
         u32 now = 0; for (int i = 0; i < 4; i++) { joypad_buttons_t b = joypad_read_n64_inputs(i).btn; now |= b.l | b.r; }
         if (now & ~was) hit = 1; if (hit && !now) return; was = now; wait_ms(10);
     }
@@ -197,7 +197,7 @@ static void crash(reg_block_t *regs, int code) {
         case 7: if (!quiet) quiet = 1, log_calls(), quiet = 0; break;
         case 8: show(); break;
         case 9: wait_for_a_button(); break;
-        case 10: { int n = 0; while (n < 15 && inspector_pages[n]) n++; inspector_pages[n] = page; regs = (reg_block_t *)c->was; if (c->code) __real___onSyscallException(regs); else __real___onCriticalException(regs); } break;       // libdragon's pages, and this one with L
+        case 10: { int n = 0; while (n < 15 && inspector_pages[n]) n++; inspector_pages[n] = page; regs = (reg_block_t *)c->was; if (c->code) __real___onSyscallException(regs); else __real___onCriticalException(regs); } break;       // the RDK's pages, and this one with L
         case 11: show(); break;
         default: step = 12; wait_ms(100);
     }
@@ -207,6 +207,6 @@ void __wrap___onCriticalException(reg_block_t *regs) {
     crash(regs, 0);
 }
 reg_block_t *__wrap___onSyscallException(reg_block_t *regs) {
-    u32 code = *(u32 *)regs->epc >> 6 & 0xfffff; if (code == 1 || code == 2) crash(regs, code);     // libdragon's assertf(), and C++
+    u32 code = *(u32 *)regs->epc >> 6 & 0xfffff; if (code == 1 || code == 2) crash(regs, code);     // the RDK's assertf(), and C++
     return __real___onSyscallException(regs);
 }

@@ -4,7 +4,7 @@
 #include <string.h>
 #include "md.h"
 #ifdef N64
-#include <libdragon.h>
+#include <rdk.h>
 #endif
 #define VR16(a) ((u32)vram[a] << 8 | vram[(a) + 1])
 #define BIT(k) (1ull << (63 - (k)))
@@ -100,17 +100,24 @@ ASKS static u64 row(u32 nt, int c, int n, int mask) {        // the KBs that n c
     return s;
 }
 ASKS static int same(const u64 *a, const u64 *b) { for (const u64 *e = a + 128; a < e; a += 4, b += 4) if ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])) return 0; return 1; }
-// Each pair of cells has a height of its own (render_ref.c). Until a line that scrolls as a whole.
+// Each pair of cells has a height of its own (render_ref.c). Until a line that scrolls as a whole. Lines that scroll alike are taken
+// together, for a column meets a new row of cells only every 8 lines, and so are columns side by side that are at the same row.
 ASKS static u64 columns(const frame_t *f, int b, int l, u64 show) {
-    int at[21], next = 0; u64 wait = 0; u32 (*was)(u32 nt, int c, int n, int mask) = fresh; fresh = 0; for (int c = 0; c < 21; c++) at[c] = -1;
-    for (; l < f->height; l++) {
+    int at[21], next = 0, H = f->height; u64 wait = 0; u32 (*was)(u32 nt, int c, int n, int mask) = fresh; fresh = 0; for (int c = 0; c < 21; c++) at[c] = -1;
+    for (int e; l < H; l = e) {
         const line_t *t = &f->line[l]; if (l >= next) { wait = after(l, &next); if (!(wait & ~show)) break; }
-        if (!(t->flags & LF_ON)) continue;
+        e = l + 1; if (!(t->flags & LF_ON)) continue;
         if (!(t->flags & LF_COLS)) break;
-        const planes_t *p = &f->set[t->set]; const u16 *v = f->cols[t->cols]; u32 hs = b ? t->hs_b : t->hs_a, c0 = (hs + 15) >> 4, base = b ? p->nt_b : p->nt_a; int n = t->flags & LF_H40 ? 21 : 17;
-        for (int c = hs & 15 ? 0 : 1; c < n; c++) {
-            u32 vs = c ? v[c * 2 - 2 + b] : n == 21 ? v[38] & v[39] : 0; int y = (vs + l) >> 3 & p->hmask, here = t->set << 16 | (c0 & 255) << 8 | y; if (at[c] == here) continue;
-            at[c] = here; show |= wait & row((base + (y << (p->wsh + 1))) & 0xffff, ((c0 + c - 1) * 2) & p->wmask, 2, p->wmask);
+        const planes_t *p = &f->set[t->set]; const u16 *v = f->cols[t->cols]; u32 hs = b ? t->hs_b : t->hs_a, c0 = (hs + 15) >> 4, base = b ? p->nt_b : p->nt_a; int h40 = t->flags & LF_H40, n = h40 ? 21 : 17, first = hs & 15 ? 0 : 1;
+        for (const line_t *u = t + 1; e < H && e < next; e++, u++) { u32 h = b ? u->hs_b : u->hs_a; if (u->cols != t->cols || u->set != t->set || (u->flags & (LF_ON | LF_COLS | LF_H40)) != (LF_ON | LF_COLS | h40) || (h + 15) >> 4 != c0 || (hs ^ h) & 15 && !(h & 15 && hs & 15)) break; }
+        u8 y[21], z[21]; for (int c = first; c < n; c++) { u32 vs = c ? v[c * 2 - 2 + b] : h40 ? v[38] & v[39] : 0; y[c] = (vs + l) >> 3 & p->hmask; z[c] = ((vs + l) & 7) + e - l - 1 >> 3; }       // the first row and how many follow it
+        u32 key = t->set << 16 | (c0 & 255) << 8;
+        for (int c = first, d; c < n; c = d) {
+            for (d = c + 1; d < n && y[d] == y[c] && z[d] == z[c] && at[d] == at[c]; d++) ;
+            for (int k = 0; k <= z[c]; k++) {
+                int r = (y[c] + k) & p->hmask, here = key | r; if (at[c] == here) continue;
+                show |= wait & row((base + (r << (p->wsh + 1))) & 0xffff, ((c0 + c - 1) * 2) & p->wmask, (d - c) * 2, p->wmask); for (int i = c; i < d; i++) at[i] = here;
+            }
         }
     }
     fresh = was; return show;

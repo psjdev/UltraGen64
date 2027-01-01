@@ -1,5 +1,5 @@
 #!/bin/bash
-# order.sh OUT IN [OFFSET]: libdragon's linker script with the functions of src/hot.txt first (its order comes from tools/places), and the small variables
+# order.sh OUT IN [OFFSET]: the RDK's linker script with the functions of src/hot.txt first (its order comes from tools/places), and the small variables
 # (@N there: on to place N of the 16 KB instruction cache, or just on if that is less than 1 KB back, but not with @N!; .text begins at 0x400)
 # that every line needs side by side, at a place in the data cache (8 KB) that games' variables and stack use least:
 # those are at the start and end of the Genesis' 64 KB, which are aligned here. The initialised small ones come just

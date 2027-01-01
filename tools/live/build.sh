@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh: the page build/live/live.html, which runs the ultragen64.z64 that was built last. Needs Emscripten (em++, 7.0.5 works)
 # and git; ARES can name a copy of ares' source at the commit below, else it is fetched.
-set -e; cd "$(dirname "$0")/../.."; H=$PWD/tools/live; B=$PWD/build/live; N64_INST=${N64_INST:-/opt/libdragon}; mkdir -p "$B"
+set -e; cd "$(dirname "$0")/../.."; H=$PWD/tools/live; B=$PWD/build/live; N64_INST=${N64_INST:-/opt/rdk}; mkdir -p "$B"
 [ -f ultragen64.z64 ] && [ -f build/ultragen64.map ] || { echo "Build ultragen64.z64 first (make ultragen64.z64)."; exit 1; }
 ARES=${ARES:-$B/ares}; COMMIT=99a40a48677075c4b6b120ef69c656fe48fbed98
 [ -d "$ARES" ] || { git init -q "$ARES"; git -C "$ARES" fetch -q --depth 1 https://github.com/ares-emulator/ares.git $COMMIT; git -C "$ARES" checkout -q FETCH_HEAD; }

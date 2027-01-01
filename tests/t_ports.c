@@ -1,6 +1,6 @@
 // The sound chips' assembly (src/ports.S) against the same in C (src/sound.c as the PC has it): random writes, reads and frames for
 // both. The orders for the synthesis, the lists for the RSP and every answer must be equal.
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include "../src/md.h"
 #include "../src/fm.h"

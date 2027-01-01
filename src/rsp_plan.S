@@ -1,7 +1,8 @@
 ############################################################
 # What comes before the drawing (rsp_vdp.S), in a program of its own that loads that one at its end:
-#   lines    a copy of the picture's lines (md.h, line_t) and colour changes, since the next picture's are written over them
-#   copy     brings the copy of the video memory up to date and notes which 32 bytes of it are new, then sets signal 0
+#   lines    a copy of the picture's lines (md.h, line_t), colour changes and heights of columns, since the next picture's are written over them
+#   copy     brings the copy of the video memory up to date and notes which 32 bytes of it are new, then sets signal 0.
+#            If lines scroll by columns, rsp_cols.S runs now and comes back to here
 #   segs     finds where each line has its layers: which rows of the name tables it shows, unpacked (8 lines of 8-bit pixels each).
 #            They are kept from picture to picture
 #   strips   lists the pieces of these rows that are missing or not good any more
@@ -80,28 +81,29 @@ WPIECE: .long 0             /* the window's last piece of a line */
 _start:
     vxor vz, vz, vz
     veq $v02, vz, vz            # (clears what is left in VCO)
+    lw t3, P_WHAT(zero)
+    andi t0, t3, PLAN_COPIED    # back from rsp_cols.S
+    bnez t0, copied
+    andi t3, PLAN_COLS
 # ---- lines ----
-    lw s0, P_LINES(zero)
     li t9, 960-1                # (240 lines in 4 steps: what lies behind them is being written)
-    lw s1, P_LCOPY(zero)
-    lw t3, P_NCOPY(zero)
-    li t1, 4
+    lw s0, P_LINES(zero)
+    li t1, 0
     beqz s0, 2f
-    li t2, PL_BUFA
-1:  WAIT_FULL t0
-    COPY_IN t2, s0, t9
-    WAIT_FULL t0
-    COPY_OUT t2, s1, t9
-    addiu s0, 960
-    addiu s1, 960
-    addiu t1, -1
-    bnez t1, 1b
-    xori t2, PL_BUFA^PL_BUFB
-2:  move t1, t3                 # the same with the changes
-    li t3, 0
-    lw s0, P_CHANGES(zero)
-    bnez t1, 1b
+    lw s1, P_LCOPY(zero)
+    li t1, 4
+2:  jal copies
+    nop
+    lw s0, P_CHANGES(zero)      # the same with the changes
     lw s1, P_CCOPY(zero)
+    jal copies
+    lw t1, P_NCOPY(zero)
+    lw s0, P_COLS(zero)         # and the heights of the columns
+    lw s1, P_HCOPY(zero)
+    beqz t3, copy
+    nop
+    jal copies
+    lw t1, P_NHCOPY(zero)
 # ---- copy ----
 copy:
     li t9, 1024-1
@@ -181,6 +183,43 @@ copy_same:
 6:  WAIT_IDLE t0
     li t0, SP_WSTATUS_SET_SIG0
     mtc0 t0, COP0_SP_STATUS
+    lw t0, P_WHAT(zero)
+    andi t1, t0, PLAN_COLS
+    beqz t1, planned
+    xori t0, PLAN_COLS|PLAN_COPIED
+    # the CPU can go on writing. Lines that scroll by columns come first, from the copies
+    sw t0, P_WHAT(zero)
+    sw newlo, PL_KEPT+0(zero)
+    sw newhi, PL_KEPT+4(zero)
+    sw new32, PL_KEPT+8(zero)
+    lw t0, P_LCOPY(zero)
+    sw t0, P_LINES(zero)
+    lw t0, P_HCOPY(zero)
+    sw t0, P_COLS(zero)
+    lw s0, P_CCODE(zero)
+    li t3, 0xFE0-1
+    j load
+    li t2, 0x1000
+# t1 pieces of 960 bytes from s0 to s1. Uses t0, t2.
+copies:
+    beqz t1, 2f
+    li t2, PL_BUFA
+1:  WAIT_FULL t0
+    COPY_IN t2, s0, t9
+    WAIT_FULL t0
+    COPY_OUT t2, s1, t9
+    addiu s0, 960
+    addiu s1, 960
+    addiu t1, -1
+    bnez t1, 1b
+    xori t2, PL_BUFA^PL_BUFB
+2:  jr ra
+    nop
+copied:
+    lw newlo, PL_KEPT+0(zero)
+    lw newhi, PL_KEPT+4(zero)
+    lw new32, PL_KEPT+8(zero)
+planned:
     # room for the drawing program's data; its parameters come behind it
     lw t0, P_WHAT(zero)
     andi t1, t0, PLAN_LISTS

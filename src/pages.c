@@ -4,7 +4,7 @@
 // The TLB traps on a piece that isn't mapped. One that is in the pool goes from rom_pte into the TLB in a few
 // instructions (jit_vec_page in jit_entry.S), any other comes here. The C code sees the whole cartridge at ROM_VA, in
 // its own order, the same way.
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include "jit.h"
 #include "md.h"

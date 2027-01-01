@@ -4,7 +4,7 @@
 // found again by a sum over that memory (its "image").
 #include <string.h>
 #include <malloc.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include "svp.h"
 #include "jit.h"
 

@@ -2,7 +2,7 @@
 """rspopt.py UCODE.S SECONDS [NAME...]: schedules the regions between OPT_BEGIN name / OPT_END name of a ucode.
 The result goes to rsp/opt/UCODE_NAME.inc, which the source takes instead of the plain code unless built with -DPLAIN."""
 import sys, subprocess, os, re
-src, secs, only = sys.argv[1], sys.argv[2], sys.argv[3:]; N = '/opt/libdragon'; T = N + '/bin/mips64-elf-'; base = os.path.basename(src)[:-2]
+src, secs, only = sys.argv[1], sys.argv[2], sys.argv[3:]; N = '/opt/rdk'; T = N + '/bin/mips64-elf-'; base = os.path.basename(src)[:-2]
 subprocess.check_call([T+'gcc', '-march=mips1', '-mabi=32', '-DPLAIN', '-I'+N+'/mips64-elf/include', '-Isrc', '-L'+N+'/mips64-elf/lib', '-nostartfiles', '-Wl,-Trsp.ld', '-o', '/tmp/opt.elf', src])
 sym = dict((l.split()[2], int(l.split()[0], 16)) for l in subprocess.check_output([T+'nm', '/tmp/opt.elf'], text=True).splitlines() if len(l.split()) == 3)
 subprocess.check_call([T+'objcopy', '-O', 'binary', '-j', '.text', '/tmp/opt.elf', '/tmp/opt.bin']); text = open('/tmp/opt.bin', 'rb').read(); t0 = sym['_start'] & 0xfff

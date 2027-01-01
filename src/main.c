@@ -1,6 +1,6 @@
 // Mega Drive / Genesis emulator for the N64. The game lies 2 MB behind the emulator, where the
 // menus of flash carts put it.
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 #include "jit.h"
@@ -60,7 +60,7 @@ static void picture_time(void) {
 #define LAG 2
 static volatile int shown = -1, rdp_fb = -1; static volatile u32 vis; static volatile u8 fbh40[3]; static volatile u32 due[3]; static u32 slot;
 static volatile int ready[3], nready; static volatile u32 repeats;
-// Interlaced pictures: the TV shows field 0 half a line lower than field 1, so that is for the lower lines. libdragon expects
+// Interlaced pictures: the TV shows field 0 half a line lower than field 1, so that is for the lower lines. The RDK expects
 // one picture for both fields and moves it by half a line in field 0, which has to be taken back here: each has its own.
 static volatile u8 fbfield[3], beat = 2;    // beat: is field 0 at even times or at odd ones, 2 unknown
 u32 vi_wait = ~0u; extern u32 vi_own, pad_own; void int_library(void);      // see pads_start()
@@ -72,7 +72,7 @@ static void show(int b) {
     else if (on) { int k = *VI_V_CURRENT & 1; beat = (vis ^ k) & 1; low = !k; }
     vi_set_origin((u8 *)fbs[b] - (low ? 640 : 0), 320, 16); vi_write_masked(VI_Y_SCALE, 0x3ff0000, low ? 0x2000000 : 0); vi_write_masked(VI_X_SCALE, 0xfff, fbh40[b] ? 512 : 410); shown = b;   // (no floats: this is an interrupt)
 }
-// Once all is set up, the picture's interrupt comes straight here (irq.S), and the controllers are read here too, without libdragon's
+// Once all is set up, the picture's interrupt comes straight here (irq.S), and the controllers are read here too, without the RDK's
 // many functions for both. They stay in use for interlaced pictures and GameCube controllers. Reading the controllers: what to ask goes into
 // the PIF's memory once, after that every look at the memory makes it ask them again.
 static u32 pad_ask[16] PLACE(first.pads) __attribute__((aligned(16))), pad_got[16] PLACE(first.pads) __attribute__((aligned(16))); static u8 pads_plain;
@@ -94,11 +94,11 @@ void vblank(void *arg) {
     vis++; ai_feed();
     if (rdp_fb >= 0 && !(rcp_running() & 4)) { ready[nready++] = rdp_fb; rdp_fb = -1; }
     if (nready && (s32)(vis - due[ready[0]] - LAG) >= 0) {
-        int b = ready[0]; if (vi_own && fbfield[b]) { int_library(); return; }     // (the next time by libdragon)
+        int b = ready[0]; if (vi_own && fbfield[b]) { int_library(); return; }     // (the next time by the RDK)
         ready[0] = ready[1]; ready[1] = ready[2]; nready--;
         show(b);
     } else if (shown >= 0) { repeats++; if (fbfield[shown]) show(shown); }
-    if (vi_own) pads_start(); else if (pads_plain && vi_wait != ~0u && !--vi_wait) vi_own = 1, vi_wait = 4;      // (what libdragon has begun is over by the next time)
+    if (vi_own) pads_start(); else if (pads_plain && vi_wait != ~0u && !--vi_wait) vi_own = 1, vi_wait = 4;      // (what the RDK has begun is over by the next time)
 }
 
 // When pictures are full, or not empty for a second: where the processor is, 100 times a picture for 12 pictures, and what it's busy
