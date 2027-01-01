@@ -6,7 +6,7 @@ import sys
 
 CACHE = 16384
 START = 0x480                   # where the first function lies, behind the start-up code
-TOGETHER = 'jit_entry', 'z80_entry', 'jit_cold'      # short branches lead from one to the other
+TOGETHER = ('jit_entry', 'jit_regs', 'z80_entry', 'jit_cold'), ('jit_slow', 'jit_bytes')      # short branches lead from one to the other
 APART = 'vblank', 'jit_hot_end', 'main'
 
 unit = {}
@@ -27,14 +27,14 @@ for line in open(sys.argv[1]):
 fixed.append(('jit_hot_end', unit['jit_hot_end'][0] % CACHE, 8))        # translated code goes behind this place
 
 rows, at = [], START            # name or None for a gap, size
-seen = False
+seen = set()
 while fixed:
     def gap(u):
         return (u[1] - at) % CACHE
-    near = [u for u in fixed if u[0] in TOGETHER] if seen else []
+    near = [u for u in fixed if u[0] in seen]
     best = min(near or fixed, key=lambda u: (gap(u), -u[2]))
     fixed.remove(best)
-    seen |= best[0] in TOGETHER
+    seen.update(*(g for g in TOGETHER if best[0] in g))
     if gap(best):
         rows.append((None, at, gap(best)))
     at += gap(best)

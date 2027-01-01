@@ -32,10 +32,8 @@ static inline __attribute__((always_inline)) u32 clocks_now(void) { return TO_MC
 // Is a change at this time for a line that has been noted up to the one before? (before_change() in vdp.c, of which s comes)
 static inline __attribute__((always_inline)) int noted(u32 t, int s) { return (s32)(t + s) < vdp.line_done * MCLK_LINE; }
 enum { S_VS = MCLK_LINE - 2526, S_NOW = MCLK_LINE - (3326 + 1280) };
-extern u8 cols_new;
-// Notes the lines up to the one that this time (with s, as above) lies in, as vdp_catch_up() would, if they are like the line before
-// but for the scrolling and the colours. Games that change something on every line come here for each. (vdp_catch_up() asks here too.)
-__attribute__((noinline)) int note_lines(int upto) {
+extern u8 cols_new; extern u32 line_mask;
+static __attribute__((noinline)) int several_lines(int upto) {
     frame_t *f = frame; int l = vdp.line_done, wy = (R(18) & 0x1f) * 8, hm = R(11) & 3;
     typedef u64 __attribute__((may_alias)) four; four *o = (four *)&f->line[l];
     if (upto > f->height) upto = f->height; if (l >= upto) return 1;
@@ -47,6 +45,23 @@ __attribute__((noinline)) int note_lines(int upto) {
         u32 v = *(const u32 *)(hs + (hm == 0 ? 0 : hm == 3 ? l * 4 : hm == 2 ? (l >> 3) * 32 : (l & 7) * 4)); u64 a = (u64)(((0u - (v & 0xffff0000u)) | (-v & 0xffff)) & both) << 32;
         do { CLAIM(o); o[0] = a | (u64)((va + l) & 0xffff) << 16 | ((vb + l) & 0xffff); o[1] = what; o += 2; } while (++l < to);
     }
+    return 1;
+}
+// Notes the lines up to the one that this time (with s, as above) lies in, as vdp_catch_up() would, if they are like the line before
+// but for the scrolling and the colours. Games that change something on every line come here for each. (vdp_catch_up() asks here too.)
+// One line, the usual case, has a way of its own that needs few registers.
+__attribute__((noinline)) int note_lines(int upto) {
+    int l = vdp.line_done; if (upto != l + 1) return several_lines(upto);
+    frame_t *f = frame; typedef u64 __attribute__((may_alias)) four;
+    if (upto > f->height) return 1;
+    if (!l || vdp.line_dirty | vdp.set_dirty | f->interlace || (R(18) & 0x1f) * 8 == l) return 0;
+    four *o = (four *)&f->line[l]; u64 what = o[-1]; if (what >> 56 & LF_COLS) return 0;
+    CLAIM(o); o[1] = what; f->more[l] = 0; vdp.line_done = upto;
+    if (vdp.pal_dirty) f->npals++, vdp.pal_dirty = 0;
+    ((u8 *)o)[9] = f->npals - 1;
+    int hm = R(11); u32 at = (hm & 2 ? hm & 1 ? l : l & ~7 : hm & 1 ? l & 7 : 0) * 4, v = *(const u32 *)(vram + hs_base + at);
+    ((u32 *)o)[0] = ((0u - (v & 0xffff0000u)) | (-v & 0xffff)) & line_mask;
+    ((u32 *)o)[1] = (vdp.vsram[0] + l) << 16 | ((vdp.vsram[1] + l) & 0xffff);
     return 1;
 }
 static inline __attribute__((always_inline)) int line_at(s32 t) { int l = vdp.line_done; if (t >= (l + 1) * MCLK_LINE) return t / MCLK_LINE + 1; return l + (t >= l * MCLK_LINE); }      // (the first line behind it; most often the next)
