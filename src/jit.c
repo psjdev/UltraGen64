@@ -2431,7 +2431,7 @@ void jit_user_c(u32 ra) {
     cpu68k.pc = l.pc; cpu68k.cycles -= l.sum; jit_interp_c();
 }
 void jit_late(u32 ra) {
-    struct late *l = LATE_OF(ra); if (l->ra != ra || l->gen != jit_flushes) late_find(l, ra);
+    struct late *l = LATE_OF(ra, 0), *other = LATE_OF(ra, 1); if (!IS_LATE(l, ra)) { if (IS_LATE(other, ra)) l = other; else *other = *l, late_find(l, ra); }
     if (cpu68k.cycles >= l->rest) return;
     block_t *o = l->o; int end = END_OF_MARKS(o), at = l->at, sum = l->sum, k = l->k, best = -1, best_at = 0, best_sum = 0; u32 pc = l->pc, best_pc = 0;
     int left = cpu68k.cycles + sum, over = 0;
