@@ -60,17 +60,16 @@ static void op_freq(int ch, int g, u32 *fnp, int *kcp) {        // the number an
     *fnp = fn | bl << 12; *kcp = bl << 2 | note[fn >> 7];
 }
 static u32 inc_was[4][6];
-// Where the phase of an operator goes at each sample: from the note, with the vibrato (part 1), and the operator's own detune and multiple (part 2)
-static __attribute__((noinline)) u32 inc_note(int ch, int g, int *kc) {
-    u32 fb; op_freq(ch, g, &fb, kc); u32 fn = fb & 0x7ff, bl = fb >> 12, fh = fn >> 4, pms = reg[BANK(ch)][0xb4 + IN_BANK(ch)] & 7; fn <<= 1;
+// Where the phase of an operator goes at each sample: from the note, with the vibrato, and the operator's own detune and multiple.
+// For those from g up to end. (One function: in parts they threw each other out of the instruction cache at each step of the vibrato.)
+static __attribute__((noinline)) void incs(int ch, int g, int end) {
+    int kc; u32 fb; op_freq(ch, end == 4 ? 3 : g, &fb, &kc); u32 fn = fb & 0x7ff, bl = fb >> 12, fh = fn >> 4, pms = reg[BANK(ch)][0xb4 + IN_BANK(ch)] & 7; fn <<= 1;
     if (lfo.en && pms) {
         int p = lfo.cnt >> 2 & 31, l = p & 15; if (l & 8) l ^= 15;
         u32 fm = (fh >> sh1[pms][l]) + (fh >> sh2[pms][l]); if (pms > 5) fm <<= pms - 5; fm >>= 2;
         fn = (p & 16 ? fn - fm : fn + fm) & 0xfff;
     }
-    return (fn << bl) >> 2;
-}
-static __attribute__((noinline)) void inc_ops(int ch, int g, int end, u32 note, int kc) {
+    u32 note = (fn << bl) >> 2;
     if (kc > 0x1c) kc = 0x1c; const u8 *v = &reg[BANK(ch)][0x30 + IN_BANK(ch)] + g * 4; u32 *was = &inc_was[g][ch], at = (FM_INC_HI + g * 16 + ch * 2) << 16;
     for (; g < end; g++, v += 4, was += 6, at += 16 << 16) {
         u32 m = *v & 15, dt = *v >> 4, f = note, d = 0;
@@ -84,20 +83,20 @@ static __attribute__((noinline)) void inc_ops(int ch, int g, int end, u32 note, 
         cmd(at | inc >> 6); cmd((at + ((FM_INC_LO - FM_INC_HI) << 16)) | (inc << 10 & 0xffff));
     }
 }
-static void set_inc(int ch, int g) { int kc; u32 n = inc_note(ch, g, &kc); inc_ops(ch, g, g + 1, n, kc); }
-static __attribute__((noinline)) void set_incs(int ch) {        // all four
-    if (ch == 2 && reg[0][0x27] & 0xc0) { for (int g = 0; g < 4; g++) set_inc(ch, g); return; }
-    int kc; u32 n = inc_note(ch, 3, &kc); inc_ops(ch, 0, 4, n, kc);
+#define OWN_NOTES(ch) ((ch) == 2 && reg[0][0x27] & 0xc0)        // channel 3 can have a note for each operator
+static void set_inc(int ch, int g) { incs(ch, g, g + 1); }
+static void set_incs(int ch) { if (OWN_NOTES(ch)) for (int g = 0; g < 4; g++) set_inc(ch, g); else incs(ch, 0, 4); }
+// how much quieter the tremolo makes an operator that listens to it now (at rest the LFO holds it at its deepest: ECCO)
+static inline u32 tremolo(int ch) {
+    static const u8 as[4] = { 7, 3, 1, 0 }; u32 a = lfo.cnt & 0x40 ? lfo.cnt & 0x3f : lfo.cnt ^ 0x3f;
+    return (a & 0x3f) << 1 >> as[reg[BANK(ch)][0xb4 + IN_BANK(ch)] >> 4 & 3];
 }
 static void set_tl(int ch, int g) {
     int b = BANK(ch), r = IN_BANK(ch) + g * 4; u32 v = (reg[b][0x40 + r] & 0x7f) << 3;
     // Mode 2 of channel 3 (CSM): the chip leaves out the total levels (Micro Machines), and each turn of timer A presses the keys.
     // That starts the waves over; programs that time samples with it do so every few samples, and nothing is heard (Vectorman 2).
     if (ch == 2 && (reg[0][0x27] & 0xc0) == 0x80) { if (reg[0][0x27] & 1) { poke(FM_TL + g * 16 + ch * 2, 0x3ff); return; } v = 0; }
-    if (reg[b][0x60 + r] & 0x80) {        // (at rest the LFO holds the tremolo at its deepest: ECCO)
-        static const u8 as[4] = { 7, 3, 1, 0 }; u32 a = lfo.cnt & 0x40 ? lfo.cnt & 0x3f : lfo.cnt ^ 0x3f; a = (a & 0x3f) << 1;
-        v += a >> as[reg[b][0xb4 + IN_BANK(ch)] >> 4 & 3];
-    }
+    if (reg[b][0x60 + r] & 0x80) v += tremolo(ch);
     poke(FM_TL + g * 16 + ch * 2, v);
 }
 static struct { u8 at[24], n; struct { s16 level, heard; u8 mode, state, up, key, sl, lost, rate[4]; } o[32]; } ssg;
@@ -198,8 +197,15 @@ static int lfo_left(void) {
     return n;
 }
 // order samples up to this one; the vibrato and tremolo steps on the way are changes too
-static u32 lfo_hear;       // which channels listen to it: a bit each for the vibrato, eight further up for the tremolo
-static void lfo_listens(int ch, u32 v) { lfo_hear = (lfo_hear & ~(0x101 << ch)) | (v & 7 ? 1 << ch : 0) | (v & 0x30 ? 0x100 << ch : 0); }
+// Which channels listen to it: a bit each for the vibrato; eight further up for a tremolo that moves at each step; another eight
+// for the weakest one, which moves at every fourth step, as the vibrato does.
+static u32 lfo_hear;
+static u32 lfo_turns;           // the steps (of 32, by lfo.cnt >> 2) at which the vibrato of one of them changes: at most of the others it stays as it is
+static const u32 vib_turns[8] = { 0, 0x10101010, 0x24482448, 0x54545454, 0x66cc66cc, 0x76dc76dc, 0x76dc76dc, 0x76dc76dc };      // (from sh1 and sh2)
+static void lfo_listens(int ch, u32 v) {
+    u32 ams = v >> 4 & 3; lfo_hear = (lfo_hear & ~(0x10101 << ch)) | (v & 7 ? 1 << ch : 0) | (ams > 1 ? 0x100 << ch : ams << (ch + 16));
+    lfo_turns = 0; for (int c = 0; c < 6; c++) if (lfo_hear >> c & 1) lfo_turns |= vib_turns[(c == ch ? v : reg[BANK(c)][0xb4 + IN_BANK(c)]) & 7];
+}
 static __attribute__((noinline)) void lfo_run_to(int s) {
     if (!lfo_hear) {        // nobody: one piece, and only the count
         int n = s - cur, left = lfo_left(); if (n <= 0) return;
@@ -207,16 +213,21 @@ static __attribute__((noinline)) void lfo_run_to(int s) {
         n -= left; lfo.cnt = (lfo.cnt + 1 + n / lfo.len) & 127; lfo.quo = n % lfo.len; return;
     }
     while (cur < s) {
-        int n = s - cur, left = lfo_left(); if (n > left) n = left;
-        if (n) { run(n); cur += n; lfo.quo += n; }
-        if (n == left) {
-            lfo.quo = 0; lfo.cnt = (lfo.cnt + 1) & 127;
-            for (int ch = 0, h = lfo_hear & (lfo.cnt & 3 ? 0x3f00 : 0x3f3f); h; ch++, h = h >> 1 & 0x1f1f) {
-                if (!(h & 0x101)) continue;
-                u32 v = reg[BANK(ch)][0xb4 + IN_BANK(ch)];
-                if (v & 7 && !(lfo.cnt & 3)) set_incs(ch);
-                if (v & 0x30) for (int g = 0; g < 4; g++) if (reg[BANK(ch)][0x60 + IN_BANK(ch) + g * 4] & 0x80) set_tl(ch, g);
-            }
+        int n = 0, most = s - cur, left = lfo_left(), cnt = lfo.cnt; u32 h = 0;
+        for (; !h; left = lfo.len) {        // up to the next step that somebody hears
+            if (left > most - n) { lfo.quo += most - n; n = most; break; }
+            n += left; lfo.quo = 0; cnt = (cnt + 1) & 127;
+            h = lfo_hear & (cnt & 3 ? 0x3f00 : lfo_turns >> (cnt >> 2) & 1 ? 0x3f3f3f : 0x3f3f00);
+        }
+        lfo.cnt = cnt; if (n) { run(n); cur += n; }
+        for (int ch = 0; h; ch++, h = h >> 1 & 0x1f1f1f) {
+            if (!(h & 0x10101)) continue;
+            int b = BANK(ch); const u8 *r = &reg[b][0x60 + IN_BANK(ch)];
+            if (h & 1 && vib_turns[r[0x54] & 7] >> (cnt >> 2) & 1) set_incs(ch);
+            if (!(h & 0x10100)) continue;
+            if (OWN_NOTES(ch)) { for (int g = 0; g < 4; g++) if (r[g * 4] & 0x80) set_tl(ch, g); continue; }
+            u32 quiet = tremolo(ch), at = (FM_TL + ch * 2) << 16;
+            for (const u8 *e = r + 16; r < e; r += 4, at += 16 << 16) if (*r & 0x80) cmd(at | (((r[-0x20] & 0x7f) << 3) + quiet));
         }
     }
 }
