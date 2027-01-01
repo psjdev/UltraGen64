@@ -305,7 +305,7 @@ static int game_main(void) {
         // saved half a second after the last change
         static int quiet; if (md.sram_dirty) { md.sram_dirty = 0; quiet = 30; } else if (quiet && !--quiet) save_store();
         if (pad_own != 2 || replay_on) joypad_poll(); FRAME_HOOK for (int i = 0; i < 4; i++) md.pad[i] = pads(i);
-        t_wait = 0; jit_warm = WARM; jit_made = 0; md_frame(); int k = snd_frame_end();
+        t_wait = 0; jit_warm = WARM; jit_made = z_made = 0; md_frame(); int k = snd_frame_end();
         u32 t1 = TICKS_READ(), used = t1 - t0 - t_wait;
         alen[atop] = k; rcp_fm_queue(abuf[atop], k); atop = (atop + 1) % ABUFS; snd_frame_next(k); sound_length();
         t_cpu += used; if (used > tmax) tmax = used; n++; t_frame += TICKS_READ() - t0; if (used < TICKS_PER_SECOND / 60 / 4 * 3) z80_tidy();

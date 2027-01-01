@@ -509,9 +509,16 @@ static int nops(u32 pc, int most) {
 }
 static u8 rows[0x2000];
 extern void z_to_c(void);
+// A game that loads another sound program has up to 300 stretches of it made at once, which took two frames. So behind the first Z_FULL in a
+// frame (main.c sets z_made back) a new place stays with the interpreter, until it has come up Z_MANY times or the next frame begins.
+#define Z_FULL 24
+#define Z_MANY 12
+int z_made; static u8 met[0x2000];
+static inline int z_later(u32 pc) { return z_made >= Z_FULL && !exact && met[pc & 0x1fff] < Z_MANY && ++met[pc & 0x1fff]; }
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
     int row = !exact && !rb(pc) && nops(pc, 16); if (row && rows[pc & 0x1fff] < 200) { rows[pc & 0x1fff]++; z80.pc.w = pc; return z_to_c; }
+    if (z_later(pc)) { z80.pc.w = pc; return z_to_c; }
     if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) start_again();
     int n = 0; u32 p = pc, top = (pc | 0x1fff) + 1; total = 0;
     while (n < LONGEST) {
@@ -605,7 +612,7 @@ void *z_translate(u32 pc) {
     flush_icache(aside, (u8 *)cp - (u8 *)aside); far_cp = cp; cp = over; flush_icache(start, (u8 *)cp - (u8 *)start);
     for (int k = 0; k < n; k++) for (int b = 0; b < t[k].len; b++) if (changed[(t[k].pc + b) & 0x1fff] < 3) z_mem.mark[(t[k].pc + b) & 0x1fff] = 1;
     if (t[n - 1].op == 0 && t[n - 1].len == 1 && rb(p - 1)) { if (p < top && changed[p & 0x1fff] < 3) z_mem.mark[p & 0x1fff] = 1; p++; }
-    z_blocks++; if (exact) return start;
+    z_blocks++; z_made++; if (exact) return start;
     blk[nblk++] = (zblock_t){ pc, p, start, miss, out }; shorts[pc & 0x1fff] = 0;
     if (last) { *last = 2u << 26 | ((u32)start >> 2 & 0x3ffffff); flush_icache(last, 4); } else z_table[pc] = start;
     return start;
@@ -710,9 +717,9 @@ void z_run_on(s32 fresh) {
         if (!z80_ram[pc & 0x1fff] && z_table[pc] == z_new) { int n = nops(pc, (z80.cycles + 3) / 4); if (n) { z80.pc.w = pc + n; z80.r += n; z80.cycles -= n * 4; continue; } }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
-        if (z_table[pc] == z_new && cold[pc & 0x1fff] < z_cold) {
-            cold[pc & 0x1fff]++; u32 q;
-            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && (u16)(z80.pc.w - q - 1) < 4 && z80.pc.w < 0x4000 && z_table[z80.pc.w] == z_new && (z80_ram[z80.pc.w & 0x1fff] || !nops(z80.pc.w, 16)));
+        if (z_table[pc] == z_new && ((cold[pc & 0x1fff] < z_cold && ++cold[pc & 0x1fff]) || z_later(pc))) {
+            u32 q;
+            do { q = z80.pc.w; z80_stop = z80.cycles - 1; z80_interp(); } while (z80.cycles > 0 && !z80.halted && !z80.ei_wait && !(z80.irq && z80.iff1) && z80.pc.w < 0x4000 && z_table[z80.pc.w] == z_new && ((u16)(z80.pc.w - q - 1) < 4 || z_later(z80.pc.w)) && (z80_ram[z80.pc.w & 0x1fff] || !nops(z80.pc.w, 16)));
             z80_stop = 0; if (z80.cycles <= 0) return;
             pc = z80.pc.w; if (z80.halted || z80.ei_wait || (z80.irq && z80.iff1) || pc >= 0x4000) continue;
         }
