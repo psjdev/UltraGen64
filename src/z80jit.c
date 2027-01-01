@@ -94,7 +94,7 @@ static void look(u32 pc, zi_t *i) {
                     case 3: i->cyc = 20; i->len = 4; return;
                     case 4: i->sets = fALL; return;
                     case 6: i->kind = K_STEP; return;
-                    case 7: { static const u8 t[8] = { 9, 9, 9, 9, 18, 18, 8, 8 }; i->cyc = t[o >> 3 & 7]; if (o == 0x5f) { i->sets = fALL & ~fC; return; } i->uses = fALL; i->kind = (o >> 3 & 7) < 6 ? K_STEPEND : K_STEP; return; }
+                    case 7: { static const u8 t[8] = { 9, 9, 9, 9, 18, 18, 8, 8 }; i->cyc = t[o >> 3 & 7]; if (o == 0x5f || o == 0x67 || o == 0x6f) { i->sets = fALL & ~fC; return; } i->uses = fALL; i->kind = (o >> 3 & 7) < 6 ? K_STEPEND : K_STEP; return; }
                     default: i->uses = fALL; i->kind = K_STEPEND; return;
                 }
                 if ((o & 0xf7) == 0xa0) { i->cyc = 16; i->sets = fP | fH | fN | fXY; return; }     // LDI, LDD
@@ -338,7 +338,12 @@ static void one(zi_t *i, int need) {            // everything without a jump
         case 2: adcsbc16(p, o & 8, need); return;
         case 3: at_word(o & 8 ? 1 : 3, p, 2); return;
         case 4: move(A1, A); li(A, 0); alu(2, A1, need); return;
-        case 7:             // LD A,R: some sound programs make a random number of it in every round of their main loop
+        case 7:
+            if (o != 0x5f) {        // RRD, RLD
+                rd(T5, HL); if (o & 8) { sll(T0, T5, 4); andi(AT, A, 15); srl(T5, T5, 4); } else { srl(T0, T5, 4); sll(AT, A, 4); andi(T5, T5, 15); }
+                or_(T0, T0, AT); andi(A, A, 0xf0); or_(A, A, T5); andi(T5, T0, 0xff); fl_begin(); fl_table(A, need, SZPT); fl_end(need, fALL & ~fC); wr(T5, HL); return;
+            }
+            // LD A,R: some sound programs make a random number of it in every round of their main loop
             lui(V1, ((u32)&z80 + 0x8000) >> 16); IT(LBU, T5, V1, (u32)&z80.r7); addiu(A, R, count); andi(A, A, 0x7f); or_(A, A, T5);
             fl_begin(); fl_table(A, need, SZT); if (need & fP) { IT(LBU, AT, V1, (u32)&z80.iff2); sltu(AT, ZR, AT); sll(AT, AT, 2); fl_or(AT); } fl_end(need, fALL & ~fC); return;
         }

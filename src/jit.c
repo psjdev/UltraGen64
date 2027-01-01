@@ -683,7 +683,7 @@ int m68k_quick(u32 op);
 u16 jit_ops[65536]; void jit_print_ops(void) { for (int k = 0; k < 14; k++) { int b = 0; for (int i = 0; i < 65536; i++) if (jit_ops[i] > jit_ops[b]) b = i; if (!jit_ops[b]) break; debugf("STEP %04x %d\n", b, jit_ops[b]); jit_ops[b] = 0; } memset(jit_ops, 0, sizeof jit_ops); }
 #endif
 void jit_div0_c(void) { cpu68k.fc = cpu68k.fv = cpu68k.fn = 0; cpu68k.fz = 1; cpu68k.cycles -= 38; m68k_exception(5, cpu68k.pc); }
-static void go_wary(void) { jit_wary = jit_want_flush = 1; memset(tagged, 0, sizeof tagged); ntagged = 0; }
+static void go_wary(void) { jit_wary = 1; jit_want_flush |= 1; memset(tagged, 0, sizeof tagged); ntagged = 0; }
 // The first of them go to the interpreter, for as long as an address register holds one (run_bad()): many games have one in a few hundred
 // instructions only. Everything is made again when that takes more than a 16th of the time, with one frame to begin with.
 static int bad_left = 128000;
@@ -1458,7 +1458,7 @@ static void links_reset(void) { link_free = 0; for (u32 k = 0; k < link_room; k+
 static int is_newer(int a, int b) { int x = front - a, y = front - b; return around ? (x < 0 ? x + nparts : x) < (y < 0 ? y + nparts : y) : a > b; }     // (will be cleared later)
 static int note_link(u32 *from, const void *to) {       // 0: no room
     int f = PART_OF(from), p = PART_OF(to); if (!is_newer(f, p)) return 1;
-    struct links *l = parts[p].links; if (!l || l->n == 30) { if (!(l = link_free)) { jit_want_flush = 1; return 0; } link_free = l->next; l->next = parts[p].links; l->n = 0; parts[p].links = l; }
+    struct links *l = parts[p].links; if (!l || l->n == 30) { if (!(l = link_free)) { jit_want_flush |= 1; return 0; } link_free = l->next; l->next = parts[p].links; l->n = 0; parts[p].links = l; }
     l->at[l->n++] = (u32)from | (parts[f].age & 1); return 1;
 }
 static block_t *end_of(int p) { return &blocks[p == here ? nblocks : parts[p].n]; }
@@ -1486,7 +1486,7 @@ static struct inside { u32 pc, *to; } *insides;
 u8 warmth[0x4000]; int jit_warm = 14;     // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
-    memset(win_blocks, 0, sizeof win_blocks); jit_want_flush = changed = 0; ways_gone();
+    memset(win_blocks, 0, sizeof win_blocks); jit_want_flush &= BAD; changed = 0; ways_gone();
     memset(hash, 0, sizeof hash); around = 0; pack_from = pack_end = pack_thunks = 0; memset(thunks_in, 0, sizeof thunks_in); memset(first_in, 0, sizeof first_in);
     for (int i = 0; i < nparts; i++) empty_part(&parts[i]); links_reset(); front = behind = 0; clearing = -1; enter_part(0);
     spare_thunks = parts[nparts - 1].end; for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 1024) thunks_at(a & ~1023), thunks_at(a | 1023); if (hot & 1023) for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 0x4000) thunks_at(a + hot), thunks_at(a + hot - 4); memset(at_place, 0, sizeof at_place); memset(reach, 0, 16384);
@@ -1527,7 +1527,7 @@ static u32 *new_thunk(const u32 *from) {
         if (!((u32)side_thunks & 1023)) {
             u32 a = ((u32)lcp[1] + 1023) & ~1023; if ((a & 0x3fff) + 1024 > hot) a = (a & ~0x3fff) + 0x4000;
             if (hot < 2048 || a >= (u32)parts[here].end) {
-                if (code_end - spare_thunks < SPARE_THUNKS / 8) jit_want_flush = 1;
+                if (code_end - spare_thunks < SPARE_THUNKS / 8) jit_want_flush |= 1;
                 assertf(spare_thunks < code_end, "no room for a call"); spare_thunks += 16; return spare_thunks - 16;
             }
             clear_up_to(1, a); memset((u32 *)a, 0, 1024); thunks_at(a); lcp[1] = (u32 *)(a + 1024); side_thunks = (u32 *)a;
@@ -2644,7 +2644,7 @@ static void bad_top(u32 *site) {
     if (end) pc += i.len, cb += i.cyc;
     if (!jit_wary && cpu68k.r[*site >> 21 & 31] >> 30 == 2) jit_want_flush |= BAD;
     else if (!is_tagged(pc)) {
-        if (ntagged > 700) memset(tagged, 0, sizeof tagged), ntagged = 0, jit_want_flush = 1;
+        if (ntagged > 700) memset(tagged, 0, sizeof tagged), ntagged = 0, jit_want_flush |= 1;
         u32 h = pc >> 1 & 1023; while (tagged[h]) h = (h + 1) & 1023; tagged[h] = pc; ntagged++;
     }
     if (!jit_want_flush) { block_t **h = &hash[b->pc >> 1 & (HASH - 1)]; while (*h && (*h)->pc != b->pc) h = &(*h)->next; if (*h) make_again(h); }
@@ -2803,8 +2803,8 @@ void jit_run(s32 cycles) { cpu68k.cycles = cycles; jit_go(); }
 void jit_go(void) {
     while (cpu68k.cycles > 0) {
         if (jit_want_flush) {
-            int want = jit_want_flush; if (want & 1) jit_flush(); else if (jit_want_flush = 0, want & 2) jit_forget(changed);
-            if (want & BAD && !jit_wary) { jit_want_flush |= BAD; run_bad(); continue; }
+            int want = jit_want_flush; if (want & 1) jit_flush(); else if (jit_want_flush &= BAD, want & 2) jit_forget(changed);
+            if (want & BAD) { if (!jit_wary) { run_bad(); continue; } jit_want_flush &= ~BAD; }
         }
         if ((s32)(cpu68k.r[15] ^ cpu68k.r[15] << 1) < 0) cpu68k.r[15] &= 0xffffff;
         if (cpu68k.irq && m68k_take_irq()) cpu68k.cycles -= 56;
