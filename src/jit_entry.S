@@ -779,7 +779,7 @@ fast_ra:
     lw AT, X_AT(sp); lw v0, X_V0(sp); lw v1, X_V1(sp)
     jr ra
     lw a0, X_A0(sp)
-    .macro SLOW name, fn, ld
+    .macro SLOW name, fn, ld, ext
     .globl \name
 \name:
     RAM ram_h
@@ -787,14 +787,17 @@ fast_ra:
     \ld
 1:  jal vdp_stat
     nop
-    bgtz v0, fast_done
+    bltz v0, 2f
+    \ext
+    b fast_done
     sw v0, X_VAL(sp)
+2:
     lui AT, %hi(\fn)
     b slow_in
     addiu AT, AT, %lo(\fn)
     .endm
-    SLOW jit_s_lh,  jit_c_lh, "lh $3, 0($2)"
-    SLOW jit_s_lhu, bus_r16,  "lhu $3, 0($2)"
+    SLOW jit_s_lh,  jit_c_lh, "lh $3, 0($2)", "sll $2, $2, 16; sra $2, $2, 16"
+    SLOW jit_s_lhu, bus_r16,  "lhu $3, 0($2)", "nop"
     .globl jit_s_lw
 jit_s_lw:
     IN
@@ -808,7 +811,7 @@ jit_s_lw:
     b fast_done
     sw v1, X_VAL(sp)
 
-# The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes v0, v1, a0, ra. Games
+# The video chip's status, if at is its address (C00004 to C00007), as status() in vdp.c has it: v0, or -1. Changes at, v0, v1, a0, ra. Games
 # that write to the chip word by word ask whether its queue is full before each of them.
     .section .text.vdp_stat, "ax", @progbits
     .weak frame, vdp_stat       # (tests/t_jit.c has other things at that address)
@@ -905,6 +908,76 @@ vdp_stat:
     lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp)
     jr ra
     lw t8, FN(sp)
+# The place of the beam, if it is asked for that (C00008 to C0000F), as hv_at() in vdp_queue.h has it, unless the counters stand still.
+9:  li v1, -5
+    and v0, v0, v1
+    lui v1, 0xc0
+    ori v1, v1, 8
+    bne v0, v1, 9f
+    lui a0, %hi(vdp)
+    lbu v0, %lo(vdp)(a0)
+    addiu a0, a0, %lo(vdp)
+    andi v0, v0, 2
+    bnez v0, 9f
+    lui v1, %hi(md)
+    addiu v1, v1, %lo(md)
+    sw a1, FC(sp); sw a2, FV(sp); sw a3, FX(sp)
+    lw v0, MD_END(v1)
+    lw a1, MD_HELD(v1)
+    lw a2, MD_CLKS(v1)
+    subu v0, v0, a1
+    subu v0, v0, fp
+    multu v0, a2
+    li a3, 3420
+    lbu a2, 12(a0)
+    lbu a0, VDP_REG1(a0)
+    lw v1, MD_LINES(v1)
+    mflo v0
+    srl v0, v0, 10                  # now, in master clocks
+    andi a2, a2, 1                  # a wide picture?
+    divu zero, v0, a3
+    beqz a2, 1f
+    ori a3, zero, 52429             # x * 171 / 3420 = x * 52429 >> 20 for every x in a line
+    ori a3, zero, 64693             # x * 211 / 3420
+1:  mfhi a1
+    mflo v0
+    sltiu AT, a1, 2690
+    xori AT, AT, 1
+    multu a1, a3
+    addu v0, v0, AT                 # the line
+    slt AT, v0, v1
+    beqzl AT, 2f
+    subu v0, v0, v1
+2:  mflo a1
+    bnez a2, 3f
+    srl a1, a1, 20
+    sltiu AT, a1, 0x94
+    beqzl AT, 4f
+    addiu a1, a1, 0xe9 - 0x94
+    b 4f
+    nop
+3:  sltiu AT, a1, 0xb7
+    beqzl AT, 4f
+    addiu a1, a1, 0xe4 - 0xb7
+4:  xori AT, v1, 262
+    beqz AT, 5f
+    sltiu AT, v0, 235
+    andi a0, a0, 8
+    addiu a0, a0, 259
+    sltu AT, v0, a0
+    beqzl AT, 6f
+    addiu v0, v0, -57
+    b 6f
+    nop
+5:  beqzl AT, 6f
+    addiu v0, v0, -6
+6:  sll v0, v0, 8
+    andi v0, v0, 0xff00
+    andi a1, a1, 0xff
+    or v0, v0, a1
+    lw a1, FC(sp); lw a2, FV(sp)
+    jr ra
+    lw a3, FX(sp)
 9:  jr ra
     li v0, -1
 
@@ -1359,7 +1432,7 @@ vram_go_on:
 
     .section .text.jit_slow, "ax", @progbits
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, the controllers, and the video chip's place of the beam
-    .macro FAST_LB name, z, pad, beam, slow, ld, ext
+    .macro FAST_LB name, z, pad, slow, ld, ext
     .globl \name
 \name:
     RAM ram_b
@@ -1376,7 +1449,7 @@ vram_go_on:
     nop
     jal vdp_stat
     nop
-    bltz v0, 5f                     # (the status, a byte of it?)
+    bltz v0, 9f                     # (the status or the beam, a byte of it?)
     lw AT, X_ADDR(sp)
     andi AT, AT, 1
     beqzl AT, 1f
@@ -1384,10 +1457,6 @@ vram_go_on:
 1:  \ext
     b fast_done
     sw v0, X_VAL(sp)
-5:  jal \beam
-    addiu a0, sp, X_ADDR
-    b 4f
-    nop
 2:  jal \z
     nop
     b 4f
@@ -1400,8 +1469,8 @@ vram_go_on:
     b slow_in
     addiu AT, AT, %lo(\slow)
     .endm
-    FAST_LB jit_s_lb,  fast_zlb,  fast_plb,  fast_vlb,  jit_c_lb, "lb $3, 0($2)", "sll $2, $2, 24; sra $2, $2, 24"
-    FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, fast_vlbu, bus_r8,   "lbu $3, 0($2)", "andi $2, $2, 255"
+    FAST_LB jit_s_lb,  fast_zlb,  fast_plb,  jit_c_lb, "lb $3, 0($2)", "sll $2, $2, 24; sra $2, $2, 24"
+    FAST_LB jit_s_lbu, fast_zlbu, fast_plbu, bus_r8,   "lbu $3, 0($2)", "andi $2, $2, 255"
     .globl jit_s_sb
 jit_s_sb:
     RAM ram_b
