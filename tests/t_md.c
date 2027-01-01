@@ -47,12 +47,14 @@ int main(void) {
     u32 tot = 0;
     for (int i = 0; i < FRAMES; i++) {
         // (moving the busiest code together must not change anything; as often as it goes)
-        extern int jit_share; extern u32 *jit_sample_at; static u32 *so_far; jit_share = 1000;
+        extern int jit_share; extern u32 *jit_sample_at, jit_code_lo, jit_code_hi; static u32 *so_far; jit_share = 1000;
         // (neither must throwing translated code away a part at a time; where the processor was before that says nothing then)
-        void jit_next(void); if (i % 7 == 6) jit_next(), so_far = 0;
-        if (i % 40 == 39) { jit_look_around(131); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
-        jit_look_around(131); if (so_far) jit_sample_at = so_far;
-        play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; so_far = jit_sample_at; jit_look_around(0); tot += t;
+        void jit_turn(void); if (i % 7 == 6) jit_turn(), so_far = 0;
+        // (sometimes as if the newest parts were full: then it goes into an older one, which is cleared soon)
+        extern int jit_pack_skip; if (i % 7 == 5) { jit_pack_skip = i / 7 % 4; jit_look_around(37); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
+        jit_look_around(37); u32 *first = jit_sample_at; if (so_far) jit_sample_at = so_far;
+        play(i); u32 t0 = TICKS_READ(); md_frame(); u32 t = TICKS_READ() - t0; u32 *end = jit_sample_at; jit_look_around(0); tot += t;
+        so_far = first; for (u32 *p = first; p < end; p++) if (*p - jit_code_lo < jit_code_hi - jit_code_lo || !(p - first & 31)) *so_far++ = *p;      // (most of the time goes into the picture here, which C draws)
         int k = snd_frame_end(); snd_expand(k); fmref_run(snd, k); snd_frame_next(k);
 
         debugf("F %d %08lx %08lx %d %08lx\n", i, hash(img, sizeof img), hash(snd, k * 4), (int)(t * 2 / 1000), frame_colours(&fr));

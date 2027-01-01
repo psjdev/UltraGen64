@@ -2244,12 +2244,12 @@ static int in_the_way(int all) {
     return n;
 }
 // 16 KB for it that begin where the instruction cache does, in the newest part that has them (thunks go to lane 1 then)
-static int pack_in;
+static int pack_in; int jit_pack_skip;       // (the tests: so many of the newest parts count as full)
 static u32 pack_room(void) {
     leave_part(); int p = here;
     for (int k = 0; k < nparts; k++) {
         struct part *a = &parts[p]; u32 at = ((u32)a->lcp[0] + 0x3fff) & ~0x3fff;
-        if (at + 0x4000 <= (u32)a->thunk_lo && (u8 *)(marks - a->marks) - (u8 *)(blocks + a->n) >= 12 * 1024) { pack_in = p; return at; }
+        if (k >= jit_pack_skip && at + 0x4000 <= (u32)a->thunk_lo && (u8 *)(marks - a->marks) - (u8 *)(blocks + a->n) >= 12 * 1024) { pack_in = p; return at; }
         if (!around && !p) break;
         p = p ? p - 1 : nparts - 1; if (p == (front + 1 == nparts ? 0 : front + 1)) break;
     }
@@ -2523,6 +2523,8 @@ void jit_next(void) {
     if (around) clear_part(p);
     front = p; enter_part(p);
 }
+// For the tests: who still jumps into what was cleared is caught
+void jit_turn(void) { jit_next(); u32 *a = parts[here].base, *e = parts[here].end; for (u32 *p = a; p < e; p++) *p = 13; flush_icache(a, (u8 *)e - (u8 *)a); }      // (BREAK)
 static int go_on_at(struct stop *q, u32 pc) {
     int need = q->of->first - q->sum; if (cpu68k.cycles < need) return run_part(q->of, q->nth, q->at, q->sum, pc);
     cpu68k.cycles += q->sum; jit_enter(code_of(q->of, q->nth, q->at)); return 1;
