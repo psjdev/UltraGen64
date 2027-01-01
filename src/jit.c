@@ -2167,7 +2167,8 @@ static u32 stale_code[8];
 void *jit_leave_stale_entry(void) { return stale_code; }
 // (Where that lies in an older part, as after jit_pack(), what stands here has to change when that is cleared.)
 static void go(u32 *from, void *to) { note_link((u32 *)((u32)from | 2), to); from[0] = 2u << 26 | ((u32)to >> 2 & 0x3ffffff); from[1] = 0; flush_icache(from, 8); }
-static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; li(AT, pc); jmp(pc & 1 ? jit_ask_odd : jit_jump); nop(); cp = save; flush_icache(at, 16); }
+// (three words: a stretch that is one jump has no more, and the word behind them names the next one's address)
+static void ask_at(u32 *at, u32 pc) { u32 *save = cp; cp = at; lui(AT, pc >> 16); jmp(pc & 1 ? jit_ask_odd : jit_jump); ori(AT, AT, pc & 0xffff); cp = save; flush_icache(at, 12); }
 // who jumps into the middle asks again from now on. (Not by way of jit_drop(): the entry may have been replaced already,
 // and each jump to it had what took its place made again, thousands of times in Barbie Super Model.)
 static void ask_again(block_t *q) {
