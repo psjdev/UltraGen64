@@ -725,6 +725,8 @@ static int idle_loop(ins_t *t, int n) {
         }
         else if (m == 2 || m == 5) { if (kind == 2) return 0; kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + t[k].len - 2) : 0; }
         sz = op >> 6 & 3;
+        if ((r == 2 || r == 3) && !(op >> 6 & 7) && !m && masked >> (op & 7) & loaded >> (op >> 9 & 7) & 1) { masked |= 1 << (op >> 9 & 7); known[op >> 9 & 7] = 0xffff; continue; }     // what is left of it, into another Dn
+        if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3 && !m && masked >> (op & 7) & 1) continue;      // (and a tst of it)
         if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3) {                                  // tst (for its sign: the interrupt flag of the status alone)
             idle_mask = !sz && SIGN_NEXT && (n == 2 || (n == 3 && k == 1 && !m && loaded >> (op & 7) & 1)) ? 0x8080 : 0xffff; continue;
         }
@@ -1758,13 +1760,18 @@ static RARE void vary_in(ins_t *i) {
 
 static ins_t the_ins[65] PLACE(jit.a) __attribute__((aligned(16))); static u8 live_in[65] PLACE(jit.b), label[65] PLACE(jit.b);        // (label: a branch further up goes there)
 static u32 the_end; static int goes_through; static block_t *there;
+// Is this the start of a short loop that waits, of which there is a stretch for the rest (an interrupt has come back into it)?
+static __attribute__((noinline, section(".text.asks"))) int whole_wait(ins_t *t, int n, u32 p) {
+    while (n < 6) { look(p, &t[n]); p += t[n].len; n++; if (t[n - 1].kind == K_COND || t[n - 1].kind == K_END) return idles(t, n); if (t[n - 1].kind != K_NORMAL) break; }
+    return 0;
+}
 // First what the stretch consists of, and which flags count. How many instructions; 0: something that is there will do (there)
 static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
     ins_t *t = the_ins; int n = 0; u32 p = pc;
     // (nothing in the stretch over this one goes back, so there is no loop to look for)
     place_t over; int within = !in_ram && !single && !jit_wary && wait_no(pc) == nwaits && middle(pc, &over);
     if (within && over.of->through && over.of->pc + over.of->len > pc + 24) { there = small_one(pc, &over); return 0; }
-    int through = 1;
+    int through = 1, whole = 0;
     u32 row = single || in_ram || jit_wary ? 0 : asking_loop(pc);
     while (n < max) {
         look(p, &t[n]); if (in_ram && nvary && varies(p, t[n].op)) vary_in(&t[n]);
@@ -1773,7 +1780,7 @@ static __attribute__((noinline)) int gather(u32 pc, int single, int max) {
         if (t[n - 1].kind == K_END || t[n - 1].kind == K_STEPEND || stops_here(&t[n - 1])) break;
         if (!single) chips_after(&t[n - 1]);
         if (row) { if (p >= row) break; continue; }
-        if (!single && find(p) && !(n < 6 && wait_no(pc) < nwaits)) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
+        if (!single && !whole && find(p) && !(n < 6 && (wait_no(pc) < nwaits || (!in_ram && idle_loop(t, n) && (whole = whole_wait(t, n, p)))))) break;      // (games jump into the middle of long rows of instructions; a short wait has to be in one)
         // an endless or backward conditional loop ends the stretch
         if (t[n - 1].kind == K_COND) {
             u16 op = t[n - 1].op; u32 tgt = t[n - 1].pc + 2 + ((op & 0xf000) == 0x6000 && op & 0xff ? (s8)op : (s16)code16(t[n - 1].pc + 2));
