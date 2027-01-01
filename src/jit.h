@@ -40,7 +40,8 @@ int jit_paged(void); void jit_page_window(int w, const void *at); void jit_page_
 extern u32 jit_page_loads;
 // where writes to the video chip that had to wait were called from lately, see jit_late()
 struct late { u32 ra, gen, pc; void *o; int k, at, sum, rest; }; extern struct late lates[64]; extern u32 jit_flushes;
-#define LATE_OF(ra) (&lates[((ra) >> 2 ^ (ra) >> 8) & 63])
+#define LATE_OF(ra, other) (&lates[(((ra) >> 2 ^ (ra) >> 8) & 63) ^ (other)])        // (two places for each: a loop can have two writes that would push each other out)
+#define IS_LATE(l, r) ((l)->ra == (r) && (l)->gen == jit_flushes)
 #endif
 
 const u8 *jit_window_at(u32 a);            // the cartridge's byte there, up to the end of its 512 KB; 0: none

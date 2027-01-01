@@ -1,5 +1,5 @@
 | waits.bin: the ways in which games wait for the video chip, one a picture: 20 horizontal blanks or 12 fills, the status read as
-| a word, as a byte, and by an address register. The picture changes its colour where they are over, so one line more shows.
+| a word, as a byte, by an address register, and into a second register first. The picture changes its colour where they are over, so one line more shows.
 | (m68k-linux-gnu-as -m68000, ld -Ttext 0, objcopy -O binary, 1 KB)
     .org 0
     .long 0xfffe00, start
@@ -35,7 +35,7 @@ loop: move.w 0xff0010.l,%d7
     move.w #0,(%a6)
     addq.w #1,%d5
     move.w %d5,%d0
-    and.w #7,%d0
+    and.w #15,%d0
     add.w %d0,%d0
     add.w %d0,%d0
     lea ways,%a0
@@ -112,6 +112,47 @@ w6: moveq #11,%d6
 w7: btst #3,0xc00005.l
     beq w7
     bra w0
+    | as compilers write it: out of the picture's end and into the next one, or a horizontal blank
+w8: moveq #8,%d0
+    and.w 0xc00004.l,%d0
+    moveq #0,%d1
+    move.w %d0,%d1
+    tst.l %d1
+    bne w8
+1:  moveq #8,%d0
+    and.w 0xc00004.l,%d0
+    moveq #0,%d1
+    move.w %d0,%d1
+    tst.l %d1
+    beq 1b
+    bra w0
+w9: moveq #4,%d0
+    and.w (%a5),%d0
+    moveq #0,%d1
+    move.w %d0,%d1
+    tst.l %d1
+    beq w9
+1:  moveq #4,%d0
+    and.w (%a5),%d0
+    tst.w %d0
+    bne 1b
+    dbf %d6,w9
+    rts
+    | the same with a jump into the middle of it, so that there is code for a part of it first
+w10: moveq #0,%d0
+    moveq #30,%d3
+2:  bsr 3f
+    dbf %d3,2b
+    bra w8
+3:  moveq #0,%d2
+    jmp 4f
+1:  moveq #4,%d0
+    and.w 0xc00004.l,%d0
+4:  moveq #0,%d1
+    move.w %d0,%d1
+    tst.l %d1
+    beq 1b
+    rts
     .align 2
-ways: .long w0, w1, w2, w3, w4, w5, w6, w7
+ways: .long w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w8, w9, w10, w1, w5
 regs: .byte 4,0x74,0x30,0x2c,7,0x78,0,0,0,0,255,0,0x81,0x3f,0,2,1,0,0

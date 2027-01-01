@@ -5,17 +5,19 @@ description: Known problems, missing features, and features that have had little
 
 # Known issues
 
-This page lists what is known to be broken or missing in version 0.3.0, as of 31 December 2026. For individual games, see the [compatibility](/compatibility) page.
+This page lists what is known to be broken or missing in version 0.3.1, as of 1 January 2027. For individual games, see the [compatibility](/compatibility) page.
 
 ## Problems
 
 | Problem | Where it was seen |
 |---|---|
-| Dropped frames | 25 of the 108 game files that were tested with 0.3.0 for 33 seconds each in ares, at most 8 frames each. Scenes that take too long also slow down the sound |
+| Dropped frames | 26 of the 113 game files that were tested with 0.3.1 for 33 seconds each in ares, at most 7 frames each. Scenes that take too long also slow down the sound |
 | Crackling audio and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. The causes that were found were fixed in 0.2.4, but the games haven't been tested there again |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is unknown |
 
-Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. Seven games have been played from power-on to the end in ares, with 0.2.7, 0.2.8 or 0.3.0: Sonic the Hedgehog, Sonic the Hedgehog 2, Sonic the Hedgehog 3, Sonic & Knuckles, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball. With 0.3.0, Sonic 3 & Knuckles once restarted by itself after 36 minutes. A second run got past that place. The cause is known, and the next release fixes it.
+Version 0.2.5 fixed several freezes. Most games have only been tested for a few seconds, so there may be more. Seven games have been played from power-on to the end in ares, with 0.2.7, 0.2.8 or 0.3.0: Sonic the Hedgehog, Sonic the Hedgehog 2, Sonic the Hedgehog 3, Sonic & Knuckles, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball.
+
+Version 0.3.1 fixed two faults of 0.3.0: a long game could restart by itself, as Sonic 3 & Knuckles did after 36 minutes, and the picture stayed black in gopher64.
 
 ## Missing features
 
