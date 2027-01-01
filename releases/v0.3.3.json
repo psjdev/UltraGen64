@@ -1,0 +1,22 @@
+{
+  "commit": "97550dbf2c4543525cf0aa57a21e43b0c6a7d0bf",
+  "compiler": "mips64-elf-gcc (GCC) 16.2.0 in /opt/rdk",
+  "roms": {
+    "ultragen64.z64": "c02feaf5c4f1fed35dcf17a343341980b36af9d81b2ec7cc4c5ba4ecf01de78b",
+    "genprof.z64": "29cd28cfe82dd0f05d06226aff4c74a2def25fc34b47845d20cd55bb7c886db9",
+    "genbench60-n64.z64": "c39b8b798d657db98b378b2bcd973dc1ed89bfe347f4798579312440abd43ebd"
+  },
+  "library": {
+    "date": "2027-01-01",
+    "table": "bb076d2faa0e39c43bbbe44194fc1c557110ae52bb32b4095b252e628c743101",
+    "full": 95,
+    "drops": 19,
+    "fails": 0,
+    "none": 833,
+    "why none": [
+      "32X game",
+      "not in this run"
+    ],
+    "gopher64": 10
+  }
+}
