@@ -107,7 +107,7 @@ cpu68k:
 jit_x:
     .space 64
 
-    .section .text.jit_entry, "ax", @progbits
+    .section .text.jit_regs, "ax", @progbits
 # The 68000's registers into the frame and back: one copy for everything that goes to C. save_all and save_t return to ra, load_all and
 # load_t too, with which they also go on elsewhere. Only ra and what is loaded change. (D0 to D7 are in registers that C keeps: _t is
 # all but those.)
@@ -129,6 +129,7 @@ load_t:
     lw t8, FN(sp); lw t9, FZ(sp); lw a1, FC(sp); lw a2, FV(sp); lw a3, FX(sp)
     jr ra
     lw fp, CYC(sp)
+    .section .text.jit_entry, "ax", @progbits
 
 # void jit_enter(void *code), void jit_lines(void *code, int last, u32 blank): with jit_line for line interrupts
     .globl jit_enter, jit_lines
@@ -1214,6 +1215,17 @@ vsram_put:
     sltu a3, a2, v1
     bnez a3, 12f
     sll a3, t8, 2
+    sll v1, a2, 2                   # SLOT_NEAR: x * 75 >> 14, if that is further on
+    addu v1, v1, a2
+    sll a3, v1, 4
+    subu v1, a3, v1
+    srl v1, v1, 14
+    subu v1, v1, a1
+    addiu v1, v1, -1
+    blez v1, 1f
+    sll a3, v1, 1
+    addu a1, a1, v1
+    addu ra, ra, a3
 1:  lhu v1, 2(ra)
     addiu a1, a1, 1
     sltu a3, a2, v1
@@ -1277,16 +1289,8 @@ vsram_put:
     addiu a2, a2, -3420
     sw a3, %gp_rel(queue_line)(gp)
     addiu a2, a2, 2 * 3420
-    sll v1, a2, 6                   # SLOT_NEAR: x * 75 >> 14
-    sll a3, a2, 3
-    addu v1, v1, a3
-    addu v1, v1, a2
-    addu v1, v1, a2
-    addu v1, v1, a2
-    srl v1, v1, 14
-    slt a3, a1, v1
-    bnezl a3, 11b
-    move a1, v1
+    bltzl a1, 11b
+    move a1, zero
     b 11b
     nop
 
@@ -1445,7 +1449,7 @@ vram_go_on:
     j vram_late
     nop
 
-    .section .text.jit_slow, "ax", @progbits
+    .section .text.jit_bytes, "ax", @progbits
 # bytes of the Z80's memory, which games fill and unpack in by the thousand, the controllers, and the video chip's place of the beam
     .macro FAST_LB name, z, pad, slow, ld, ext
     .globl \name

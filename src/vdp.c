@@ -47,6 +47,7 @@ static u32 half(u32 y) { y += V->odd; return y >> 1 | (y & 1) << 15; }
 #ifdef N64
 int note_lines(int upto);       // fast.c: those that are like the one before them
 #endif
+u32 line_mask;             // what a line's two scroll values are cut off with
 void vdp_catch_up(int upto) {
     int l = V->line_done; if (upto > frame->height) upto = frame->height;
     if (l >= upto) return;
@@ -72,7 +73,7 @@ void vdp_catch_up(int upto) {
         int bg = t.bg; V->line_dirty = 0; memset(&t, 0, sizeof t);
         t.flags = (R(1) & 0x40 ? LF_ON : 0) | (H40 ? LF_H40 : 0) | (R(12) & 8 ? LF_SH : 0) | (R(0) & 0x20 ? LF_LEFT : 0) | (R(11) & 4 ? LF_COLS : 0);
         if (R(12) & 8) frame->any_sh = 1;
-        t.set = set_now; t.bg = R(7) & 0x3f; if (l && t.bg != bg) frame->one_bg = 0; wm = (8u << frame->set[set_now].wsh) - 1;
+        t.set = set_now; t.bg = R(7) & 0x3f; if (l && t.bg != bg) frame->one_bg = 0; wm = (8u << frame->set[set_now].wsh) - 1; line_mask = wm << 16 | wm;
         cells = H40 ? 40 : 32; wx = (R(17) & 0x1f) * 2; wy = (R(18) & 0x1f) * 8; if (wx > cells) wx = cells;
     }
     t.pal = frame->npals - 1;
