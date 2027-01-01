@@ -685,8 +685,9 @@ u16 jit_ops[65536]; void jit_print_ops(void) { for (int k = 0; k < 14; k++) { in
 void jit_div0_c(void) { cpu68k.fc = cpu68k.fv = cpu68k.fn = 0; cpu68k.fz = 1; cpu68k.cycles -= 38; m68k_exception(5, cpu68k.pc); }
 static void go_wary(void) { jit_wary = 1; jit_want_flush |= 1; memset(tagged, 0, sizeof tagged); ntagged = 0; }
 // The first of them go to the interpreter, for as long as an address register holds one (run_bad()): many games have one in a few hundred
-// instructions only. Everything is made again when that takes more than a 16th of the time, with one frame to begin with.
-static int bad_left = 128000;
+// instructions only. Everything is made again when that takes more than a 16th of the time, with two frames to
+// begin with: often it is over after one (Vapor Trail, where the sound program reads past the end of its data).
+static int bad_left = 256000;
 #define BAD 4       // in jit_want_flush: an address register holds what recompiled code must not see
 static int is_bad(void) { u32 *r = cpu68k.r, b = 0; for (int q = 8; q < 15; q++) b |= r[q] >> 30 == 2; return b; }
 static void look_c(int l) {
@@ -2656,7 +2657,7 @@ static int look_rest, look_fails;
 void jit_wait_soon(void) { if (look_rest > 12) look_rest = 12; }        // (pictures are full: time to know is short)
 #define KNOWN(pc) wait_known[(pc) >> 1 & 1023]
 void jit_wait_sample(void) {
-    if (bad_left < 128000) bad_left += 8000;
+    if (bad_left < 256000) bad_left += 8000;
     u32 pc = cpu68k.pc; md_look = 0;
     if (look_rest) look_rest--; else if (nwaits < WAITS && KNOWN(pc) != (u8)(pc >> 11 | 1)) md_look = 1;
 }
