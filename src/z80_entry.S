@@ -151,6 +151,12 @@ z_stop:                         # the clocks ran out in a twin: at v0; ra is whe
     .comm z_resume, 4, 4
     .comm z_resume_pc, 4, 4
     .section .text.jit_cold, "ax", @progbits
+# out to z_run_on, which goes on at z80.pc
+    .globl z_to_c
+z_to_c:
+    lui $2, %hi(z80 + Z_PC)
+    j z_leave
+    lhu $2, %lo(z80 + Z_PC)($2)
 # an exit that isn't linked yet (z_do_link)
     .globl z_link
 z_link:

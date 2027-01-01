@@ -2072,8 +2072,9 @@ extern u32 cold_run(m68k_t *cpu, const u16 *at, u32 pc); static int hidden;
 static __attribute__((noinline)) void run_cold(void) {        // until translated code is there
     // Long unrolled code: where a stretch would end is a place to begin too, or each turn would only add one. So is the first instruction of
     // each 128 bytes, for loops that come in somewhere else each time.
-    int row = jit_max_insns;
-    for (u32 pc = cpu68k.pc; cpu68k.cycles > 0; ) {
+    // What is left to C (most often a chip's turn) takes long: where that has come by often enough, recompiled code is due from where this began.
+    int row = jit_max_insns; u32 from = cpu68k.pc;
+    for (u32 pc = from; cpu68k.cycles > 0; ) {
         if (cpu68k.irq && m68k_take_irq()) { cpu68k.cycles -= 56; return; }
         if (cpu68k.stopped) return;
         if (pc & 1) { cpu68k.cycles -= step68k(); return; }
@@ -2081,11 +2082,12 @@ static __attribute__((noinline)) void run_cold(void) {        // until translate
         u32 p = pc & 0xffffff; const u8 *at = p >= 0xe00000 ? ram + (p & 0xffff) : p < 0x400000 && win[p >> 19] ? win[p >> 19] + (p & 0x7ffff) : 0;
         if (at && !spy && hidden < 0 && (p & 0xffff) < 0xff80) {
             u32 ends = cold_run(&cpu68k, (const u16 *)at, pc); pc = cpu68k.pc;
-            if (ends) { if (JIT_ENT(pc).pc == pc || !cold(pc)) return; row = jit_max_insns; continue; }
+            if (ends) { if (JIT_ENT(pc).pc == pc || !cold(pc)) return; row = jit_max_insns; from = pc; continue; }
         }
         u32 op = code16(pc); int c = op == 0x4e73 || op == 0x46fc ? m68k_quick(op) : 0; ins_t i; i.op = op; i.pc = pc; int l = c || jit_wary || !(0x3214 >> (op >> 12) & 1) ? 0 : loads(&i); cpu68k.cycles -= c ? c : step68k(); look_c(l);
+        if (!c) { u8 *n = warm_at(pc); if (*n < jit_warm) *n += jit_warm_step; else *warm_at(from) = 255; }
         u32 to = cpu68k.pc; if (jit_want_flush) return;
-        if (!--row || to - pc > 10 || op >> 12 == 6 || (to ^ pc) >> 7) { if (JIT_ENT(to).pc == to || !cold(to)) return; if (!row) row = jit_max_insns; }
+        if (!--row || to - pc > 10 || op >> 12 == 6 || (to ^ pc) >> 7) { if (JIT_ENT(to).pc == to || !cold(to)) return; from = to; if (!row) row = jit_max_insns; }
         pc = to;
     }
 }
@@ -2120,9 +2122,20 @@ static u32 way_of(u32 *site) {
     for (u32 k = b->ways, top = 0; k; k--, m--) if (!(*m >> 24)) top = *m << 24; else { if (!(to -= *m >> 24)) return top | (*m & 0xffffff); top = 0; }
     assertf(0, "jit: no way out"); return 0;
 }
+// What nothing is made for yet, as most often in long rows of code: if it's in the middle of something that is there, in there at once.
+// (Without this the same was found out in jit_go(), a way out and three more looks later. not_in: where there was nothing just now.)
+static u32 not_in;
+static void *into_middle(u32 pc) {
+    u8 *w = warm_at(pc); if (cpu68k.cycles <= 0 || (*w & 3) >= jit_warm_step || *w == 255 || jit_wary || churned(pc)) return jit_leave_nopc;
+    struct stop *q = in_middle(pc); if (!q) { not_in = pc; return jit_leave_nopc; }
+    if (!*w) later_come(pc);
+    *w += jit_warm_step;
+    if (cpu68k.cycles >= q->of->first - q->sum) { cpu68k.cycles += q->sum; return code_of(q->of, q->nth, q->at); }
+    void *c = plan(q->of, q->nth, q->at, q->sum, pc); return c ? c : jit_leave_nopc;
+}
 void *jit_do_link(u32 *site) {
     u32 pc = way_of(site), *age = &parts[PART_OF(site)].age, was = *age;
-    void *code = get(pc);
+    void *code = get(pc); if (code == jit_leave_nopc && !(pc & 1)) return into_middle(pc);
     if (was == *age && code != jit_leave_nopc && note_link(site, code)) {
         *site = 2u << 26 | ((u32)code >> 2 & 0x3ffffff);
         flush_icache(site, 4);
@@ -2143,8 +2156,8 @@ void *jit_lookup(u32 pc) {
     struct stop *q = resume(pc); void *c;
     if (q && (c = stop_again(q))) return c;
     pc &= ~1; c = get(pc);
-    if (c != jit_leave_nopc) { struct jit_ent *e = &JIT_ENT(pc); e->pc = pc; e->code = c; }
-    return c;
+    if (c == jit_leave_nopc) return into_middle(pc);
+    struct jit_ent *e = &JIT_ENT(pc); e->pc = pc; e->code = c; return c;
 }
 // The same for md_lines(), which tells the translated code of the lines to come (a loop that fills the video memory goes on over
 // them: bulk.c)
@@ -2393,20 +2406,21 @@ extern void jit_stop_late(void), jit_stop_early(void); static void (*stop_to)(vo
 // Where to go in for an instruction of a stretch, with the way out as far as the clocks go; 0: nowhere to stop
 static void *plan(block_t *o, int nth, int at, int sum, u32 pc) {
     if (!same_source(o)) return 0;
-    int left = cpu68k.cycles + sum, end = END_OF_MARKS(o), best = -1, best_at = 0, best_sum = 0, from_at = at, over = 0; u32 best_pc = 0;
-    for (int k = nth; ; ) {
-        u32 m = marks[-(o->mark + k)]; if (!(m >> 20 & 1)) break;
-        if (k + (int)(m >> 21 & 1023) > over) over = k + (m >> 21 & 1023);       // (what a branch may leave out is no place for a stop)
-        pc += STEP(m); if (o->mark + ++k >= end) break;
-        m = marks[-(o->mark + k)]; at += m & 255; sum += m >> 7 & 0xfe;
-        if (!(m >> 15 & 1) && !(m >> 31) && k >= over && ROOM(o, k)) best = k, best_at = at, best_pc = pc, best_sum = sum;
+    int left = cpu68k.cycles + sum, best_at = 0, best_sum = 0, from_at = at; u32 best_pc = 0;
+    const u32 *first = &marks[-o->mark], *p = first - nth, *end = &marks[-END_OF_MARKS(o)], *best_p = 0, *over = first;       // (they go downwards)
+    for (u32 m = *p; m >> 20 & 1; ) {
+        u32 b = m >> 21 & 1023; if (b && p - b < over) over = p - b;       // (what a branch may leave out is no place for a stop)
+        pc += STEP(m); if (--p <= end) break;
+        m = *p; at += m & 255; sum += m >> 7 & 0xfe;
+        if (!(m & 0x80008000u) && p <= over && (p - 1 <= end || (p[-1] & 255) >= 2)) best_p = p, best_at = at, best_pc = pc, best_sum = sum;       // (ROOM)
         if (sum >= left) break;
     }
-    if (best < 0) return 0;
+    if (!best_p) return 0;
+    int best = first - best_p;      // (early behind more than one: a branch that leaves nothing out may be among them, and the marks don't tell)
     if (stop_at) jit_unlate();
     struct stop *q = &stops[best_pc >> 1 & (STOPS - 1)]; q->pc = best_pc; q->gen = jit_flushes; q->of = o; q->nth = best; q->at = best_at; q->sum = best_sum; q->regs = 0;
     u32 *to = code_of(o, best, best_at), *save = cp, *from = code_of(o, nth, from_at); stop_at = to; late_gen = jit_flushes; stop_was[0] = to[0]; stop_was[1] = to[1]; jit_stop_pc = best_pc; stop_cyc = best_sum;
-    cp = to; jmp(stop_to = over || best_sum < left ? jit_stop_early : jit_stop_late); addiu(CYC, CYC, -best_sum); cp = save; flush_icache(to, 8);
+    cp = to; jmp(stop_to = nth || over != first || p < first - 1 || best_sum < left ? jit_stop_early : jit_stop_late); addiu(CYC, CYC, -best_sum); cp = save; flush_icache(to, 8);
     jit_is_late = 1; cpu68k.cycles = left; return from;
 }
 static int run_part(block_t *o, int nth, int at, int sum, u32 pc) {
@@ -2549,7 +2563,10 @@ static int go_on(u32 pc) {
 // The same for a cold place, right behind cold(): most of them are in the middle of nothing, and looking for that takes longer than the
 // interpreter does, so only every fourth time it looks further than among those it has found before.
 static int go_on_cold(u32 pc) {
-    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; return (q->pc == pc && q->gen == jit_flushes) || (*warm_at(pc) - jit_warm_step & 3) < jit_warm_step ? go_on(pc) : 0;
+    struct stop *q = &stops[pc >> 1 & (STOPS - 1)]; if (!(q->pc == pc && q->gen == jit_flushes) && (*warm_at(pc) - jit_warm_step & 3) >= jit_warm_step) return 0;
+    if (not_in == pc) { not_in = 1; return 0; }
+    if (!(q = in_middle(pc))) return 0;
+    return go_on_at(q, pc);
 }
 // whoever comes next has the block made again (what runs now has to stay)
 static void again_later(block_t *b) {
