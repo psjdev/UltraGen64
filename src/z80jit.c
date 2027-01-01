@@ -498,20 +498,24 @@ static u8 shorts[0x2000]; int z_few = 8; u32 z_twins;
 // Pushes don't look for marks: code in the 16 bytes right below the stack stays with the interpreter. (A program that has run away gets there.)
 static inline int by_stack(u32 p, int len) { return (int)((p + len - 1 - z80.sp.w + 16) & 0x1fff) < len + 15; }
 // Empty memory is a row of NOPs. Until a game has loaded its sound program (or if it never does) the Z80 runs through that, and
-// made into stretches it took 300 of them in one frame. Nobody makes any of it: z_run_on goes over it. How many at pc, up to most; 0: below 16
+// made into stretches it took 300 of them in one frame. So z_run_on goes over it. Only a row that comes up again and again (some sound programs
+// wait that way) gets code of its own. How many at pc, up to most; 0: below 16
 static int nops(u32 pc, int most) {
-    u32 a = pc & 0x1fff, e = 0x2000, k = a; for (; k < a + 16; k++) if (k >= e || z80_ram[k]) return 0;
-    if (a + most < e) e = a + most;
-    while (k < e && !z80_ram[k]) k++; return k - a < most ? k - a : most;
+    u32 a = pc & 0x1fff, e = a + most < 0x2000 ? a + most : 0x2000, k = a; if (a > 0x2000 - 16 || z80_ram[a + 15]) return 0;
+    for (; k & 3; k++) if (z80_ram[k]) return 0;
+    while (k < e && !*(u32 *)(z80_ram + k)) k += 4;
+    for (; k < a + 16 || k < e; k++) if (z80_ram[k]) { if (k < a + 16) return 0; break; }
+    return k - a < most ? k - a : most;
 }
+static u8 rows[0x2000];
 extern void z_to_c(void);
 void *z_translate(u32 pc) {
     static zi_t t[LONGEST]; static u8 need[LONGEST];
-    if (!exact && !rb(pc) && nops(pc, 16)) { z80.pc.w = pc; return z_to_c; }
+    int row = !exact && !rb(pc) && nops(pc, 16); if (row && rows[pc & 0x1fff] < 200) { rows[pc & 0x1fff]++; z80.pc.w = pc; return z_to_c; }
     if (nblk >= MAXB || end - cp < 4000 || far_end - far_cp < 2000 || nsites > MAXSITES - LONGEST * 4) start_again();
     int n = 0; u32 p = pc, top = (pc | 0x1fff) + 1; total = 0;
     while (n < LONGEST) {
-        zi_t *i = &t[n]; look(p, i); if (p + i->len > top || by_stack(p, i->len) || (!i->op && !i->pre && nops(p, 16))) break;
+        zi_t *i = &t[n]; look(p, i); if (p + i->len > top || by_stack(p, i->len) || (!row && !i->op && !i->pre && nops(p, 16))) break;
         if (!z_keep_r && i->op == 0xed && (i->op2 & 0xef) == 0x4f) z_keep_r = 1, start_again();       // (LD R,A and LD A,R)
         // code that keeps changing goes to the interpreter, unless it's only an operand
         int same = i->pre || i->op == 0xcb || i->op == 0xed ? 1 : 0;
@@ -703,7 +707,7 @@ void z_run_on(s32 fresh) {
             continue;
         }
         z80.ei_wait = 0; if (z_resume && z_resume_pc == pc) { u32 *c = z_resume; z_resume = 0; if (z_enter(c) && few()) return; continue; }
-        if (!z80_ram[pc & 0x1fff]) { int n = nops(pc, (z80.cycles + 3) / 4); if (n) { z80.pc.w = pc + n; z80.r += n; z80.cycles -= n * 4; continue; } }
+        if (!z80_ram[pc & 0x1fff] && z_table[pc] == z_new) { int n = nops(pc, (z80.cycles + 3) / 4); if (n) { z80.pc.w = pc + n; z80.r += n; z80.cycles -= n * 4; continue; } }
         // Turns end anywhere. A stretch from every such place would soon fill the memory, so up to the next jump or known
         // stretch the interpreter goes on, unless it is a place that comes up again and again.
         if (z_table[pc] == z_new && cold[pc & 0x1fff] < z_cold) {

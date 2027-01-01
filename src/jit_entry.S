@@ -225,10 +225,21 @@ jit_link:
     nop
     jal jit_do_link
     nop
-    bnez v0, load_t
+2:  bnez v0, load_t
     move ra, v0
     la ra, jit_leave_nopc
     b load_t
+    nop
+
+# the old place of a stretch that jit_pack() has moved (has_moved() in jit.c); ra: 8 behind the exit that led there, at: its number
+    .globl jit_moved
+jit_moved:
+    addiu a0, ra, -8
+    jal save_t
+    nop
+    jal jit_do_moved
+    move a1, AT
+    b 2b
     nop
 
 # jump to the 68000 address in at
