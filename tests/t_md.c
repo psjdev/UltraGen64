@@ -43,7 +43,7 @@ int main(void) {
     memset(sr, 0xff, 65536); frame = &fr; md.lockstep = 1; md_init(rom, size, ram, vr, sr); md_reset(); fmref_reset();
     // once without looking: the first time through, a few places cost some clocks more or less until the
     // translator knows them
-    quiet = 1; for (int i = 0; i < FRAMES; i++) { play(i); jit_warm = WARM; jit_made = 0; md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
+    quiet = 1; for (int i = 0; i < FRAMES; i++) { play(i); jit_warm = WARM; jit_made = z_made = 0; md_frame(); snd_frame_next(snd_frame_end()); } quiet = 0; memset(sr, 0xff, 65536); md_reset(); fmref_reset();
     u32 tot = 0;
     for (int i = 0; i < FRAMES; i++) {
         // (moving the busiest code together must not change anything; as often as it goes)
@@ -55,7 +55,7 @@ int main(void) {
         // (sometimes as if the newest parts were full: then it goes into an older one, which is cleared soon)
         extern int jit_pack_skip; if (i % 7 == 5) { jit_pack_skip = i / 7 % 4; jit_look_around(37); jit_look_around(0); if (so_far) jit_sample_at = so_far; jit_pack(1); z80_flush(); so_far = 0; }
         jit_look_around(37); u32 *first = jit_sample_at; if (so_far) jit_sample_at = so_far;
-        play(i); u32 t0 = TICKS_READ(); jit_warm = WARM; jit_made = 0; md_frame(); u32 t = TICKS_READ() - t0; u32 *end = jit_sample_at; jit_look_around(0); tot += t;
+        play(i); u32 t0 = TICKS_READ(); jit_warm = WARM; jit_made = z_made = 0; md_frame(); u32 t = TICKS_READ() - t0; u32 *end = jit_sample_at; jit_look_around(0); tot += t;
         so_far = first; for (u32 *p = first; p < end; p++) if (*p - jit_code_lo < jit_code_hi - jit_code_lo || !(p - first & 31)) *so_far++ = *p;      // (most of the time goes into the picture here, which C draws)
         int k = snd_frame_end(); snd_expand(k); fmref_run(snd, k); snd_frame_next(k);
 
