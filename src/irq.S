@@ -51,6 +51,7 @@ int_fast:                       # from jit_vec_gen
     beqz k1, 1f
     lw k1, %gp_rel(vi_own)(gp)
     beqz k1, 9f
+    nop                         # (never a branch behind a branch: undefined, and gopher64 went on below)
 1:  beqz k0, 8f
     addiu k1, sp, -FRAME        # (sp itself changes in a way that the backtrace doesn't take for a function's start)
     sd ra, REST+0(k1); sd AT, REST+8(k1); sd v0, REST+16(k1); sd v1, REST+24(k1); sd a0, REST+32(k1); sd a1, REST+40(k1)
