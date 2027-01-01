@@ -95,7 +95,7 @@
 #define LINE_AT_B 128
 /* the memory of rsp_sprites.S */
 #define SP_RECT   0x000     /* 8 lines of 40 pixels, twice */
-#define SP_PATS   0x140     /* 4 patterns */
+#define SP_PATS   0x940     /* a sprite's patterns, up to 16 */
 #define SP_RECT2  0x200
 #define SP_CNT    0x340     /* sprites that each line has had, cells of them, and if it had any; 8 more before and behind */
 #define SP_DOTS   0x440

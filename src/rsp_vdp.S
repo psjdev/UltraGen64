@@ -335,6 +335,7 @@ decode_go:
 #define cline   k0
 #define ccnt    k1
 #define vSH     $v05            /* 0x4040, or 0 on lines without shadow */
+#define vNSH    $v06            /* all but that */
 #define vK4     $v31            /* (vEVEN has done its work) */
 #define soon    t9
 lines:
@@ -413,14 +414,14 @@ l_spr:
 #ifdef PLAIN
     OPT_BEGIN spr, 0xffffffc0, 0
     GRPS 1
-    OPT_END spr
-#else
-#include "../rsp/opt/rsp_vdp_spr.inc"
-#endif
     addiu ccnt, -64
     addiu ca, 64
     addiu cb, 64
     addiu cs, 64
+    OPT_END spr
+#else
+#include "../rsp/opt/rsp_vdp_spr.inc"
+#endif
     bgtz ccnt, l_spr
     addiu cout, 64
     j l_end
@@ -429,13 +430,13 @@ l_nospr:
 #ifdef PLAIN
     OPT_BEGIN nospr, 0xffffffc0, 0
     GRPS 0
+    addiu ccnt, -64
+    addiu ca, 64
+    addiu cb, 64
     OPT_END nospr
 #else
 #include "../rsp/opt/rsp_vdp_nospr.inc"
 #endif
-    addiu ccnt, -64
-    addiu ca, 64
-    addiu cb, 64
     bgtz ccnt, l_nospr
     addiu cout, 64
     j l_end
@@ -443,45 +444,62 @@ l_nospr:
 # Pictures with shadow and highlight. An empty pixel of a cell with priority is 0x80 there. 16 pixels at a time, two in a lane,
 # with nothing but logic: what is true of a pixel is its bit 6. A priority bit moved there and the solid bit meet, and m x 0xFC00
 # makes 0x3F, a colour's bits, of every 0x40.
-# 32 pixels with none of a sprite have a shorter way.
+# 32 pixels with none of a sprite have a shorter way, and those where no sprite can change the light another one.
 .macro LOAD16 v, at, ptr
     lqv \v, \at, \ptr
     lrv \v, \at+16, \ptr
 .endm
-.macro PLANES16 at                  # v16 A, v17 B, v18 and v19 their priority, v20 colours of the upper one, v21 it has priority and is solid
+.macro PLANES16 at                  # v20 colours of the upper plane, v18 priority of either, v21 no solid pixel with priority
     LOAD16 $v16, \at, ca
     LOAD16 $v17, \at, cb
-    vmudl $v18, $v16, vK4.e0
-    vmudl $v19, $v17, vK4.e0
-    vand $v22, $v18, $v16
-    vand $v21, $v19, $v17
-    vor $v23, $v16, $v21
-    vxor $v23, $v23, $v21
-    vor $v23, $v23, $v22            # A is on top
-    vor $v21, $v21, $v22
+    vmudl $v18, $v16, vK4.e0        # A's priority,
+    vmudl $v19, $v17, vK4.e0        # B's
+    vnand $v22, $v18, $v16
+    vnand $v21, $v19, $v17
+    vor $v23, $v18, $v21
+    vand $v23, $v23, $v16           # A is on top
+    vand $v21, $v21, $v22
+    vor $v18, $v18, $v19
     vand $v23, $v23, vK4.e1
     vmudl $v23, $v23, vK4.e2
     vxor $v20, $v16, $v17
     vand $v20, $v20, $v23
     vxor $v20, $v20, $v17
 .endm
+.macro SPRITE16 at                  # v24 the sprites, v25 their priority, v27 they are on top, v30 colour 14 of 16
+    PLANES16 \at
+    LOAD16 $v24, \at, cs
+    vmudl $v25, $v24, vK4.e0
+    vor $v27, $v25, $v21
+    vand $v27, $v27, $v24
+    vand $v27, $v27, vK4.e1
+    vxor $v30, $v24, vK4.e5
+    vand $v30, $v30, vK4.e6
+    vadd $v30, $v30, vK4.e7
+.endm
 .macro GRPSHN at
     PLANES16 \at
-    vnor $v22, $v18, $v19           # neither has priority: shadow
+    vnor $v22, $v18, vNSH           # neither has priority: shadow
     vand $v20, $v20, vK4.e3
-    vand $v22, $v22, vSH
     vor $v20, $v20, $v22
     sqv $v20, \at, cout
 .endm
+.macro GRPSHP at
+    SPRITE16 \at
+    vmudl $v29, $v27, vK4.e2
+    vxor $v26, $v20, $v24
+    vand $v26, $v26, $v29
+    vxor $v20, $v20, $v26
+    vor $v30, $v30, $v25            # a sprite's colour 14, and one with priority, are never dark
+    vand $v30, $v30, $v27
+    vor $v18, $v18, $v30            # where a plane has priority it isn't either
+    vnor $v18, $v18, vNSH
+    vand $v20, $v20, vK4.e3
+    vor $v20, $v20, $v18
+    sqv $v20, \at, cout
+.endm
 .macro GRPSH at
-    PLANES16 \at
-    LOAD16 $v24, \at, cs
-    vmudl $v25, $v24, vK4.e0        # the sprite's priority
-    vor $v26, $v21, $v25
-    vxor $v26, $v26, $v25
-    vor $v27, $v24, $v26
-    vxor $v27, $v27, $v26           # it is on top
-    vand $v27, $v27, vK4.e1
+    SPRITE16 \at
     vand $v28, $v24, vK4.e3         # colours 62 and 63 only change the light
     vadd $v28, $v28, vK4.e4
     vand $v28, $v28, vSH
@@ -492,23 +510,27 @@ l_nospr:
     vand $v26, $v26, $v29
     vxor $v20, $v20, $v26           # the colour
     vand $v20, $v20, vK4.e3
-    vxor $v30, $v24, vK4.e5         # colour 14 of 16,
-    vand $v30, $v30, vK4.e6
-    vadd $v30, $v30, vK4.e7
-    vor $v26, $v30, $v25            # and those with priority, are never dark
+    vor $v26, $v30, $v25            # as above
     vand $v26, $v26, $v27
-    vor $v18, $v18, $v19            # where a plane has priority it isn't either
-    vnor $v26, $v26, $v18
+    vor $v26, $v26, $v18
+    vnor $v26, $v26, vNSH
     vand $v28, $v28, $v27           # 62 or 63:
     vand $v30, $v30, $v28
     vxor $v28, $v28, $v30           # 63 is shadow,
     vand $v30, $v30, $v18           # 62 highlight, or back to normal
     vaddc $v30, $v30, $v30
     vor $v26, $v26, $v28
-    vand $v26, $v26, vSH
     vor $v20, $v20, $v30
     vor $v20, $v20, $v26
     sqv $v20, \at, cout
+.endm
+.macro SHNEXT                       # t1: the next 32 pixels have sprites
+    andi t1, soon, 1
+    srl soon, 1
+    addiu ccnt, -32
+    addiu ca, 32
+    addiu cb, 32
+    addiu cs, 32
 .endm
 l_sh:
     vxor vSH, vSH, vSH
@@ -517,8 +539,10 @@ l_sh:
     andi t0, cflags, SEG_SPR
     vor vSH, vz, vK4.e1             # (0 on a line without them)
 l_shk:
+    vnor vNSH, vz, vSH
     li soon, 0
     beqz t0, l_sh32
+    li t1, 0
     subu t2, cout, outl             # x
     srl t0, cline, 3
     sll t0, 1
@@ -526,37 +550,55 @@ l_shk:
     srl t1, t2, 5
     srlv soon, soon, t1
     andi t2, 31                     # (or two such pieces each)
-    beqz t2, l_sh32
+    beqz t2, l_soon
     srl t0, soon, 1
     or soon, t0
-l_sh32:
-    andi t0, soon, 1
-    bnez t0, l_shs
+l_soon:
+    andi t2, cflags, SEG_OPS
+    andi t1, soon, 1
     srl soon, 1
+l_sh32:
+    bnez t1, l_shs
+    nop
 #ifdef PLAIN
-    OPT_BEGIN shn, 0x7fff0000, 0
+    OPT_BEGIN shn, 0x7fffff80, 0
     GRPSHN 0
     GRPSHN 16
+    SHNEXT
     OPT_END shn
 #else
 #include "../rsp/opt/rsp_vdp_shn.inc"
 #endif
-    b l_shon
-    addiu ccnt, -32
+    bgtz ccnt, l_sh32
+    addiu cout, 32
+    b l_end
+    nop
 l_shs:
+    bnez t2, l_sho
+    nop
 #ifdef PLAIN
-    OPT_BEGIN shs, 0x7fff0000, 0
+    OPT_BEGIN shp, 0x7fffff80, 0
+    GRPSHP 0
+    GRPSHP 16
+    SHNEXT
+    OPT_END shp
+#else
+#include "../rsp/opt/rsp_vdp_shp.inc"
+#endif
+    bgtz ccnt, l_sh32
+    addiu cout, 32
+    b l_end
+    nop
+l_sho:
+#ifdef PLAIN
+    OPT_BEGIN shs, 0x7fffff80, 0
     GRPSH 0
     GRPSH 16
+    SHNEXT
     OPT_END shs
 #else
 #include "../rsp/opt/rsp_vdp_shs.inc"
 #endif
-    addiu ccnt, -32
-l_shon:
-    addiu ca, 32
-    addiu cb, 32
-    addiu cs, 32
     bgtz ccnt, l_sh32
     addiu cout, 32
     b l_end
