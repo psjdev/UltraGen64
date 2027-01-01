@@ -702,7 +702,7 @@ static int idle_reg, idle_with; static s32 idle_off; static u32 idle_mask;
 #define SIGN_NEXT (k + 1 < n && t[k + 1].kind == K_COND && (t[k + 1].op & 0xfe00) == 0x6a00)      // BPL or BMI comes next
 static int idle_loop(ins_t *t, int n) {
     idle_with = 0; if (n > 6) return 0;
-    u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0; idle_mask = 0;
+    u32 loaded = 0, masked = 0, known[8], line = ~0u; int kind = 1, with = 0, two = 0; idle_mask = 0;
     for (int k = 0; k < n; k++) {
         u16 op = t[k].op; int ea = op & 63, m = ea >> 3, r = op >> 12, sz;
         if (t[k].kind == K_COND || op == 0x4e71 || (op & 0xff00) == 0x6000 || (t[k].kind == K_END && (op & 0xfffe) == 0x4ef8)) { if (r == 5) return 0; continue; }     // (also jmp to a fixed address)
@@ -714,6 +714,10 @@ static int idle_loop(ins_t *t, int n) {
         if (t[k].kind != K_NORMAL || t[k].vary || (r == 0 && m == 1)) return 0;
         if (m == 3 || m == 4 || m == 6) return 0;
         if (m == 7 && (ea & 7) < 2) { u32 a = (ea & 7) ? code32(t[k].pc + t[k].len - 4) : (u32)(s16)code16(t[k].pc + t[k].len - 2); if ((a & 0xffffff) < 0xe00000) { if (kind == 2) return 0; kind = 2; idle_reg = ZR; idle_off = a; } }
+        else if (k == 1 && n == 3 && r == 11 && !(op & 0x100) && (op >> 6 & 3) < 3 && kind == 2 && loaded >> (op >> 9 & 7) & 1 && (m == 2 || m == 5) && idle_reg == AR(ea & 7)) {        // two places by one An, against each other. Not for a chip: 0x100
+            s32 o = m == 5 ? (s16)code16(t[k].pc + 2) : 0; if (o < idle_off) idle_off = o;
+            two = 1; continue;
+        }
         else if (m == 2 || m == 5) { if (kind == 2) return 0; kind = 2; idle_reg = AR(ea & 7); idle_off = m == 5 ? (s16)code16(t[k].pc + t[k].len - 2) : 0; }
         sz = op >> 6 & 3;
         if (r == 4 && (op & 0xff00) == 0x4a00 && sz < 3) {                                  // tst (for its sign: the interrupt flag of the status alone)
@@ -754,7 +758,7 @@ static int idle_loop(ins_t *t, int n) {
     if (kind == 2 && with && t[3].op >> 8 == 0x66) idle_mask = 0x40000, idle_with = with;
     // cmp.w chip,Dn alone: the line and the place in it against a register
     if (kind == 2 && n == 2 && (t[0].op & 0xf1c0) == 0xb040) idle_mask = 0x40000, idle_with = 1 + (t[0].op >> 9 & 7);
-    if (!idle_mask) idle_mask = 0xffff; if (kind == 1) { idle_reg = ZR; idle_off = 0; }
+    if (two) idle_mask = 0x100; if (!idle_mask) idle_mask = 0xffff; if (kind == 1) { idle_reg = ZR; idle_off = 0; }
     return kind;
 }
 void jit_idle_c(u32 cyc, u32 a, u32 mask) {
