@@ -201,6 +201,21 @@ jit_short:                          # from jit_trap: too few clocks for what beg
     b load_t
     move ra, v0
 
+# what is left at the place of a stretch that can stop anywhere, after the one that replaced it has gone (ask_at() in jit.c). at: its
+# address with bit 0 set. Not by jit_jump: the normal stretch has too few clocks and would lead back here, for ever.
+    .globl jit_ask_odd
+jit_ask_odd:
+    bgtz fp, 1f
+    nop
+    b jit_leave
+    xori AT, AT, 1
+1:  jal save_t
+    move a0, AT
+    jal jit_do_odd
+    nop
+    b load_t
+    move ra, v0
+
 # an exit that isn't linked yet; ra tells which
     .globl jit_link
 jit_link:
