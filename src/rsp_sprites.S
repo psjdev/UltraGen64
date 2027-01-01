@@ -1,12 +1,13 @@
 ############################################################
 # Draws the sprites into a layer of their own, and loads rsp_vdp.S, which puts it over the planes.
 # One sprite after the other, as they come in the list, 8 lines of it at a time: the pixels of the layer under it are fetched, the
-# sprite goes behind what is there already, and they are put back. How many sprites and cells each line has had is kept in tables,
+# sprite goes behind what is there already, and they are put back. The next 8 lines' pixels are on their way meanwhile. How many sprites and cells each line has had is kept in tables,
 # for what the video chip leaves out when a line is full.
 # A pixel is P O CC cccc: priority, opaque, palette, colour; 0 where nothing is.
 ############################################################
 #include <rsp.inc>
 #include "vdpr.h"
+#include "opt.inc"
     .set noat
 
     .data
@@ -16,7 +17,7 @@
     .text
 #define vz    $v00
 #define vK1   $v01          /* 0xF000, 0x0F00, 0x00F0, 0x000F, 0x1000, 0x0100, 16, 1    (rsp_vdp.S) */
-#define vK2   $v02          /* 0x0F0F, 0x0101, 0x4040, 0x0400, 0x00FF, 8, 7, 0xFFFF */
+#define vK2   $v02          /* 0x0F0F, 0x0101, 0x4040, 0x0400, 0x00FF, 0x1010, 7, 0xFFFF */
 #define vR    $v03          /* limits of this sprite, see below */
 #define vlane $v04          /* 0 to 7 */
 #define vfull $v05          /* cells a line holds (all these numbers x 128, as luv loads them) */
@@ -27,7 +28,7 @@
 #define vdots $v10
 #define vseen $v11
 #define vroom $v12
-#define vat   $v13          /* attributes */
+#define vat   $v13          /* attributes / 16 */
 #define vones $v14
 #define veven $v15
 #define R_LO    e0          /* first line, line after the last */
@@ -51,13 +52,20 @@
 #define rect   fp           /* SP_RECT, or the other one */
 #define layer  gp           /* where x = 0 of line 0 is */
 #define ytop   a0
-#define tile   a1
+#define patrow a1           /* the patterns of these 8 lines */
 #define rectr  a2
 #define dst    a3
 #define pat    v0
 #define scol   v1
 #define slo    t8           /* as lfrom and lto, for the sprite */
 #define shi    t9
+#define rend   t8           /* (after that:) the row after the last one */
+#define dstoff t9           /* where in rect the first cell goes */
+#define step   t6           /* to the next cell, 8 or -8, */
+#define patstep sp          /* and its pattern */
+#define way    t7
+#define first  AT
+#define AT     $1
 
 .macro WAIT_FULL r
 9:  mfc0 \r, COP0_DMA_FULL
@@ -68,6 +76,28 @@
 9:  mfc0 \r, COP0_DMA_BUSY
     bnez \r, 9b
     nop
+.endm
+
+# What the lines of the tables at t1 (first: v16) get of this sprite: vin the lines that take it, v18 so many cells (v19: there not all)
+.macro COUNT
+    luv vcnt.e0, SP_CNT-SP_DOTS, t1
+    luv vdots.e0, 0, t1
+    luv vseen.e0, SP_SEEN-SP_DOTS, t1
+    vadd $v16, vlane, $v16.e0
+    vge $v17, $v16, vR.R_LO
+    vmrg vin, vones, vz
+    vlt $v17, $v16, vR.R_HI
+    vmrg vin, vin, vz
+    vand $v17, vin, vR.R_ONE        # one more on these lines
+    vadd vcnt, vcnt, $v17
+    vlt $v17, vcnt, vR.R_MOST
+    vmrg vin, vin, vz
+    vlt $v17, vdots, vR.R_FULL
+    vmrg vin, vin, vz
+    vsub vroom, vfull, vdots
+    vlt $v18, vroom, vR.R_WIDE      # so many cells fit
+    vmrg $v19, vin, vz              # and on these lines not all of them
+    vand $v18, $v18, vin
 .endm
 
     .globl _start
@@ -226,36 +256,115 @@ sprite:
     sll t0, 2
     lhu t0, VP_ATTRS(t0)
     mtc2 t0, vat.e0
+    # from which 8 lines of it to which
+    subu srow, slo, sy
+    bgtz srow, 1f
+    sra srow, 3
     li srow, 0
-    move ytop, sy
-row:                                # 8 lines
-    slt t0, ytop, shi
+1:  subu rend, shi, sy
+    addiu rend, 7
+    sra rend, 3
+    slt t0, high, rend
+    beqz t0, 1f
+    sll ytop, srow, 3
+    move rend, high
+1:  slt t0, srow, rend
     beqz t0, sprite_next
-    addiu t0, ytop, 7
-    slt t0, t0, slo
-    bnez t0, row_next
-    addiu t1, ytop, SP_DOTS+8
-    mtc2 ytop, $v16.e0
-    luv vcnt.e0, SP_CNT-SP_DOTS, t1
-    luv vdots.e0, 0, t1
-    luv vseen.e0, SP_SEEN-SP_DOTS, t1
-    vadd $v16, vlane, $v16.e0
-    vge $v17, $v16, vR.R_LO
-    vmrg vin, vones, vz
-    vlt $v17, $v16, vR.R_HI
-    vmrg vin, vin, vz
-    vand $v17, vin, vR.R_ONE        # one more on these lines
-    vadd vcnt, vcnt, $v17
-    vlt $v17, vcnt, vR.R_MOST
-    vmrg vin, vin, vz
-    vlt $v17, vdots, vR.R_FULL
-    vmrg vin, vin, vz
-    vsub vroom, vfull, vdots
-    vlt $v18, vroom, vR.R_WIDE      # so many cells fit
-    vmrg $v19, vin, vz              # and on these lines not all of them
+    addu ytop, sy
     li t2, -128
     beq sx, t2, masks
-    vand $v18, $v18, vin
+    lw t3, VP_WIDTH(zero)
+    slt t2, sx, t3
+    beqz t2, unseen
+    sll t4, wide, 3
+    addu t4, sx                     # the pixel after the last
+    blez t4, unseen
+    # the patterns, all of them: they are counted down first, then across
+    andi t0, attr, 0x7ff
+    sll patstep, high, 5
+    addiu t2, wide, -1
+    li t1, 0
+1:  addu t1, patstep
+    bnez t2, 1b
+    addiu t2, -1
+    sll t0, 5
+    lw t3, VP_COPY(zero)
+    addu t5, t0, t1
+    addu t3, t0
+    li t2, SP_PATS
+    WAIT_FULL t0
+    mtc0 t2, COP0_DMA_SPADDR
+    mtc0 t3, COP0_DMA_RAMADDR
+    lui t0, 1
+    subu t5, t0
+    bgtz t5, around                 # (over the end of the video memory)
+    addiu t1, -1
+    mtc0 t1, COP0_DMA_READ
+pats_here:
+    # who puts the lines together wants to know which 32 pixels may have some
+    sra t1, sx, 5
+    bgez t1, 1f
+    addiu t2, t4, -1
+    li t1, 0
+1:  srl t2, 5
+    li t3, 2
+    sllv t3, t3, t2
+    li t4, 1
+    sllv t4, t4, t1
+    subu t3, t4
+    addiu t1, ytop, 8
+    srl t1, 3
+    sll t1, 1
+    subu t2, rend, srow
+    sll t2, 1
+    addu t2, t1
+    andi t0, ytop, 7                # (one more if they don't begin with a strip)
+    beqz t0, 2f
+    nop
+    addiu t2, 2
+2:  lhu t0, SP_SOON-2(t1)
+    addiu t1, 2
+    or t0, t3
+    bne t1, t2, 2b
+    sh t0, SP_SOON-4(t1)
+    # where it goes
+    sll rectr, ytop, 8              # x SPITCH
+    sll t1, ytop, 7
+    addu rectr, t1
+    addu rectr, layer
+    addu rectr, sx
+    andi dstoff, sx, 7
+    subu rectr, dstoff
+    addiu dstoff, 128               # (in reach of all offsets)
+    andi t1, attr, 0x800            # mirrored: from the right to the left
+    beqz t1, 1f
+    li step, 8
+    addiu t0, wide, -1
+    sll t0, 3
+    addu dstoff, t0
+    li step, -8
+1:  andi t2, attr, 0x1800
+    srl t2, 9                       # 4 or 8: which way
+    lw way, SP_WAYS(t2)
+    sll patrow, srow, 5
+    andi t2, attr, 0x1000
+    beqz t2, 1f
+    addiu patrow, SP_PATS
+    subu patrow, high, srow
+    sll patrow, 5
+    addiu patrow, SP_PATS-32
+1:  li first, 1
+    li t4, (SPITCH-40)<<20|7<<12|39
+    WAIT_FULL t0
+    mtc0 rect, COP0_DMA_SPADDR
+    mtc0 rectr, COP0_DMA_RAMADDR
+    mtc0 t4, COP0_DMA_READ
+row:                                # 8 lines
+    addiu t1, ytop, SP_DOTS+8
+    mtc2 ytop, $v16.e0
+#ifdef PLAIN
+    OPT_BEGIN count, 0xfffe0000, 0
+    COUNT
     vadd vdots, vdots, $v18
     vor vseen, vseen, vin
     vne $v17, vin, vz
@@ -263,135 +372,86 @@ row:                                # 8 lines
     suv vcnt.e0, SP_CNT-SP_DOTS, t1
     suv vdots.e0, 0, t1
     suv vseen.e0, SP_SEEN-SP_DOTS, t1
-    andi t2, 0xff
-    beqz t2, row_next
-    lw t3, VP_WIDTH(zero)
-    slt t2, sx, t3
-    beqz t2, row_next
-    sll t2, wide, 3
-    addu t2, sx
-    blez t2, row_next
     vne $v17, $v19, vz
-    # the patterns: counted down first, then across
-    andi t2, attr, 0x1000
-    beqz t2, 1f
-    move tile, srow
-    subu tile, high, srow
-    addiu tile, -1
-1:  addu tile, attr
-    andi tile, 0x7ff
-    lw t3, VP_COPY(zero)
-    sll t0, tile, 5
-    addu t3, t0
-    li pat, SP_PATS
-    addiu t2, wide, -1
+    cfc2 t3, COP2_CTRL_VCC
+    OPT_END count
+#else
+#include "../rsp/opt/rsp_sprites_count.inc"
+#endif
+    # The next 8 lines are asked for before these are made. Two copies can be under way, and they run one after the other: when
+    # there is room again behind those lines, the ones for now have come.
+    addiu srow, 1
+    beq srow, rend, 1f
+    addiu ytop, 8
+    xori t5, rect, SP_RECT^SP_RECT2
+    addiu t1, rectr, SPITCH*8
     WAIT_FULL t0
-    mtc0 pat, COP0_DMA_SPADDR
-    mtc0 t3, COP0_DMA_RAMADDR
-    addiu t4, high, -1
-    sll t4, 25                      # skip x 32
-    sll t5, t2, 12
-    or t4, t5
-    ori t4, 31
-    # (around the end of the video memory: one by one)
-    sll t5, high, 2
-    addu t5, tile
-    slti t5, t5, 0x800
-    beqz t5, around
+    mtc0 t5, COP0_DMA_SPADDR
+    mtc0 t1, COP0_DMA_RAMADDR
+    mtc0 t4, COP0_DMA_READ
+    beqz first, 2f
+    andi t2, 0xff
+    b 3f
     nop
-    mtc0 t4, COP0_DMA_READ
-pats_here:
-    # who puts the lines together wants to know which 32 pixels may have some
-    sra t1, sx, 5
-    bgez t1, 1f
-    sll t3, wide, 3
-    li t1, 0
-1:  addu t2, sx, t3
-    addiu t2, -1
-    srl t2, 5
-    li t3, 2
-    sllv t3, t3, t2
-    li t4, 1
-    sllv t4, t4, t1
-    subu t3, t4
-    addiu t1, ytop, 8
-    addiu t2, ytop, 15
-    srl t1, 3
-    sll t1, 1
-    srl t2, 3
-    sll t2, 1
-    lhu t0, SP_SOON-2(t1)
-    or t0, t3
-    sh t0, SP_SOON-2(t1)
-    lhu t0, SP_SOON-2(t2)
-    or t0, t3
-    sh t0, SP_SOON-2(t2)
-    # what the layer has there
-    sll rectr, ytop, 8              # x SPITCH
-    sll t1, ytop, 7
-    addu rectr, t1
-    addu rectr, layer
-    addu rectr, sx
-    andi t1, sx, 7
-    subu rectr, t1
-    addu dst, rect, t1
-    addiu dst, 128                  # (in reach of all offsets)
-    li t4, (SPITCH-40)<<20|7<<12|39
-    WAIT_FULL t0
-    mtc0 rect, COP0_DMA_SPADDR
-    mtc0 rectr, COP0_DMA_RAMADDR
-    mtc0 t4, COP0_DMA_READ
-    cfc2 t3, COP2_CTRL_VCC          # (of the vne above: some lines don't take all of it)
+1:  beqz first, 3f
+    andi t2, 0xff
+    WAIT_IDLE t0
+3:  WAIT_FULL t0
+2:  li first, 0
+    beqz t2, row_out
     andi t3, 0xff
-    andi t1, attr, 0x800            # mirrored: from the right to the left
-    beqz t1, 1f
-    li t6, 8
-    addiu t0, wide, -1
-    sll t0, 3
-    addu dst, t0
-    li t6, -8
-1:  andi t2, attr, 0x1800
-    srl t2, 9                       # 4 or 8: which way
-    lw t7, SP_WAYS(t2)
+    addu dst, rect, dstoff
+    move pat, patrow
     vor $v16, vz, vin
     move scol, wide
+    bnez t3, few                    # some lines don't take all of it
     vxor vseen, vseen, vseen        # columns before this one
-    WAIT_IDLE t0
-    bnez t3, few
-    nop
-    jalr t7
-    nop
-    b row_out
-    nop
-few:                                # line by line there may be fewer
-    vlt $v18, vseen, vroom
-    vmrg $v16, vin, vz
-    vadd vseen, vseen, vR.R_ONE
-    sw scol, SP_SAVE(zero)
-    jalr t7
-    li scol, 1
-    lw scol, SP_SAVE(zero)
-    addiu scol, -1
-    bnez scol, few
+    jalr way
     nop
 row_out:
-    li t4, (SPITCH-40)<<20|7<<12|39
     WAIT_FULL t0
     mtc0 rect, COP0_DMA_SPADDR
     mtc0 rectr, COP0_DMA_RAMADDR
     mtc0 t4, COP0_DMA_WRITE
     xori rect, SP_RECT^SP_RECT2
-row_next:
-    addiu srow, 1
-    bne srow, high, row
-    addiu ytop, 8
+    addiu rectr, SPITCH*8
+    andi t0, attr, 0x1000
+    beqz t0, 1f
+    addiu patrow, 32
+    addiu patrow, -64
+1:  bne srow, rend, row
+    nop
 sprite_next:
     addiu sprp, 8
     bne sprp, spre, sprite
     nop
     b list
     nop
+few:                                # line by line there may be fewer
+    vlt $v18, vseen, vroom
+    vmrg $v16, vin, vz
+    vadd vseen, vseen, vR.R_ONE
+    sw scol, SP_SAVE(zero)
+    jalr way
+    li scol, 1
+    lw scol, SP_SAVE(zero)
+    addiu scol, -1
+    bnez scol, few
+    nop
+    b row_out
+    nop
+unseen:                             # beside the picture: only counts
+    addiu t1, ytop, SP_DOTS+8
+    mtc2 ytop, $v16.e0
+    COUNT
+    vadd vdots, vdots, $v18
+    vor vseen, vseen, vin
+    b count_out
+    suv vseen.e0, SP_SEEN-SP_DOTS, t1
 masks:                              # x = 0: ends the lines that had a sprite already, elsewhere it only counts
+    addiu t1, ytop, SP_DOTS+8
+    mtc2 ytop, $v16.e0
+    COUNT
     vne $v17, vseen, vz
     vmrg $v17, vin, vz
     vxor $v19, vin, $v17
@@ -399,30 +459,72 @@ masks:                              # x = 0: ends the lines that had a sprite al
     vand $v18, $v18, $v19
     vadd vcnt, vcnt, $v17
     vadd vdots, vdots, $v18
+count_out:
+    addiu srow, 1
     suv vcnt.e0, SP_CNT-SP_DOTS, t1
-    b row_next
     suv vdots.e0, 0, t1
-around:
-    move t5, tile
-1:  WAIT_FULL t0
+    beq srow, rend, sprite_next
+    addiu ytop, 8
+    li t2, -128
+    beq sx, t2, masks
+    nop
+    b unseen
+    nop
+around:                             # t5: so many bytes of them are at the beginning
+    subu t1, t5
+    mtc0 t1, COP0_DMA_READ
+    addiu t1, SP_PATS+1
     lw t3, VP_COPY(zero)
-    sll t0, t5, 5
-    addu t3, t0
-    mtc0 pat, COP0_DMA_SPADDR
+    WAIT_FULL t0
+    mtc0 t1, COP0_DMA_SPADDR
     mtc0 t3, COP0_DMA_RAMADDR
-    li t0, 31
-    mtc0 t0, COP0_DMA_READ
-    addu t5, high
-    andi t5, 0x7ff
-    addiu pat, 32
-    bnez t2, 1b
-    addiu t2, -1
+    addiu t5, -1
     b pats_here
-    li pat, SP_PATS
+    mtc0 t5, COP0_DMA_READ
 
-# ---- cells, from pat to dst, scol of them, t6 pixels to the right each, on the lines of v16 ----
-# Two lines of a pattern are 8 bytes of two pixels; so are two lines of 8 pixels in the layer. All of it in fours: a result is there
-# after 4 cycles.
+# ---- cells, from pat to dst, scol of them, step pixels to the right each, on the lines of v16 ----
+# Two lines of a pattern are 8 bytes of two pixels; so are two lines of 8 pixels in the layer.
+.macro TWO m, x, y, z, from, a, b, mirror      # two lines: m where they are, x pixels, y the layer's, z for work
+    lpv \x\().e0, \from, pat
+    .if \mirror
+    vand \z, \x, vK1.e1
+    vmudl \x, \x, vK1.e6
+    vor \x, \x, \z
+    vor \z, vz, \x\().q1
+    vmrg \x, \z, \x\().q0           # (VCC: every other lane)
+    llv \y\().e0, \a+4, dst
+    llv \y\().e2, \a, dst
+    llv \y\().e4, \b+4, dst
+    llv \y\().e6, \b, dst
+    .else
+    vand \z, \x, vK1.e0
+    vand \x, \x, vK1.e1
+    vmudl \z, \z, vK1.e4
+    vmadl \x, \x, vK1.e5
+    ldv \y\().e0, \a, dst
+    ldv \y\().e4, \b, dst
+    .endif
+    vadd \z, \x, vK2.e0             # colour 0 stays below 16
+    vand \z, \z, vK2.e5
+    vmudn \z, \z, vat.e0            # the attributes, where there is something
+    vmadn \x, \x, vK1.e7
+    vand \z, \y, vK2.e2             # who came first stays
+    vand \x, \x, \m
+    vmudl \z, \z, vK2.e3
+    vmudn \z, \z, vK2.e4
+    vand \z, \z, \x
+    vxor \x, \x, \z
+    vor \y, \y, \x
+    .if \mirror
+    slv \y\().e0, \a+4, dst
+    slv \y\().e2, \a, dst
+    slv \y\().e4, \b+4, dst
+    slv \y\().e6, \b, dst
+    .else
+    sdv \y\().e0, \a, dst
+    sdv \y\().e4, \b, dst
+    .endif
+.endm
 cells:
     vand $v17, vup, $v16.e0
     vand $v18, vup, $v16.e2
@@ -437,98 +539,20 @@ cells:
     vor $v19, $v19, $v23
     vor $v20, $v20, $v24
 1:
-    lpv $v21.e0, 0, pat
-    lpv $v22.e0, 8, pat
-    lpv $v23.e0, 16, pat
-    lpv $v24.e0, 24, pat
-    vmudl $v29, $v21, vK1.e4
-    vmudl $v30, $v22, vK1.e4
-    vmudl $v31, $v23, vK1.e4
-    vmudl $v16, $v24, vK1.e4
-    vmudl $v21, $v21, vK1.e5
-    vmudl $v22, $v22, vK1.e5
-    vmudl $v23, $v23, vK1.e5
-    vmudl $v24, $v24, vK1.e5
-    vand $v29, $v29, vK1.e1
-    vand $v30, $v30, vK1.e1
-    vand $v31, $v31, vK1.e1
-    vand $v16, $v16, vK1.e1
-    vand $v21, $v21, vK1.e3
-    vand $v22, $v22, vK1.e3
-    vand $v23, $v23, vK1.e3
-    vand $v24, $v24, vK1.e3
-    vor $v21, $v21, $v29
-    vor $v22, $v22, $v30
-    vor $v23, $v23, $v31
-    vor $v24, $v24, $v16
-    vadd $v29, $v21, vK2.e0
-    vadd $v30, $v22, vK2.e0
-    vadd $v31, $v23, vK2.e0
-    vadd $v16, $v24, vK2.e0
-    ldv $v25.e0, -128, dst
-    ldv $v25.e4, -88, dst
-    ldv $v26.e0, -48, dst
-    ldv $v26.e4, -8, dst
-    ldv $v27.e0, 32, dst
-    ldv $v27.e4, 72, dst
-    ldv $v28.e0, 112, dst
-    ldv $v28.e4, 152, dst
-    vmudl $v29, $v29, vK1.e4
-    vmudl $v30, $v30, vK1.e4
-    vmudl $v31, $v31, vK1.e4
-    vmudl $v16, $v16, vK1.e4
-    vand $v29, $v29, vK2.e1
-    vand $v30, $v30, vK2.e1
-    vand $v31, $v31, vK2.e1
-    vand $v16, $v16, vK2.e1
-    vmudn $v29, $v29, vat.e0
-    vmadn $v21, $v21, vK1.e7
-    vmudn $v30, $v30, vat.e0
-    vmadn $v22, $v22, vK1.e7
-    vmudn $v31, $v31, vat.e0
-    vmadn $v23, $v23, vK1.e7
-    vmudn $v16, $v16, vat.e0
-    vmadn $v24, $v24, vK1.e7
-    vand $v29, $v25, vK2.e2       # who came first stays
-    vand $v30, $v26, vK2.e2       # who came first stays
-    vand $v31, $v27, vK2.e2       # who came first stays
-    vand $v16, $v28, vK2.e2       # who came first stays
-    vand $v21, $v21, $v17
-    vand $v22, $v22, $v18
-    vand $v23, $v23, $v19
-    vand $v24, $v24, $v20
-    vmudl $v29, $v29, vK2.e3
-    vmudl $v30, $v30, vK2.e3
-    vmudl $v31, $v31, vK2.e3
-    vmudl $v16, $v16, vK2.e3
-    vmudn $v29, $v29, vK2.e4
-    vmudn $v30, $v30, vK2.e4
-    vmudn $v31, $v31, vK2.e4
-    vmudn $v16, $v16, vK2.e4
-    vand $v29, $v29, $v21
-    vand $v30, $v30, $v22
-    vand $v31, $v31, $v23
-    vand $v16, $v16, $v24
-    vxor $v21, $v21, $v29
-    vxor $v22, $v22, $v30
-    vxor $v23, $v23, $v31
-    vxor $v24, $v24, $v16
-    vor $v25, $v25, $v21
-    vor $v26, $v26, $v22
-    vor $v27, $v27, $v23
-    vor $v28, $v28, $v24
+#ifdef PLAIN
+    OPT_BEGIN cells, 0xffe10600, 0
+    TWO $v17, $v21, $v25, $v29, 0, -128, -88, 0
+    TWO $v18, $v22, $v26, $v30, 8, -48, -8, 0
+    TWO $v19, $v23, $v27, $v31, 16, 32, 72, 0
+    TWO $v20, $v24, $v28, $v16, 24, 112, 152, 0
+    OPT_END cells
+#else
+#include "../rsp/opt/rsp_sprites_cells.inc"
+#endif
     addiu scol, -1
-    addiu pat, 32
-    sdv $v25.e0, -128, dst
-    sdv $v25.e4, -88, dst
-    sdv $v26.e0, -48, dst
-    sdv $v26.e4, -8, dst
-    sdv $v27.e0, 32, dst
-    sdv $v27.e4, 72, dst
-    sdv $v28.e0, 112, dst
-    sdv $v28.e4, 152, dst
+    addu pat, patstep
     bnez scol, 1b
-    addu dst, t6
+    addu dst, step
     jr ra
     nop
 cells_v:
@@ -545,98 +569,20 @@ cells_v:
     vor $v19, $v19, $v23
     vor $v20, $v20, $v24
 1:
-    lpv $v21.e0, 0, pat
-    lpv $v22.e0, 8, pat
-    lpv $v23.e0, 16, pat
-    lpv $v24.e0, 24, pat
-    vmudl $v29, $v21, vK1.e4
-    vmudl $v30, $v22, vK1.e4
-    vmudl $v31, $v23, vK1.e4
-    vmudl $v16, $v24, vK1.e4
-    vmudl $v21, $v21, vK1.e5
-    vmudl $v22, $v22, vK1.e5
-    vmudl $v23, $v23, vK1.e5
-    vmudl $v24, $v24, vK1.e5
-    vand $v29, $v29, vK1.e1
-    vand $v30, $v30, vK1.e1
-    vand $v31, $v31, vK1.e1
-    vand $v16, $v16, vK1.e1
-    vand $v21, $v21, vK1.e3
-    vand $v22, $v22, vK1.e3
-    vand $v23, $v23, vK1.e3
-    vand $v24, $v24, vK1.e3
-    vor $v21, $v21, $v29
-    vor $v22, $v22, $v30
-    vor $v23, $v23, $v31
-    vor $v24, $v24, $v16
-    vadd $v29, $v21, vK2.e0
-    vadd $v30, $v22, vK2.e0
-    vadd $v31, $v23, vK2.e0
-    vadd $v16, $v24, vK2.e0
-    ldv $v25.e0, 152, dst
-    ldv $v25.e4, 112, dst
-    ldv $v26.e0, 72, dst
-    ldv $v26.e4, 32, dst
-    ldv $v27.e0, -8, dst
-    ldv $v27.e4, -48, dst
-    ldv $v28.e0, -88, dst
-    ldv $v28.e4, -128, dst
-    vmudl $v29, $v29, vK1.e4
-    vmudl $v30, $v30, vK1.e4
-    vmudl $v31, $v31, vK1.e4
-    vmudl $v16, $v16, vK1.e4
-    vand $v29, $v29, vK2.e1
-    vand $v30, $v30, vK2.e1
-    vand $v31, $v31, vK2.e1
-    vand $v16, $v16, vK2.e1
-    vmudn $v29, $v29, vat.e0
-    vmadn $v21, $v21, vK1.e7
-    vmudn $v30, $v30, vat.e0
-    vmadn $v22, $v22, vK1.e7
-    vmudn $v31, $v31, vat.e0
-    vmadn $v23, $v23, vK1.e7
-    vmudn $v16, $v16, vat.e0
-    vmadn $v24, $v24, vK1.e7
-    vand $v29, $v25, vK2.e2       # who came first stays
-    vand $v30, $v26, vK2.e2       # who came first stays
-    vand $v31, $v27, vK2.e2       # who came first stays
-    vand $v16, $v28, vK2.e2       # who came first stays
-    vand $v21, $v21, $v17
-    vand $v22, $v22, $v18
-    vand $v23, $v23, $v19
-    vand $v24, $v24, $v20
-    vmudl $v29, $v29, vK2.e3
-    vmudl $v30, $v30, vK2.e3
-    vmudl $v31, $v31, vK2.e3
-    vmudl $v16, $v16, vK2.e3
-    vmudn $v29, $v29, vK2.e4
-    vmudn $v30, $v30, vK2.e4
-    vmudn $v31, $v31, vK2.e4
-    vmudn $v16, $v16, vK2.e4
-    vand $v29, $v29, $v21
-    vand $v30, $v30, $v22
-    vand $v31, $v31, $v23
-    vand $v16, $v16, $v24
-    vxor $v21, $v21, $v29
-    vxor $v22, $v22, $v30
-    vxor $v23, $v23, $v31
-    vxor $v24, $v24, $v16
-    vor $v25, $v25, $v21
-    vor $v26, $v26, $v22
-    vor $v27, $v27, $v23
-    vor $v28, $v28, $v24
+#ifdef PLAIN
+    OPT_BEGIN cells_v, 0xffe10600, 0
+    TWO $v17, $v21, $v25, $v29, 0, 152, 112, 0
+    TWO $v18, $v22, $v26, $v30, 8, 72, 32, 0
+    TWO $v19, $v23, $v27, $v31, 16, -8, -48, 0
+    TWO $v20, $v24, $v28, $v16, 24, -88, -128, 0
+    OPT_END cells_v
+#else
+#include "../rsp/opt/rsp_sprites_cells_v.inc"
+#endif
     addiu scol, -1
-    addiu pat, 32
-    sdv $v25.e0, 152, dst
-    sdv $v25.e4, 112, dst
-    sdv $v26.e0, 72, dst
-    sdv $v26.e4, 32, dst
-    sdv $v27.e0, -8, dst
-    sdv $v27.e4, -48, dst
-    sdv $v28.e0, -88, dst
-    sdv $v28.e4, -128, dst
+    addu pat, patstep
     bnez scol, 1b
-    addu dst, t6
+    addu dst, step
     jr ra
     nop
 cells_h:
@@ -652,116 +598,22 @@ cells_h:
     vor $v18, $v18, $v22
     vor $v19, $v19, $v23
     vor $v20, $v20, $v24
-    vne $v16, veven, vz             # (for the vmrg below)
+    vne $v16, veven, vz
 1:
-    lpv $v21.e0, 0, pat
-    lpv $v22.e0, 8, pat
-    lpv $v23.e0, 16, pat
-    lpv $v24.e0, 24, pat
-    vand $v29, $v21, vK1.e1
-    vand $v30, $v22, vK1.e1
-    vand $v31, $v23, vK1.e1
-    vand $v16, $v24, vK1.e1
-    vmudl $v21, $v21, vK1.e6
-    vmudl $v22, $v22, vK1.e6
-    vmudl $v23, $v23, vK1.e6
-    vmudl $v24, $v24, vK1.e6
-    vor $v21, $v21, $v29
-    vor $v22, $v22, $v30
-    vor $v23, $v23, $v31
-    vor $v24, $v24, $v16
-    vor $v29, vz, $v21.q1
-    vor $v30, vz, $v22.q1
-    vor $v31, vz, $v23.q1
-    vor $v16, vz, $v24.q1
-    vmrg $v21, $v29, $v21.q0
-    vmrg $v22, $v30, $v22.q0
-    vmrg $v23, $v31, $v23.q0
-    vmrg $v24, $v16, $v24.q0
-    vadd $v29, $v21, vK2.e0
-    vadd $v30, $v22, vK2.e0
-    vadd $v31, $v23, vK2.e0
-    vadd $v16, $v24, vK2.e0
-    llv $v25.e0, -124, dst
-    llv $v25.e2, -128, dst
-    llv $v25.e4, -84, dst
-    llv $v25.e6, -88, dst
-    llv $v26.e0, -44, dst
-    llv $v26.e2, -48, dst
-    llv $v26.e4, -4, dst
-    llv $v26.e6, -8, dst
-    llv $v27.e0, 36, dst
-    llv $v27.e2, 32, dst
-    llv $v27.e4, 76, dst
-    llv $v27.e6, 72, dst
-    llv $v28.e0, 116, dst
-    llv $v28.e2, 112, dst
-    llv $v28.e4, 156, dst
-    llv $v28.e6, 152, dst
-    vmudl $v29, $v29, vK1.e4
-    vmudl $v30, $v30, vK1.e4
-    vmudl $v31, $v31, vK1.e4
-    vmudl $v16, $v16, vK1.e4
-    vand $v29, $v29, vK2.e1
-    vand $v30, $v30, vK2.e1
-    vand $v31, $v31, vK2.e1
-    vand $v16, $v16, vK2.e1
-    vmudn $v29, $v29, vat.e0
-    vmadn $v21, $v21, vK1.e7
-    vmudn $v30, $v30, vat.e0
-    vmadn $v22, $v22, vK1.e7
-    vmudn $v31, $v31, vat.e0
-    vmadn $v23, $v23, vK1.e7
-    vmudn $v16, $v16, vat.e0
-    vmadn $v24, $v24, vK1.e7
-    vand $v29, $v25, vK2.e2       # who came first stays
-    vand $v30, $v26, vK2.e2       # who came first stays
-    vand $v31, $v27, vK2.e2       # who came first stays
-    vand $v16, $v28, vK2.e2       # who came first stays
-    vand $v21, $v21, $v17
-    vand $v22, $v22, $v18
-    vand $v23, $v23, $v19
-    vand $v24, $v24, $v20
-    vmudl $v29, $v29, vK2.e3
-    vmudl $v30, $v30, vK2.e3
-    vmudl $v31, $v31, vK2.e3
-    vmudl $v16, $v16, vK2.e3
-    vmudn $v29, $v29, vK2.e4
-    vmudn $v30, $v30, vK2.e4
-    vmudn $v31, $v31, vK2.e4
-    vmudn $v16, $v16, vK2.e4
-    vand $v29, $v29, $v21
-    vand $v30, $v30, $v22
-    vand $v31, $v31, $v23
-    vand $v16, $v16, $v24
-    vxor $v21, $v21, $v29
-    vxor $v22, $v22, $v30
-    vxor $v23, $v23, $v31
-    vxor $v24, $v24, $v16
-    vor $v25, $v25, $v21
-    vor $v26, $v26, $v22
-    vor $v27, $v27, $v23
-    vor $v28, $v28, $v24
+#ifdef PLAIN
+    OPT_BEGIN cells_h, 0xffe10600, 0
+    TWO $v17, $v21, $v25, $v29, 0, -128, -88, 1
+    TWO $v18, $v22, $v26, $v30, 8, -48, -8, 1
+    TWO $v19, $v23, $v27, $v31, 16, 32, 72, 1
+    TWO $v20, $v24, $v28, $v16, 24, 112, 152, 1
+    OPT_END cells_h
+#else
+#include "../rsp/opt/rsp_sprites_cells_h.inc"
+#endif
     addiu scol, -1
-    addiu pat, 32
-    slv $v25.e0, -124, dst
-    slv $v25.e2, -128, dst
-    slv $v25.e4, -84, dst
-    slv $v25.e6, -88, dst
-    slv $v26.e0, -44, dst
-    slv $v26.e2, -48, dst
-    slv $v26.e4, -4, dst
-    slv $v26.e6, -8, dst
-    slv $v27.e0, 36, dst
-    slv $v27.e2, 32, dst
-    slv $v27.e4, 76, dst
-    slv $v27.e6, 72, dst
-    slv $v28.e0, 116, dst
-    slv $v28.e2, 112, dst
-    slv $v28.e4, 156, dst
-    slv $v28.e6, 152, dst
+    addu pat, patstep
     bnez scol, 1b
-    addu dst, t6
+    addu dst, step
     jr ra
     nop
 cells_hv:
@@ -777,116 +629,22 @@ cells_hv:
     vor $v18, $v18, $v22
     vor $v19, $v19, $v23
     vor $v20, $v20, $v24
-    vne $v16, veven, vz             # (for the vmrg below)
+    vne $v16, veven, vz
 1:
-    lpv $v21.e0, 0, pat
-    lpv $v22.e0, 8, pat
-    lpv $v23.e0, 16, pat
-    lpv $v24.e0, 24, pat
-    vand $v29, $v21, vK1.e1
-    vand $v30, $v22, vK1.e1
-    vand $v31, $v23, vK1.e1
-    vand $v16, $v24, vK1.e1
-    vmudl $v21, $v21, vK1.e6
-    vmudl $v22, $v22, vK1.e6
-    vmudl $v23, $v23, vK1.e6
-    vmudl $v24, $v24, vK1.e6
-    vor $v21, $v21, $v29
-    vor $v22, $v22, $v30
-    vor $v23, $v23, $v31
-    vor $v24, $v24, $v16
-    vor $v29, vz, $v21.q1
-    vor $v30, vz, $v22.q1
-    vor $v31, vz, $v23.q1
-    vor $v16, vz, $v24.q1
-    vmrg $v21, $v29, $v21.q0
-    vmrg $v22, $v30, $v22.q0
-    vmrg $v23, $v31, $v23.q0
-    vmrg $v24, $v16, $v24.q0
-    vadd $v29, $v21, vK2.e0
-    vadd $v30, $v22, vK2.e0
-    vadd $v31, $v23, vK2.e0
-    vadd $v16, $v24, vK2.e0
-    llv $v25.e0, 156, dst
-    llv $v25.e2, 152, dst
-    llv $v25.e4, 116, dst
-    llv $v25.e6, 112, dst
-    llv $v26.e0, 76, dst
-    llv $v26.e2, 72, dst
-    llv $v26.e4, 36, dst
-    llv $v26.e6, 32, dst
-    llv $v27.e0, -4, dst
-    llv $v27.e2, -8, dst
-    llv $v27.e4, -44, dst
-    llv $v27.e6, -48, dst
-    llv $v28.e0, -84, dst
-    llv $v28.e2, -88, dst
-    llv $v28.e4, -124, dst
-    llv $v28.e6, -128, dst
-    vmudl $v29, $v29, vK1.e4
-    vmudl $v30, $v30, vK1.e4
-    vmudl $v31, $v31, vK1.e4
-    vmudl $v16, $v16, vK1.e4
-    vand $v29, $v29, vK2.e1
-    vand $v30, $v30, vK2.e1
-    vand $v31, $v31, vK2.e1
-    vand $v16, $v16, vK2.e1
-    vmudn $v29, $v29, vat.e0
-    vmadn $v21, $v21, vK1.e7
-    vmudn $v30, $v30, vat.e0
-    vmadn $v22, $v22, vK1.e7
-    vmudn $v31, $v31, vat.e0
-    vmadn $v23, $v23, vK1.e7
-    vmudn $v16, $v16, vat.e0
-    vmadn $v24, $v24, vK1.e7
-    vand $v29, $v25, vK2.e2       # who came first stays
-    vand $v30, $v26, vK2.e2       # who came first stays
-    vand $v31, $v27, vK2.e2       # who came first stays
-    vand $v16, $v28, vK2.e2       # who came first stays
-    vand $v21, $v21, $v17
-    vand $v22, $v22, $v18
-    vand $v23, $v23, $v19
-    vand $v24, $v24, $v20
-    vmudl $v29, $v29, vK2.e3
-    vmudl $v30, $v30, vK2.e3
-    vmudl $v31, $v31, vK2.e3
-    vmudl $v16, $v16, vK2.e3
-    vmudn $v29, $v29, vK2.e4
-    vmudn $v30, $v30, vK2.e4
-    vmudn $v31, $v31, vK2.e4
-    vmudn $v16, $v16, vK2.e4
-    vand $v29, $v29, $v21
-    vand $v30, $v30, $v22
-    vand $v31, $v31, $v23
-    vand $v16, $v16, $v24
-    vxor $v21, $v21, $v29
-    vxor $v22, $v22, $v30
-    vxor $v23, $v23, $v31
-    vxor $v24, $v24, $v16
-    vor $v25, $v25, $v21
-    vor $v26, $v26, $v22
-    vor $v27, $v27, $v23
-    vor $v28, $v28, $v24
+#ifdef PLAIN
+    OPT_BEGIN cells_hv, 0xffe10600, 0
+    TWO $v17, $v21, $v25, $v29, 0, 152, 112, 1
+    TWO $v18, $v22, $v26, $v30, 8, 72, 32, 1
+    TWO $v19, $v23, $v27, $v31, 16, -8, -48, 1
+    TWO $v20, $v24, $v28, $v16, 24, -88, -128, 1
+    OPT_END cells_hv
+#else
+#include "../rsp/opt/rsp_sprites_cells_hv.inc"
+#endif
     addiu scol, -1
-    addiu pat, 32
-    slv $v25.e0, 156, dst
-    slv $v25.e2, 152, dst
-    slv $v25.e4, 116, dst
-    slv $v25.e6, 112, dst
-    slv $v26.e0, 76, dst
-    slv $v26.e2, 72, dst
-    slv $v26.e4, 36, dst
-    slv $v26.e6, 32, dst
-    slv $v27.e0, -4, dst
-    slv $v27.e2, -8, dst
-    slv $v27.e4, -44, dst
-    slv $v27.e6, -48, dst
-    slv $v28.e0, -84, dst
-    slv $v28.e2, -88, dst
-    slv $v28.e4, -124, dst
-    slv $v28.e6, -128, dst
+    addu pat, patstep
     bnez scol, 1b
-    addu dst, t6
+    addu dst, step
     jr ra
     nop
 

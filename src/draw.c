@@ -412,7 +412,7 @@ void draw_frame(const frame_t *f, u8 *out) {
     P(VP_NTS) = tall ? PhysicalAddr(arena + arena_size - NAMES) : PhysicalAddr(copy); for (int r = 0; r < j.nr; r++) P(VP_GROUPS + r * 8) = range[r].from << 16 | range[r].to; for (int b = 0; b < LISTS; b++) P(VP_LISTS + b * 8) = j.lists[b];
     for (int i = 0; i < 8; i++) {
         u32 k = 0x40 | (i & 3) << 4, pr = i >> 2;
-        P(VP_ATTRS + i * 4) = (k | pr << 7) << 16; P(VP_ATTR + i * 4) = f->any_sh && pr ? k << 16 | 0x8080 : (k | pr << 7) << 16;
+        P(VP_ATTRS + i * 4) = (k | pr << 7) << 12; P(VP_ATTR + i * 4) = f->any_sh && pr ? k << 12 | 0x8080 : (k | pr << 7) << 12;       // (/ 16)
     }
     u32 colors = rcp_colors_job(lcopy, ccopy); P(VP_COLORS) = show ? 0 : colors;
     // for what comes before it

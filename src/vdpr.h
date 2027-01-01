@@ -27,7 +27,7 @@
 #define VP_WIDTH  0xEB4     /* 320 or 256 */
 #define VP_MAXSPR 0xEB8     /* sprites a line */
 #define VP_NTS    0xEBC     /* what the rows of the name tables are counted from */
-#define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word */
+#define VP_ATTR   0xEC0     /* 8 x 2 halfwords by the top bits of a name table word: the attributes / 16, and what every pixel gets */
 #define VP_ATTRS  0xEE0     /* the same for sprites */
 #define VP_GROUPS 0xF00     /* 20 x first line, line after the last, a word of VP_LISTS: from where to where sprites hold */
 #define VP_SOON   0xF02     /* rsp_sprites.S leaves there instead, for each 8 lines, which 32 pixels it has drawn to: 30 halfwords, bit 0 on the left */
@@ -95,7 +95,7 @@
 #define LINE_AT_B 128
 /* the memory of rsp_sprites.S */
 #define SP_RECT   0x000     /* 8 lines of 40 pixels, twice */
-#define SP_PATS   0x140     /* 4 patterns */
+#define SP_PATS   0x940     /* a sprite's patterns, up to 16 */
 #define SP_RECT2  0x200
 #define SP_CNT    0x340     /* sprites that each line has had, cells of them, and if it had any; 8 more before and behind */
 #define SP_DOTS   0x440
@@ -128,10 +128,11 @@
 #define GA_LINES  0x400     /* (at a multiple of 128) */
 #define GA_COLS   0x480
 #define GA_HIGH   0x280     /* the heights of 21 columns, and 128 bytes on those of plane B */
-#define GA_ROW    0x380     /* their rows x 4, and how far down in them the line is, in bytes */
+#define GA_ROW    0x380     /* where GA_ROWS has their rows, and how far down in them the line is, in bytes */
 #define GA_SUB    0x3C0
-#define GA_RUNS   0x500     /* 2 x 48 bytes */
-#define GA_LINE   0x580
+#define GA_PIECES 0x500     /* 2 x 21 pieces of 16 pixels, of two lines each, as they come */
+#define GA_PIECES2 0x7A0
+#define GA_LINE   0xA40     /* two lines */
 /* the memory of rsp_cols.S */
 #define CL_LINES  0x000     /* 8 lines */
 #define CL_COLS   0x080     /* the heights of the columns, of both planes (80 bytes) */
