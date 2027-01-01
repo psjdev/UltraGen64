@@ -114,7 +114,9 @@ int main(void) {
         }
         mid_begin(); in_display = 1; int line = 0; if (t % 4 == 2) for (int i = 6; i--;) { line += RND(40); mid_t = line * MCLK_LINE + 1; mid_from = 0x10000; SCRIBBLE(RND(64)); }
         mid_t = 0; in_display = 0; draw_sync(); memset(img, 0, sizeof img); two += render_mid(&fr, img[0], 320) > 0;
-        draw_frame(&fr, got[0]); rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
+        draw_frame(&fr, got[0]);
+        draw_sync(); memset(fr.line, 0x5a, sizeof fr.line); memset(fr.cols, 0xa5, sizeof fr.cols); data_cache_hit_writeback(fr.line, sizeof fr.line); data_cache_hit_writeback(fr.cols, sizeof fr.cols);       // (the next picture's are written over them from now on)
+        rcp_wait(); data_cache_hit_invalidate(got, sizeof got); for (u8 *p = got[0]; p < got[0] + sizeof got; p++) if ((*p & 0x3f) == 16) *p &= 0xc0;
         int d = 0, fx = 0, fy = 0; for (int y = 0; y < fr.height; y++) for (int x = 0; x < (fr.h40 ? 320 : 256); x++) if (got[y][x] != img[y][x] && !d++) fx = x, fy = y; if (d && wrong++ < 8) debugf("columns %d: %d dots differ, first at %d,%d, %d bands\n", t, d, fx, fy, n);
     }
     debugf("MANY COLUMNS: %d of 120 differ, %d were drawn in two parts\n", wrong, two);
