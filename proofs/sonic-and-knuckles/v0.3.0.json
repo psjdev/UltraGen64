@@ -1,0 +1,24 @@
+{
+  "game": {
+    "name": "Sonic & Knuckles",
+    "bytes": 2097152,
+    "sha256": "6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1"
+  },
+  "recording": {
+    "file": "v0.3.0.play.gz",
+    "sha256": "5c2c3a69475ad7edcaee4205dba1c55e1f9365b0ec23dcdb6252d2584af00e63",
+    "frames": 294400
+  },
+  "emulator": {
+    "version": "v0.3.0",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.3.0/ultragen64.z64",
+    "sha256": "bb0c1fa2d57c4c25ac5b788569a51614a0b9ecc050614aea58202629bcd5cfe1"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 294400,
+    "checks_right": 35940,
+    "checks": 36800,
+    "verdict": "Same as recorded"
+  }
+}

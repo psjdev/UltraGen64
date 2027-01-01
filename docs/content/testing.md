@@ -51,7 +51,7 @@ After the last input, the game stops and the screen shows the emulator's version
 
 The checks cover the game's 64 KB of work RAM. After each frame, 256 bytes are added to a checksum, a different part each time. Every eight frames, that checksum has to match the one from the PC build, where the recording was made. A single photo of the final screen therefore proves that this version of the emulator played the game from start to end, on whatever hardware it ran. It doesn't prove that the frames looked right or were ready in time.
 
-Even in a good run, a few checks in a thousand can fail. A frame can end in the middle of a routine, and recompiled code doesn't always stop at exactly the same instruction as the interpreter. Sonic & Knuckles loses about 2% this way: it unpacks graphics in the background and notes where an interrupt stopped it. If the playthrough takes a different course, nearly all later checks fail. "Same" means that at least 96% of all checks passed, and all but two of the last 32, which cover the entire work RAM once.
+Even in a good run, a few checks in a thousand can fail. A frame can end in the middle of a routine, and recompiled code doesn't always stop at exactly the same instruction as the interpreter. Sonic 3 and Sonic & Knuckles lose 2 to 3% this way: they unpack graphics in the background and note where an interrupt stopped them. If the playthrough takes a different course, nearly all later checks fail. "Same" means that at least 96% of all checks passed, and all but two of the last 32, which cover the entire work RAM once.
 
 Recordings are made from a file with one byte per frame. Its bits, starting with bit 0, are up, down, left, right, B, C, A and Start.
 
@@ -65,7 +65,7 @@ tests/replay.sh GAME.bin GAME.play                    # both builds
 
 A recording identifies the game by its SHA-256 hash and contains no data from it. Games that store measured times in their memory, such as GENBENCH60, don't give the same result in both builds.
 
-Five games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball (Europe). The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
+Seven games have been played to the end this way on a released version: Sonic the Hedgehog, Sonic the Hedgehog 2, Sonic the Hedgehog 3 (Europe), Sonic & Knuckles, Knuckles in Sonic 2, Dr. Robotnik's Mean Bean Machine and Sonic Spinball (Europe). The recordings and the results are in [`proofs/`](https://github.com/psjdev/UltraGen64/tree/main/proofs), with one command that repeats a run with your own copy of the game.
 
 ## Sound
 
