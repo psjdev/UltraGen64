@@ -31,6 +31,7 @@ void m68k_set_ccr(u32 ccr);
 int  m68k_step(void);             // one instruction; returns its cycles
 void m68k_reset(void);
 int  m68k_take_irq(void);         // 1 if an interrupt was taken
+extern struct md_wide { uint32_t h, vb; uint8_t on, hint; } md_wide; void md_settle(void);       // line interrupts that are masked (lines.c)
 void m68k_exception(int vector, u32 pushed_pc);
 // fixed part of an instruction's time; -1 where the opcode is not legal
 int  m68k_ea_cycles(int ea, int size);

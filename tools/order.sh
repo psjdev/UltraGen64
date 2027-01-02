@@ -2,8 +2,8 @@
 # order.sh OUT IN [OFFSET]: the RDK's linker script with the functions of src/hot.txt first (its order comes from tools/places), and the small variables
 # (@N there: on to place N of the 16 KB instruction cache, or just on if that is less than 1 KB back, but not with @N!; .text begins at 0x400)
 # that every line needs side by side, at a place in the data cache (8 KB) that games' variables and stack use least:
-# those are at the start and end of the Genesis' 64 KB, which are aligned here. The initialised small ones lie at 0x800: just
-# before the others is the stack that recompiled code calls C with, and the two threw each other out.
+# those are at the start and end of the Genesis' 64 KB, which are aligned here. The initialised small ones come just
+# before them: left to chance they pushed the 68000's registers out of the cache, for a quarter of Thunder Force IV's time.
 # The screen after a crash (src/crash.c) goes into the gap between those and the small variables, all of it, so that nothing else
 # has another place because of it. (0x2400: what it may grow to.)
 mkdir -p "$(dirname "$1")"

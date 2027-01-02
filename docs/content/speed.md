@@ -50,6 +50,8 @@ Any change can move code around and make a game several percent faster or slower
 | Chip accesses cause one exception, then become function calls | [Memory](architecture/memory.md) |
 | Idle loops are skipped, including those only found while the game runs | [Timing](architecture/time.md) |
 | The Z80's waits, more than half of its time in most games, are recognised and skipped while the game runs | `z_back` in `src/z80_entry.S` |
+| Line interrupts that a game has switched off don't stop the 68000. They are counted when the game switches them on again | `md_settle` in `src/lines.c` |
+| When the memory for recompiled code is full, the oldest part is emptied a little in each frame | `clear_ahead` in `src/jit.c` |
 | Code is found and recompiled before the game starts | [Finding code early](processors/finding-code.md) |
 | Loops that fill video memory become one copy | [68000 recompiler](processors/m68k.md) |
 | Decoded tile rows are reused in the next frame | [Drawing](video/drawing.md) |

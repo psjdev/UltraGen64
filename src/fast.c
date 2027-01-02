@@ -148,7 +148,8 @@ int fast_l(u32 v) {
 static __attribute__((noinline)) int plain_reg(u32 r, u32 v) {
     if (r >= 24 || R(r) == v) return 1;
     if (r > 10 && !(R(1) & 4)) return 0;
-    if (r == 10 || r == 15 || r >= 19) return 1;
+    if (r == 10) return !md_wide.on;
+    if (r == 15 || r >= 19) return 1;
     // 5, 12 and 13 move tables, bits of 0 and 1 let interrupts in or change the whole chip
     if (0x3020 >> r & 1 || (r < 2 && (R(r) ^ v) & (r ? 0x24 : 0x10))) return 0;
     if (!in_display) return 1;

@@ -1493,6 +1493,7 @@ static int bulk_find(const ins_t *t, int n) {       // words of bulk[]; 0: it is
     bulk[1] |= 0x8000; o[0] = ask; o[1] = wrote_at; if (before) for (int k = 0; k < before; k++) bulk_more += front[k].cyc;
     return 2 * n + 2;
 }
+static int is_cleared(void);
 static int hidden = -1;       // see jit_hide()
 const u8 *jit_window_at(u32 a) { const u8 *w = win[a >> 19]; return w && (int)(a >> 19) != hidden ? w + (a & 0x7ffff) : 0; }
 void jit_flush(void), jit_next(void);
@@ -1528,11 +1529,12 @@ int jit_odd = 5; static u8 odd_seen[1024];     // (odd: a stretch that can stop 
 #define INSIDES 1024
 static struct inside { u32 pc, *to; } *insides;
 #define warmth jit_warmth
+static int clearing = -1, clear_at;       // (see clear_some: the part that is being cleared, -1: none; how far)
 u8 warmth[0x4000]; int jit_warm = WARM, jit_made;      // see get()
 void jit_flush(void) {
     debugf("jit: flush after %d stretches, %d marks, %lu of %d KB\n", nblocks, nmarks, jit_code_used() >> 10, ((u8 *)code_end - (u8 *)code_base) >> 10);
     memset(win_blocks, 0, sizeof win_blocks); jit_want_flush &= BAD; changed = 0; ways_gone();
-    memset(hash, 0, sizeof hash); around = 0; pack_from = pack_end = pack_thunks = 0; memset(thunks_in, 0, sizeof thunks_in); memset(first_in, 0, sizeof first_in);
+    memset(hash, 0, sizeof hash); around = 0; clearing = -1; pack_from = pack_end = pack_thunks = 0; memset(thunks_in, 0, sizeof thunks_in); memset(first_in, 0, sizeof first_in);
     for (int i = 0; i < nparts; i++) empty_part(&parts[i]); links_reset(); front = behind = 0; clearing = -1; enter_part(0);
     spare_thunks = parts[nparts - 1].end; for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 1024) thunks_at(a & ~1023), thunks_at(a | 1023); if (hot & 1023) for (u32 a = (u32)spare_thunks; a < (u32)code_end; a += 0x4000) thunks_at(a + hot), thunks_at(a + hot - 4); memset(at_place, 0, sizeof at_place); memset(reach, 0, 16384);
     memset(warmth, 0, sizeof warmth); for (int i = 0; i < 0x4000; i++) jit_table[i].pc = 1;       // odd: never looked up
@@ -2077,7 +2079,7 @@ static int ahead_lane(int k, int came) {      // -1: nowhere
     u32 most = part_size / 8 * (came ? 7 : k ? 4 : 5);
     u32 main = (u8 *)lcp[0] - (u8 *)parts[here].base, spare = (u8 *)lcp[1] - (u8 *)parts[here].base;
     if (here != front) return -1;
-    if (around) return spare > part_size / 2 || side_left() < side_size / nparts / 2 ? -1 : main > most;
+    if (around) return spare <= part_size / 2 && side_left() >= side_size / nparts / 2 ? main > most : -1;
     if ((here * part_size + main) / nparts < most) { if (side_left() >= 1024 && take_lane(0)) return 0; if (nparts > 1) { jit_next(); return 0; } }
     return to_behind(!k || rom_end <= 0x100000 ? 7 : hunt ? 4 : 2) ? 1 : -1;
 }
@@ -2093,7 +2095,7 @@ int jit_ahead(void) {                // one stretch; 0: nothing to do
     }
     if (around) return clear_ahead();
     if (hunt) { ahead = 1; int more = hunt_step(); ahead = 0; if (more) return 1; }
-    return odd_step();
+    return odd_step() || clear_ahead();
 }
 // before the game starts: what can be found of it
 // Games that keep something in the upper byte of an address register: they are translated for that from the start (see
@@ -2388,7 +2390,7 @@ int jit_pack(int full) {
         if (more < n / 4 && best + all / 32 > meets) return 0;
         size = lines * 32; gap *= 32;
     }
-    if (!piece) { if (nparts < 2) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
+    if (!piece) { if (nparts < 2 || !is_cleared()) return 0; jit_next(); return -1; }       // no room for the piece: into the next part, and another look
     int newest = here; back_to(pack_in);
     u32 *was_from = pack_from, *was_end = pack_end, *was_thunks = pack_thunks, *was_top = pack_top; pack_end = pack_thunks = (u32 *)(piece + 0x3c00); pack_from = pack_end - (size + gap) / 4;
     thunks_at((u32)pack_end); memset(pack_end, 0, 1024); lcp[0] = (u32 *)(piece + 0x4000);
@@ -2549,7 +2551,6 @@ void jit_forget(int which) {
 // All that was made in the oldest part goes, and who jumps there asks again.
 // Its stretches are taken out of the lists one by one, which costs up to a whole frame's time: most of that is done ahead, in the time that
 // frames leave over, while the part before it fills (clear_ahead). Until the part is written again the code in it can go on running.
-static int clearing = -1, clear_at;       // (clearing: the part that this is done to, -1: none)
 static int clear_some(int p, int most) {        // 0: none is left
     struct part *a = &parts[p]; if (clearing != p) clearing = p, clear_at = a->first; int was = ahead; ahead = 0;
     int to = clear_at + most; if (to > a->n) to = a->n;
@@ -2573,11 +2574,32 @@ static int clear_some(int p, int most) {        // 0: none is left
     }
     ahead = was; clear_at = to; return to < a->n;
 }
+// What runs all the time lies in there too. Only a few stretches go in each frame, so that what the game asks for again is made again
+// over many frames, and not in one. That begins when the part before is three quarters full, and keeps up with how fast it fills.
+static u8 wanted_soon;      // (wanted_soon: jit_pack() needs the next part)
+static u32 filled(void) {           // the part that is being filled, of 256
+    u32 a = (u8 *)lcp[0] - (u8 *)parts[here].base, b = (u8 *)lcp[1] - (u8 *)parts[here].base, c = side_size / nparts, d = side_left(), most = part_size - 0x8000;      // (see take_lane)
+    if (!around) {          // the first time the older ones have room left, which is used up before: see find_room
+        u32 room = 0; leave_part();
+        for (int p = 1; p < nparts; p++) { u32 m = (u8 *)parts[p].lcp[0] - (u8 *)parts[p].base; room += (m < most ? (most - m) / 64 * (0x4000 - hot) : 0) + (part_size - ((u8 *)parts[p].lcp[1] - (u8 *)parts[p].base)) / 64 * hot; }
+        room = room / 256 * 64 / (part_size / 4 * 3); return room > 256 ? 0 : 256 - room;
+    }
+    a = a >= most ? 256 : a / 64 * 256 / (most / 64); b = b / 64 * 256 / (part_size / 64); d = d > c ? 0 : (c - d) / 64 * 256 / (c / 64);
+    if (b > a) a = b; return d > a ? d : a;
+}
 static int clear_ahead(void) {
-    if (!around || here != front) return 0;
-    int p = front + 1 == nparts ? 0 : front + 1; if (clearing == p && clear_at == parts[p].n) return 0;
-    if ((u32)((u8 *)lcp[0] - (u8 *)parts[here].base) < part_size / 2 && (u32)((u8 *)lcp[1] - (u8 *)parts[here].base) < part_size / 2 && side_left() > side_size / nparts / 2) return 0;
-    clear_some(p, 24); return 1;
+    int p = front + 1 == nparts ? 0 : front + 1; if (here != front || (!around && p) || nparts < 3) return 0;
+    if (clearing == p && clear_at == parts[p].n) return 0;
+    u32 f = filled(); if (f < 192 && !wanted_soon) return 0;
+    static u32 last; int done = clearing == p ? clear_at - parts[p].first : 0;
+    if (f > 192 && (f - 192) * (parts[p].n - parts[p].first) / 64 > done) { clear_some(p, 8); return 1; }
+    if (C0_COUNT() - last < 700000) return 0;       // (a frame has 780,000)
+    last = C0_COUNT(); clear_some(p, 8); return 1;
+}
+// Whether the next part can be had at once; if not, that is seen to
+static int is_cleared(void) {
+    int p = front + 1 == nparts ? 0 : front + 1; if ((!around && p) || nparts < 3 || (clearing == p && clear_at == parts[p].n)) return 1;
+    wanted_soon = 1; return 0;
 }
 static void clear_part(int p) {
     int was = ahead; ahead = 0;
@@ -2605,6 +2627,7 @@ void jit_next(void) {
     if (nparts < 2) { jit_flush(); return; }
     leave_part(); int p = front + 1; if (p == nparts) p = 0, around = 1;
     if (around) clear_part(p);
+    wanted_soon = 0;
     front = p; enter_part(p);
 }
 // For the tests: who still jumps into what was cleared is caught
