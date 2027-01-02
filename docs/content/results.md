@@ -101,7 +101,7 @@ A change that speeds up one game can slow down another, so every release repeats
 | the same games: processor time | 100% | 99.6% |
 | Kid Chameleon: dropped frames | 3 | 0 |
 
-Two causes of stalls are gone: line interrupts that a game has switched off no longer stop the 68000, and the memory for recompiled code is emptied a little in each frame before it is full. The second one only shows in long play. In a whole playthrough of Sonic Spinball (53 minutes) 1 frame drops, and 20 without that change.
+Two causes of stalls are gone: line interrupts that a game has switched off no longer stop the 68000, and the memory for recompiled code is emptied a little in each frame before it is full. The second one only shows in long play. In a whole playthrough of Sonic Spinball (64 minutes) 1 frame drops, and 20 without that change.
 
 Since 0.3.4, dropped frames also include those that were skipped to catch up.
 
