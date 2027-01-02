@@ -16,7 +16,7 @@ emu = open(sys.argv[4], 'rb').read() if len(sys.argv) > 4 else urllib.request.ur
 check('Emulator ' + e['version'], emu, e['sha256'])
 with tempfile.NamedTemporaryFile(suffix='.z64') as t, tempfile.NamedTemporaryFile(suffix='.play') as r:
     t.write(emu); t.flush(); r.write(play); r.flush(); subprocess.run([sys.executable, here + '/pack.py', t.name, game, out, r.name], check=True)
-print(f"{out} is ready. It plays {p['recording']['frames']} frames, about {p['recording']['frames'] / 59.92 / 60:.0f} minutes.")
+print(f"{out} is ready. It plays {p['recording']['frames']} frames, about {p['recording']['frames'] / p['recording'].get('frames_per_second', 59.92) / 60:.0f} minutes.")
 if os.environ.get('ARES'):
     r = subprocess.run([here + '/emu.sh', out, '14400', '59'], capture_output=True).stdout.decode('latin1')
     end = [l for l in r.splitlines() if l.startswith('replay: end')]; print(end[-1] if end else 'It did not come to the end.')

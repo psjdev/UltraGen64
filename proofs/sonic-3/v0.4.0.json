@@ -1,0 +1,25 @@
+{
+  "game": {
+    "name": "Sonic the Hedgehog 3 (Europe)",
+    "bytes": 2097152,
+    "sha256": "9a2a9a93cdb906628a9dafe6e0e16b2f5505498be12de46b43e69a60d291fc69"
+  },
+  "recording": {
+    "file": "v0.4.0.play.gz",
+    "sha256": "6e26a116e28114602ab7a10e800fe6dc77f8acc56725aca54392babbf857e45b",
+    "frames": 368240,
+    "frames_per_second": 49.7
+  },
+  "emulator": {
+    "version": "v0.4.0",
+    "url": "https://github.com/psjdev/UltraGen64/releases/download/v0.4.0/ultragen64.z64",
+    "sha256": "8a96037f3cfebebe5b56d00a2ec6b9b2e010b48b84608f2004f56f4c137f5346"
+  },
+  "result": {
+    "played_in": "ares",
+    "frames": 368240,
+    "checks_right": 45128,
+    "checks": 46030,
+    "verdict": "Same as recorded"
+  }
+}

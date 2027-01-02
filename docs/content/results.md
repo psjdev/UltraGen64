@@ -82,9 +82,9 @@ Short tests mostly measure the start of a game. These games were played in ares 
 | Game | Version | Length | Dropped frames | Audio dropouts |
 |---|---|---:|---:|---:|
 | Sonic 3 & Knuckles | 0.3.1 | 188 minutes | 9 | 0 |
-| Sonic the Hedgehog 3 | 0.3.0 | 102 minutes | 3 | 0 |
+| Sonic the Hedgehog 3 (Europe) | 0.4.0 | 123 minutes | 0 | 0 |
 | Sonic & Knuckles | 0.3.0 | 82 minutes | 3 | 0 |
-| Sonic Spinball | 0.2.8 | 53 minutes | 54 | 19 |
+| Sonic Spinball (Europe) | 0.2.8 | 64 minutes | 54 | 19 |
 | Knuckles in Sonic 2 | 0.2.7 | 59 minutes | 2 | 0 |
 | Sonic the Hedgehog 2 | 0.2.7 | 54 minutes | 0 | 0 |
 | Sonic the Hedgehog | 0.2.7 | 45 minutes | 0 | 0 |
@@ -101,7 +101,7 @@ A change that speeds up one game can slow down another, so every release repeats
 | the same games: processor time | 100% | 99.6% |
 | Kid Chameleon: dropped frames | 3 | 0 |
 
-Two causes of stalls are gone: line interrupts that a game has switched off no longer stop the 68000, and the memory for recompiled code is emptied a little in each frame before it is full. The second one only shows in long play. In a whole playthrough of Sonic Spinball (53 minutes) 1 frame drops, and 20 without that change.
+Two causes of stalls are gone: line interrupts that a game has switched off no longer stop the 68000, and the memory for recompiled code is emptied a little in each frame before it is full. The second one only shows in long play. In a whole playthrough of Sonic Spinball (64 minutes) 1 frame drops, and 20 without that change.
 
 Since 0.3.4, dropped frames also include those that were skipped to catch up.
 

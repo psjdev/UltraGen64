@@ -7,7 +7,8 @@
   "recording": {
     "file": "v0.2.8.play.gz",
     "sha256": "29e7859a64edb8c3687dcbe6a17e0231f489c90878c6f9ff59b6eec35abc2dbd",
-    "frames": 191696
+    "frames": 191696,
+    "frames_per_second": 49.7
   },
   "emulator": {
     "version": "v0.2.8",
