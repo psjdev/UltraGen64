@@ -1,6 +1,6 @@
 // Z80 interpreter. Flag bits 3 and 5 follow the result; MEMPTR isn't modelled.
 #include "z80.h"
-z80_t z80;
+z80_t z80 __attribute__((aligned(8)));          // (z_back in z80_entry.S looks at the second set as one doubleword)
 #ifdef Z80_FLAT
 extern u8 flat[0x10000]; extern u8 z80_in_port(u32 p); extern void z80_out_port(u32 p, u32 v);
 #define RD(a) flat[(u16)(a)]

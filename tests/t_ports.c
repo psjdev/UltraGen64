@@ -17,6 +17,7 @@
 #define fm_status_68k ref(fm_status_68k)
 #define fm_echo ref(fm_echo)
 #define fm_wait ref(fm_wait)
+#define fm_stays ref(fm_stays)
 #define wr_more ref(wr_more)
 #define psg_write ref(psg_write)
 #define snd_expand ref(snd_expand)

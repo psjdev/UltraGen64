@@ -240,10 +240,11 @@ u32 z80_read_ext(u32 a) {
     if (a < 0x6000) return a & 3 ? fm_echo() : fm_status(z80_now());
     return 0xff;
 }
+extern u32 cart_quiet;
 void z80_write_ext(u32 a, u32 v) {
     if (a >= 0x8000) {
         z80_bus_wait(); u32 p = md.z80_bank | (a & 0x7fff); if ((p & 0xe700f8) == 0xc00010) { psg_write(z80_now(), v); return; }       // (the VDP would take the 68000's time: Space Harrier II)
-        if (p < 0xe00000) bus_w8(p, v); else md.ram[p & 0xffff] = v; return;
+        if (p >= 0xe00000) md.ram[p & 0xffff] = v; else if (p >= cart_quiet) bus_w8(p, v); return;       // (the cartridge's ROM: a sound program that has crashed writes there all the time)
     }
     if (a < 0x6000) { fm_write(z80_now(), a & 3, v); return; }
     if (a < 0x6100) { set_bank(v); return; }

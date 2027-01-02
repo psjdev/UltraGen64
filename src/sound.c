@@ -285,6 +285,14 @@ u32 fm_wait(u32 t) {
     return n - at;
 }
 
+// The same for the Z80 (z_back in z80_entry.S), in its clocks: how long the status stays v, 0 if it's something else by now
+u32 fm_stays(u32 t, u32 v) {
+    timers(t); if ((t_flag | BUSY(t) << 7) != v) return 0;
+    u64 at = base_t + t, n = at + (BUSY(t) ? busy + MCLK_BUSY - t : 1000000);
+    if (t_run & 1 && ta_start + ta_len() < n) n = ta_start + ta_len(); if (t_run & 2 && tb_start + tb_len() < n) n = tb_start + tb_len();
+    return (u32)(n - at) / 15;
+}
+
 static inline int key_ch(u32 v) { return (v & 3) + (v & 4 ? 3 : 0); }
 static inline int key_bits(u32 v) { return (v >> 4 & 9) | (v >> 5 & 2) | (v >> 3 & 4); }        // (operators 1, 3, 2, 4 from bit 4 on: here 1, 2, 3, 4)
 __attribute__((noinline)) void wr_more(u32 t, u32 at, u32 v) {
