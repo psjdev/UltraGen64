@@ -62,13 +62,16 @@ The RSP figure covers both drawing and FM sound. When the tour runs from start t
 
 ## Games
 
-For version 0.3.3, 114 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 68 of them were also tested with version 0.3.2, among them every game that dropped frames there. Another 46 were picked at random from those that no release had been tested with.
+For version 0.3.4, 114 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 76 of them were also tested with version 0.3.3, among them every game that dropped frames there. The other 38 were picked at random.
 
 | Result after 33 seconds | Files |
 |---|---:|
-| no dropped frames, no audio dropouts | 95 |
-| less than 1% of frames dropped | 19 |
-| 1% or more dropped | 0 |
+| no dropped frames, no audio dropouts | 90 |
+| less than 1% of frames dropped | 21 |
+| 1% or more dropped | 1 |
+| black screen | 2 |
+
+The one is a modified dump of Devilish, which drops about half of its frames once its sound program has crashed. See [known gaps](/known-gaps).
 
 This is not an average of the whole library, because demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
 
@@ -89,19 +92,19 @@ Short tests mostly measure the start of a game. These games were played in ares 
 
 ### Compared with the previous release
 
-A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.3 compared with 0.3.2:
+A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.4 compared with 0.3.3:
 
-| | 0.3.2 | 0.3.3 |
+| | 0.3.3 | 0.3.4 |
 |---|---:|---:|
-| the same games: audio dropouts | 1 | 1 |
-| all 68 games tested with both releases, 33 seconds each: dropped frames | 56 | 33 |
-| the same games: audio dropouts | 2 | 2 |
+| the 76 games tested with both releases, 33 seconds each: dropped frames | 47 | 43 |
+| the same games: audio dropouts | 5 | 4 |
+| the same games: processor time | 100% | 98.6% |
 
-The 46 games picked at random drop 14 frames together, 8 of them in Pocket Monsters 2, which drops the most, and 5 in Whac-A-Critter.
+From this release on, dropped frames also include those that were skipped to catch up. Counted that way, 0.3.3 has a few more than its own release said.
 
 Since 0.3.0, when a scene takes too long for many frames in a row, its sound gets up to 15% longer (2% in European games) instead of breaking off. The game and its music then run a little slower for that moment.
 
-No game is marked as slower than before. Gunstar Heroes drops 3 frames instead of 0.
+Devilish is slower than in a test before 0.2.5, for the reason above. Kid Chameleon drops 3 frames instead of 1, and Gunstar Heroes none instead of 3.
 
 A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 
