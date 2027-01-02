@@ -82,9 +82,9 @@ Short tests mostly measure the start of a game. These games were played in ares 
 | Game | Version | Length | Dropped frames | Audio dropouts |
 |---|---|---:|---:|---:|
 | Sonic 3 & Knuckles | 0.3.1 | 188 minutes | 9 | 0 |
-| Sonic the Hedgehog 3 | 0.3.0 | 102 minutes | 3 | 0 |
+| Sonic the Hedgehog 3 (Europe) | 0.4.0 | 123 minutes | 0 | 0 |
 | Sonic & Knuckles | 0.3.0 | 82 minutes | 3 | 0 |
-| Sonic Spinball | 0.2.8 | 53 minutes | 54 | 19 |
+| Sonic Spinball (Europe) | 0.2.8 | 64 minutes | 54 | 19 |
 | Knuckles in Sonic 2 | 0.2.7 | 59 minutes | 2 | 0 |
 | Sonic the Hedgehog 2 | 0.2.7 | 54 minutes | 0 | 0 |
 | Sonic the Hedgehog | 0.2.7 | 45 minutes | 0 | 0 |

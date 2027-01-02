@@ -14,7 +14,7 @@ flowchart LR
   P -->|timing and frames| K[Nuked-MD<br/>based on chip photos]:::ext
 ```
 
-These tests show whether the video and audio are correct, not whether they are ready in time on an N64. For speed, games are run in ares with scripted button presses while dropped frames and audio dropouts are counted; see [results](results.md#games). Longer play and the same tests in gopher64 are still to come.
+These tests show whether the video and audio are correct, not whether they are ready in time on an N64. For speed, games are run in ares with scripted button presses while dropped frames and audio dropouts are counted; see [results](results.md#games). Longer play and the same tests in gopher64 are still to come for most games.
 
 ## N64 build and PC build
 
