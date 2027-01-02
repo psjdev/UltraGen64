@@ -362,6 +362,13 @@ jit_line:
     lw AT, X_BLANK(sp)
     sltu AT, v1, AT
     beqz AT, 9b
+    lbu AT, IMASK(sp)
+    sltiu AT, AT, 4
+    bnez AT, 1f
+    lbu ra, VDP_HINT(a0)
+    bnez ra, 9b                     # not taken for a while: lines.c goes on over them
+    nop
+1:
     lbu ra, VDP_REG0(a0)
     andi ra, ra, 0x10
     beqz ra, 9b

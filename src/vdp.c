@@ -380,14 +380,16 @@ static void dma_copy(void) {
 int vdp_irq(void) { return V->vint && R(1) & 0x20 ? 6 : V->hint && R(0) & 0x10 ? 4 : 0; }
 static u8 both;            // two words in one instruction
 static void reg0_changed(u32 old, u32 v);
+// end this stretch so that an interrupt or a new line counter is seen
+static void stop_here(void) { if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; WAITED(); } }
 static void irq_changed(void) {
     int l = vdp_irq(); if (l > (int)cpu68k.irq && !both) md.irq_late = l;
     cpu68k.irq = l;
-    // end this stretch so that an interrupt or a new line counter is seen
-    if (cpu68k.cycles > 0) { md.held += cpu68k.cycles; cpu68k.cycles = 0; }
+    stop_here();
 }
 static void reg_w(int r, u32 v) {
     if (r >= 24 || R(r) == v) return;
+    if (md_wide.on && (r == 10 || (r < 2 && (R(r) ^ v) & (r ? 0x20 : 0x10)))) { md_settle(); stop_here(); }
     if (r < 19 && r != 15 && r != 10) before_change(S_NOW);
     if (r == 5 && in_display) sprites_before();
     if (r > 10 && !(R(1) & 4)) return;       // out of reach in the Master System's mode

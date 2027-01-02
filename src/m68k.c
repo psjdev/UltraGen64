@@ -57,9 +57,11 @@ void m68k_exception(int vec, u32 pc) {
     push32(pc); push16(sr);
     C->pc = VECTOR(vec);
 }
+__attribute__((weak)) struct md_wide md_wide; __attribute__((weak)) void md_settle(void) {}       // see lines.c
 int m68k_take_irq(void) {
     int l = C->irq;
     if (l <= C->imask && l != 7) return 0;
+    if (md_wide.on) { md_settle(); l = C->irq; if (l <= C->imask && l != 7) return 0; }
     if (!l) return 0;
     if (C->stopped) C->cycles -= 8;         // it takes longer to come out of STOP
     C->stopped = 0;

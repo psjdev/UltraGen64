@@ -22,7 +22,7 @@ static void wait_look(void) {
 void md_run68k(s32 cycles) {
     cpu68k.cycles = cycles;
     while (cpu68k.cycles > 0) {
-        if (cpu68k.irq && m68k_take_irq()) cpu68k.cycles -= IRQ_CYCLES;
+        if (cpu68k.irq && m68k_take_irq() && (cpu68k.cycles -= IRQ_CYCLES) <= 0) return;      // (on the N64 too a turn can end before the first instruction)
         if (cpu68k.stopped) { cpu68k.cycles = 0; return; }
         cpu68k.cycles -= m68k_step();
         if (waits && cpu68k.cycles > 0) wait_look();
