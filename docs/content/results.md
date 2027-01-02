@@ -62,16 +62,16 @@ The RSP figure covers both drawing and FM sound. When the tour runs from start t
 
 ## Games
 
-For version 0.3.4, 114 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 76 of them were also tested with version 0.3.3, among them every game that dropped frames there. The other 38 were picked at random.
+For version 0.4.0, 116 game files were run in ares for 33 seconds each (about 2,000 frames) with scripted button presses, counting dropped frames and audio dropouts. 93 of them were also tested with version 0.3.4, among them most games that dropped frames there. The other 23 were picked at random.
 
 | Result after 33 seconds | Files |
 |---|---:|
-| no dropped frames, no audio dropouts | 90 |
-| less than 1% of frames dropped | 21 |
-| 1% or more dropped | 1 |
-| black screen | 2 |
+| no dropped frames, no audio dropouts | 96 |
+| less than 1% of frames dropped | 17 |
+| 1% or more dropped | 0 |
+| black screen | 3 |
 
-The one is a modified dump of Devilish, which drops about half of its frames once its sound program has crashed. See [known issues](known-gaps.md).
+The three with a black screen are damaged dumps or don't show anything in other emulators either. See [known issues](known-gaps.md).
 
 This is not an average of the whole library, because demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
 
@@ -92,19 +92,22 @@ Short tests mostly measure the start of a game. These games were played in ares 
 
 ### Compared with the previous release
 
-A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.3.4 compared with 0.3.3:
+A change that speeds up one game can slow down another, so every release repeats many of the tests from the ones before. This is 0.4.0 compared with 0.3.4:
 
-| | 0.3.3 | 0.3.4 |
+| | 0.3.4 | 0.4.0 |
 |---|---:|---:|
-| the 76 games tested with both releases, 33 seconds each: dropped frames | 47 | 43 |
-| the same games: audio dropouts | 5 | 4 |
-| the same games: processor time | 100% | 98.6% |
+| 92 games tested with both releases, 33 seconds each: dropped frames | 43 | 40 |
+| the same games: audio dropouts | 4 | 4 |
+| the same games: processor time | 100% | 96.1% |
+| Devilish (U) [b1], whose sound program crashes: dropped frames | 1,053 | 0 |
 
-From this release on, dropped frames also include those that were skipped to catch up. Counted that way, 0.3.3 has a few more than its own release said.
+Most of the saving comes from skipping the time in which the sound processor, the Z80, only waits. NHL 97 needs 28% less processor time, Streets of Rage 2 17% and Aladdin 16%.
+
+Since 0.3.4, dropped frames also include those that were skipped to catch up.
 
 Since 0.3.0, when a scene takes too long for many frames in a row, its sound gets up to 15% longer (2% in European games) instead of breaking off. The game and its music then run a little slower for that moment.
 
-Devilish is slower than in a test before 0.2.5, for the reason above. Kid Chameleon drops 3 frames instead of 1, and Gunstar Heroes none instead of 3.
+No game drops more frames than with 0.3.4. Kid Chameleon and College Football's National Championship need 8% more processor time.
 
 A game counts as slower when it drops at least 1% more of its frames than with any earlier release, or has that many more audio dropouts. It stays marked until a release runs it as well as before.
 
