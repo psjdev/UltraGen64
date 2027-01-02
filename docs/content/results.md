@@ -71,7 +71,7 @@ For version 0.3.4, 114 game files were run in ares for 33 seconds each (about 2,
 | 1% or more dropped | 1 |
 | black screen | 2 |
 
-The one is a modified dump of Devilish, which drops about half of its frames once its sound program has crashed. See [known gaps](/known-gaps).
+The one is a modified dump of Devilish, which drops about half of its frames once its sound program has crashed. See [known issues](known-gaps.md).
 
 This is not an average of the whole library, because demanding games were included on purpose. Scripted button presses also don't get far into a game, and later scenes can be more demanding. Virtua Racing was not in this run: its busiest races still drop many frames.
 
