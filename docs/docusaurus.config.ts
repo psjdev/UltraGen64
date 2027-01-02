@@ -55,7 +55,7 @@ const config: Config = {
     colorMode: {respectPrefersColorScheme: true},
     announcementBar: {
       id: 'in-development',
-      content: 'UltraGen64 is in development. Version 0.3.4 is an early release, and no game is ready yet.',
+      content: 'UltraGen64 is in development. Version 0.4.0 is an early release, and no game is ready yet.',
       backgroundColor: '#ffc21a',
       textColor: '#0b0b0e',
       isCloseable: false,

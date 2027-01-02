@@ -5,16 +5,15 @@ description: Known problems, missing features, and features that have had little
 
 # Known issues
 
-This page lists what is known to be broken or missing in version 0.3.4, as of 2 January 2027. For individual games, see the [compatibility](/compatibility) page.
+This page lists what is known to be broken or missing in version 0.4.0, as of 2 January 2027. For individual games, see the [compatibility](/compatibility) page.
 
 ## Problems
 
 | Problem | Where it was seen |
 |---|---|
-| Dropped frames | 21 of the 114 game files that were tested with 0.3.4 for 33 seconds each in ares, at most 6 frames each. Scenes that take too long also slow down the sound |
-| Very slow play | Devilish (U) [b1], once its sound program has crashed. That depends on the buttons pressed, and the sound program crashes in Genesis Plus GX too |
+| Dropped frames | 17 of the 116 game files that were tested with 0.4.0 for 33 seconds each in ares, at most 6 frames each. Scenes that take too long also slow down the sound |
 | One short stall | Three or four dropped frames when the memory for recompiled code is full for the first time. In Sonic Spinball that happened after about 45 minutes |
-| Black screen | Two damaged or modified dumps: Madden NFL 95 - Superbowl Hack [h1], also in Genesis Plus GX, and Wayne's World (U) [b1] after its first screens |
+| Black screen | Damaged or modified dumps: Madden NFL 95 - Superbowl Hack [h1] and Pro Action Replay, both also in Genesis Plus GX, Sesame Street Counting Cafe, which stops at its own check of the cartridge, and Wayne's World (U) [b1] after its first screens |
 | Crackling audio and lag | Comix Zone and Sonic the Hedgehog 3 in the N64 emulator gopher64, with version 0.2.3. The causes that were found were fixed in 0.2.4, but the games haven't been tested there again |
 | A crash | Comix Zone in gopher64, with a version before 0.2.4. The exact cause is unknown |
 
