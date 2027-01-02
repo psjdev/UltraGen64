@@ -15,7 +15,7 @@ static u32 log_[2][4096]; static int nlog, side;
 static void note(u32 v) { if (nlog < 4096) log_[side][nlog++] = v; }
 u32 z80_read_ext(u32 a) { a &= 0xffff; if (a < 0x4000) return z80_ram[a & 0x1fff]; if (a >= 0x8000) z80_bus_wait(); note(a << 16 | (z80.cycles & 0xffff)); return (a * 7 + z80.cycles) & 0xff; }
 void z80_write_ext(u32 a, u32 v) { if ((a & 0xff00) == 0x6000) return; if ((u16)a >= 0x8000) z80_bus_wait(); note(a << 16 | v << 8 | (z80.cycles & 0xff)); }       // (the bank is set in z80_entry.S)
-u32 fm_wait(u32 t) { return 0; }
+u32 fm_wait(u32 t) { return 0; } u32 fm_stays(u32 t, u32 v) { return 0; }
 static u8 ram0[0x2000], ram1[0x2000];
 static u8 op(void) {
     u32 r = rnd() & 15; if (r < 2) { static const u8 j[8] = { 0x20, 0x28, 0x10, 0x30, 0x38, 0xc2, 0xca, 0xcd }; return j[rnd() & 7]; }

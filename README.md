@@ -34,6 +34,8 @@ Controllers 1 and 2 work and act as six-button controllers.
   while it runs. Every instruction keeps its original cycle count, and interrupts and chip accesses happen on the right cycle.
 - Idle loops, in which a game only waits for the next frame, are detected at run time and skipped (`src/wait.c`). In many games this
   saves about half of the 68000's time. The result is the same as if the loop had run.
+- The Z80 spends more than half of its time waiting for the next note or for the sound chip. Two rounds that begin in the same state and
+  write nothing show that it waits, and the rest of the wait is skipped (`z_back` in `src/z80_entry.S`).
 - Cartridges larger than 2 MB are not loaded into memory. They are read in 4 KB pages as the game needs them, which leaves room for
   recompiled code.
 

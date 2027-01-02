@@ -104,9 +104,11 @@ void vblank(void *arg) {
 // When pictures are full, or not empty for a second: where the processor is, 100 times a picture for 12 pictures, and what it's busy
 // with moves together (jit_pack; if they aren't full, only code that is in each other's way). Again soon when it gets late, and else less and less often.
 static void look_where(u32 used, int late) {
-    static int looks, full, busy, was_full, rest = 60, wait = 60, soon = 20;
+    static int looks, ready, full, busy, was_full, rest = 60, wait = 60, soon = 20;
     if (rest) rest--; if (late > 0 && rest > soon) rest = soon, wait = 60;
-    if (looks) { if (--looks) return; jit_look_around(0); int k = jit_pack(was_full); wait = k > 0 ? 120 : !k && wait < 1800 ? wait * 2 : wait; rest = k < 0 ? 0 : wait; soon = k > 0 ? 60 : 20; return; }
+    if (looks) { if (--looks) return; jit_look_around(0); ready = 30; }
+    // (moving takes up to a quarter of a frame: as soon as one has that much left, but not never)
+    if (ready) { if (used > TICKS_PER_SECOND / 60 / 4 * 3 && --ready) return; ready = 0; int k = jit_pack(was_full); wait = k > 0 ? 120 : !k && wait < 1800 ? wait * 2 : wait; rest = k < 0 ? 0 : wait; soon = k > 0 ? 60 : 20; return; }
     if (used > TICKS_PER_SECOND / 60 / 4 * 3) jit_wait_soon();
     full = used > TICKS_PER_SECOND / 60 ? full + 3 : used > TICKS_PER_SECOND / 60 / 4 * 3 ? full + 1 : full ? full - 1 : 0; busy = used > TICKS_PER_SECOND / 60 / 10 * 3 ? busy + 1 : 0; if ((full < 8 && busy < 60) || rest) return;
     was_full = full >= 8; busy = full = 0;
@@ -322,7 +324,7 @@ static int game_main(void) {
         // enough sound is in store. If not, the next frames come as fast as they can and fill the store again; a picture is then left out
         // when the TV hasn't shown the ones before. So none is left out that doesn't win a whole picture's time.
         int aq = aqueued();
-        int late = (int)(vis - slot); hurry = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
+        int late = (int)(vis - slot); hurry = 0; look_where(used, late); if (late < 1) while (vis == slot) if (!z80_ahead() && !jit_ahead()) SLEEP_WHILE(vis == slot);  // (and leave the memory to the others)
         // an interlaced picture has to come at the time of its field
         if (fr.field && beat < 2 && ((slot + LAG) ^ beat ^ fr.field) & 1) slot++;
         slot++; if (late > 1) { if (late > 8 || aq >= FULL) slot++, slips++; else hurry = 1; if (late > 8) slot = vis; }

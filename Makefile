@@ -58,7 +58,7 @@ $(BUILD_DIR)/t_rspfm.elf: $(BUILD_DIR)/tests/t_rspfm.o $(patsubst %,$(BUILD_DIR)
 t_rspfm.z64: N64_ROM_TITLE = "FM test"
 $(BUILD_DIR)/t_ports.elf: $(BUILD_DIR)/tests/t_ports.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 t_ports.z64: N64_ROM_TITLE = "Sound ports"
-$(BUILD_DIR)/t_zjit.elf: $(BUILD_DIR)/tests/t_zjit.o $(BUILD_DIR)/src/z80.o $(BUILD_DIR)/src/z80jit.o $(BUILD_DIR)/src/z80_entry.o
+$(BUILD_DIR)/t_zjit.elf $(BUILD_DIR)/t_zwait.elf: $(BUILD_DIR)/%.elf: $(BUILD_DIR)/tests/%.o $(BUILD_DIR)/src/z80.o $(BUILD_DIR)/src/z80jit.o $(BUILD_DIR)/src/z80_entry.o
 t_zjit.z64: N64_ROM_TITLE = "Z80 JIT"
 $(BUILD_DIR)/t_tr.elf: $(BUILD_DIR)/tests/t_tr.o $(patsubst %,$(BUILD_DIR)/%.o,$(basename $(MACHINE))) $(RCP)
 t_md.z64 t_mdl.z64 t_mdp.z64: N64_ROM_TITLE = "MD test"
